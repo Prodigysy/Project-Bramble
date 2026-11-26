@@ -1,17 +1,20 @@
 extends Node2D
 
 enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
-enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN }
+enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL }
 enum Menu { NONE, START, UPGRADE, PAUSE, RESULT, ALTAR_REWARD }
 enum Upgrade { WEAPON, SPECIALTY, VIGOR, HEAL }
 enum Mastery { NONE, WEAPON, SPECIALTY }
 
+const GroveMap = preload("res://game/grove_map.gd")
 const CENTER := Vector2(640, 372)
-const GROVE := Rect2(31, 94, 1218, 594)
-const ALTAR := Vector2(380, 426)
+const HALF_SCREEN := Vector2(640, 360)
+const GROVE := GroveMap.BOUNDS
+const ALTAR := GroveMap.ALTAR
 const ALTAR_RADIUS := 70.0
 const THRONE_RADIUS := 288.0
-const PORTAL := Vector2(640, 210)
+const PORTAL := GroveMap.PORTAL
+const NEST_RADIUS := 120.0
 const BOSS_LIMIT := 110.0
 const LEVEL_CAP := 12
 const ALTAR_START := 26.0
@@ -51,6 +54,8 @@ class Enemy:
 	var windup: float
 	var attack_direction := Vector2.RIGHT
 	var protected_by: Enemy
+	var nest := -1
+	var healing_barrel := false
 
 	func _init(type: Foe, origin: Vector2, health: float, size: float, pace: float) -> void:
 		kind = type
@@ -86,10 +91,12 @@ class Shot:
 class Gem:
 	var pos: Vector2
 	var value: int
+	var healing: float
 
-	func _init(origin: Vector2, amount: int) -> void:
+	func _init(origin: Vector2, amount: int, recovery: float) -> void:
 		pos = origin
 		value = amount
+		healing = recovery
 
 
 class AcidPool:
@@ -107,10 +114,15 @@ class AcidPool:
 
 
 @onready var hud: HUD = $Interface/HUD
+@onready var camera: Camera2D = $Camera
+@onready var grove_map: Node2D = $GroveMap
 var rng := RandomNumberGenerator.new()
 var stage: Stage = Stage.GROVE
 var menu: Menu = Menu.START
-var player := CENTER
+var player := GroveMap.SPAWN
+var nest_members := PackedInt32Array()
+var barrel_count := 0
+var broken_barrels: Array[Vector2] = []
 var aim := Vector2.RIGHT
 var dash_direction := Vector2.RIGHT
 var hero: Heroes.Kind = Heroes.Kind.VESPER
@@ -153,6 +165,7 @@ var shots: Array[Shot] = []
 var gems: Array[Gem] = []
 var acid_pools: Array[AcidPool] = []
 var ram_hits: Array[Enemy] = []
+var ram_healed := false
 var slash_origin := Vector2.ZERO
 var slash_aim := Vector2.RIGHT
 var slash_radius := 0.0
@@ -185,6 +198,11 @@ var touch_controls := false
 
 
 func _ready() -> void:
+	nest_members.resize(GroveMap.NESTS.size())
+	for index in GroveMap.BARRELS.size():
+		var barrel := _spawn(Foe.BARREL, GroveMap.BARRELS[index])
+		barrel.healing_barrel = index % 3 == 2
+	_update_camera()
 	hud.choice_selected.connect(_choose)
 	var options: Array[Dictionary] = []
 	for kind in Heroes.Kind.values():
@@ -306,6 +324,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_collect(delta)
 	banner_time = maxf(0.0, banner_time - delta)
+	_update_camera()
 	_refresh_hud()
 	queue_redraw()
 
@@ -314,17 +333,19 @@ func _update_player(delta: float) -> void:
 	var axis := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if move_finger >= 0:
 		axis = touch_axis
-	if not auto_aim and not touch_controls:
+	var can_fire := not auto_aim and not touch_controls
+	if can_fire:
 		var mouse_direction := player.direction_to(get_global_mouse_position())
 		if mouse_direction != Vector2.ZERO:
 			aim = mouse_direction
 	else:
 		var best := INF
 		for enemy in enemies:
-			var distance := player.distance_squared_to(enemy.pos)
+			var distance := _target_distance(enemy)
 			if distance < best:
 				best = distance
 				aim = player.direction_to(enemy.pos)
+		can_fire = best < INF
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
 	dash_time = maxf(0.0, dash_time - delta)
 	invulnerable = maxf(0.0, invulnerable - delta)
@@ -334,6 +355,8 @@ func _update_player(delta: float) -> void:
 		_start_dash(axis.normalized() if axis != Vector2.ZERO else aim)
 	touch_dash = false
 	var speed: float = hero_data.speed * (1.0 + 0.04 * vigor_rank)
+	if grove_map.visible:
+		speed *= GroveMap.movement_factor(player)
 	var movement := dash_direction * 780.0 if dash_time > 0.0 else axis * speed
 	var previous := player
 	player += movement * delta
@@ -353,12 +376,19 @@ func _update_player(delta: float) -> void:
 		return
 	match hero:
 		Heroes.Kind.VESPER:
-			if not enemies.is_empty() or not auto_aim:
+			if can_fire:
 				_fire_darts()
 		Heroes.Kind.GARRUK:
 			_swing()
 		Heroes.Kind.MIRA:
 			_throw_flask()
+
+
+func _target_distance(enemy: Enemy) -> float:
+	var distance := player.distance_to(enemy.pos)
+	if enemy.kind == Foe.BARREL:
+		return distance + 90.0 if distance < 155.0 else INF
+	return distance
 
 
 func _start_dash(direction: Vector2) -> void:
@@ -367,6 +397,7 @@ func _start_dash(direction: Vector2) -> void:
 	dash_cooldown = hero_data.cooldown
 	if hero == Heroes.Kind.GARRUK:
 		ram_hits.clear()
+		ram_healed = false
 		if specialty_rank >= 2:
 			dash_cooldown *= 0.53 if mastery == Mastery.SPECIALTY else 0.70
 		if specialty_rank == 3:
@@ -431,8 +462,9 @@ func _hit_with_ram(previous: Vector2) -> void:
 		var enemy := enemies[index]
 		if enemy in ram_hits or not _hit_segment(enemy.pos, previous, player, enemy.radius + 18.0):
 			continue
-		if ram_hits.is_empty():
+		if enemy.kind != Foe.BARREL and not ram_healed:
 			_heal(8.0 + 5.0 * specialty_rank)
+			ram_healed = true
 		ram_hits.append(enemy)
 		var bonus := 70.0 if mastery == Mastery.SPECIALTY else 0.0
 		_damage_enemy(index, 105.0 + 12.0 * level + 33.0 * specialty_rank + bonus)
@@ -443,7 +475,7 @@ func _throw_flask() -> void:
 	if auto_aim or touch_controls:
 		var nearest := 400.0
 		for enemy in enemies:
-			var distance := player.distance_to(enemy.pos)
+			var distance := _target_distance(enemy)
 			if distance < nearest:
 				nearest = distance
 				target = enemy.pos
@@ -513,7 +545,9 @@ func _burst_at(positions: Array[Vector2], radius: float, damage: float) -> void:
 func _update_grove(delta: float) -> void:
 	if time >= float(WAVES.back().until):
 		stage = Stage.PORTAL
-		enemies.clear()
+		for index in range(enemies.size() - 1, -1, -1):
+			if enemies[index].kind != Foe.BARREL:
+				enemies.remove_at(index)
 		shots.clear()
 		acid_pools.clear()
 		ram_hits.clear()
@@ -527,14 +561,17 @@ func _update_grove(delta: float) -> void:
 		_announce(WAVES[wave_index].name)
 	var wave: Dictionary = WAVES[wave_index]
 	sweep_flash = maxf(0.0, sweep_flash - delta)
-	if next_guardian < GUARDIAN_TIMES.size() and time >= GUARDIAN_TIMES[next_guardian] and enemies.size() + 3 <= int(wave.cap):
+	_update_nests()
+	var foes := enemies.size() - barrel_count
+	if next_guardian < GUARDIAN_TIMES.size() and time >= GUARDIAN_TIMES[next_guardian] and foes + 3 <= int(wave.cap):
 		_spawn_guardian_group()
 		next_guardian += 1
+		foes += 3
 	spawn_cooldown -= delta
 	if spawn_cooldown <= 0.0:
 		spawn_cooldown = wave.interval
-		for index in mini(wave.count, wave.cap - enemies.size()):
-			_spawn_edge(_pick_foe(wave.shooters))
+		for index in mini(wave.count, wave.cap - foes):
+			_spawn_near_view(_pick_foe(wave.shooters))
 	if time >= ALTAR_START and not altar_done:
 		if player.distance_to(ALTAR) <= ALTAR_RADIUS:
 			altar_charge += delta
@@ -549,8 +586,7 @@ func _update_grove(delta: float) -> void:
 			_announce("Алтарь Жатвы пробудился")
 	if time >= GOLEM_START and not golem_spawned:
 		golem_spawned = true
-		var spot := Vector2(1015, 345) if player.x < CENTER.x else Vector2(265, 345)
-		_spawn(Foe.GOLEM, spot)
+		_spawn_near_view(Foe.GOLEM)
 		_announce("Шипастый голем несёт Печать")
 	elif time - delta < ALTAR_START and time >= ALTAR_START:
 		_announce("Алтарь Жатвы · удерживай круг 9 секунд")
@@ -561,8 +597,8 @@ func _pick_foe(chance: float) -> Foe:
 
 
 func _spawn_guardian_group() -> void:
-	var guardian := _spawn_edge(Foe.GUARDIAN)
-	var flank := guardian.pos.direction_to(CENTER).orthogonal() * 32.0
+	var guardian := _spawn_near_view(Foe.GUARDIAN)
+	var flank := guardian.pos.direction_to(player).orthogonal() * 32.0
 	var bounds_start := GROVE.position + Vector2(24, 24)
 	var bounds_end := GROVE.end - Vector2(24, 24)
 	_spawn(Foe.CRAWLER, (guardian.pos + flank).clamp(bounds_start, bounds_end))
@@ -571,18 +607,30 @@ func _spawn_guardian_group() -> void:
 		_announce("Лоза-хранитель защищает врагов фиолетовыми связями")
 
 
-func _spawn_edge(kind: Foe) -> Enemy:
-	var side := rng.randi_range(0, 2)
-	var spot := Vector2(GROVE.position.x + 13.0, rng.randf_range(120.0, 664.0))
-	if side == 1:
-		spot.x = GROVE.end.x - 13.0
-	elif side == 2:
-		spot = Vector2(rng.randf_range(90.0, 1190.0), GROVE.end.y - 14.0)
-	if spot.distance_to(player) < 180.0:
-		spot.x = 1280.0 - spot.x
-		if spot.distance_to(player) < 180.0:
-			spot = Vector2(spot.x, GROVE.position.y + 18.0)
-	return _spawn(kind, spot)
+func _spawn_near_view(kind: Foe) -> Enemy:
+	var angle := rng.randf_range(0, TAU)
+	var bounds_start := GROVE.position + Vector2(24, 24)
+	var bounds_end := GROVE.end - Vector2(24, 24)
+	for offset in 8:
+		var direction := Vector2.from_angle(angle + offset * TAU / 8.0)
+		var spot := (player + direction * rng.randf_range(455.0, 685.0)).clamp(bounds_start, bounds_end)
+		if spot.distance_squared_to(player) >= 430.0 * 430.0:
+			return _spawn(kind, spot)
+	return _spawn(kind, player.move_toward(GroveMap.SPAWN, 480.0))
+
+
+func _update_nests() -> void:
+	for index in GroveMap.NESTS.size():
+		var nest: Dictionary = GroveMap.NESTS[index]
+		var point: Vector2 = nest.position
+		if nest_members[index] != 0 or player.distance_squared_to(point) > NEST_RADIUS * NEST_RADIUS:
+			continue
+		nest_members[index] = 5
+		for guard in 5:
+			var origin := point + Vector2.from_angle(guard * TAU / 5.0) * 156.0
+			var kind := Foe.SHOOTER if guard == 0 else Foe.CRAWLER
+			_spawn(kind, origin).nest = index
+		_announce("%s · уничтожь стражей гнезда" % nest.name)
 
 
 func _spawn(kind: Foe, spot: Vector2) -> Enemy:
@@ -596,6 +644,9 @@ func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 			enemy = Enemy.new(kind, spot, 1080, 38, 67)
 		Foe.GUARDIAN:
 			enemy = Enemy.new(kind, spot, 107.0 + time * 0.27, 23, 86)
+		Foe.BARREL:
+			enemy = Enemy.new(kind, spot, 24, 16, 0)
+			barrel_count += 1
 		_:
 			enemy = Enemy.new(kind, spot, 10100, 35, 0)
 	enemies.append(enemy)
@@ -638,7 +689,7 @@ func _is_protected(enemy: Enemy) -> bool:
 func _update_enemies(delta: float) -> void:
 	for enemy in enemies:
 		enemy.flash = maxf(0.0, enemy.flash - delta)
-		if enemy.kind == Foe.QUEEN:
+		if enemy.kind == Foe.QUEEN or enemy.kind == Foe.BARREL:
 			continue
 		var direction := enemy.pos.direction_to(player)
 		var distance := enemy.pos.distance_to(player)
@@ -782,6 +833,18 @@ func _heal(amount: float) -> void:
 
 
 func _reward(enemy: Enemy) -> void:
+	if enemy.kind == Foe.BARREL:
+		barrel_count -= 1
+		broken_barrels.append(enemy.pos)
+		_add_gem(enemy.pos, 6, 15.0 if enemy.healing_barrel else 0.0)
+		return
+	if enemy.nest >= 0:
+		nest_members[enemy.nest] -= 1
+		if nest_members[enemy.nest] == 0:
+			nest_members[enemy.nest] = -1
+			var nest: Dictionary = GroveMap.NESTS[enemy.nest]
+			_add_gem(nest.position, 34, 16.0)
+			_announce("%s · гнездо зачищено" % nest.name)
 	if enemy.kind == Foe.GOLEM:
 		seal_position = enemy.pos
 		seal_available = true
@@ -796,11 +859,12 @@ func _reward(enemy: Enemy) -> void:
 			_heal(10.0)
 
 
-func _add_gem(spot: Vector2, amount: int) -> void:
+func _add_gem(spot: Vector2, amount: int, recovery: float = 0.0) -> void:
 	if gems.size() < 140:
-		gems.append(Gem.new(spot, amount))
+		gems.append(Gem.new(spot, amount, recovery))
 	else:
 		gems.back().value += amount
+		gems.back().healing += recovery
 
 
 func _collect(delta: float) -> void:
@@ -813,6 +877,8 @@ func _collect(delta: float) -> void:
 		var distance := gem.pos.distance_to(player)
 		if distance <= 20.0:
 			xp += gem.value
+			if gem.healing > 0.0:
+				_heal(gem.healing)
 			gems.remove_at(index)
 		elif distance < 92.0 + 12.0 * vigor_rank:
 			gem.pos = gem.pos.move_toward(player, 400.0 * delta)
@@ -879,6 +945,8 @@ func _xp_goal() -> int:
 func _enter_throne() -> void:
 	stage = Stage.THRONE
 	player = CENTER + Vector2(0, 207)
+	enemies.clear()
+	barrel_count = 0
 	queen = _spawn(Foe.QUEEN, CENTER)
 	shots.clear()
 	gems.clear()
@@ -886,6 +954,16 @@ func _enter_throne() -> void:
 	ram_hits.clear()
 	seal_available = false
 	_announce("Сильвария · Королевский суд")
+
+
+func _update_camera() -> void:
+	grove_map.visible = queen == null
+	camera.position = HALF_SCREEN
+	if grove_map.visible:
+		var nearest := GROVE.position + HALF_SCREEN - Vector2(0, 94)
+		var farthest := GROVE.end - HALF_SCREEN
+		camera.position = player.clamp(nearest, farthest)
+	camera.force_update_scroll()
 
 
 func _update_queen(delta: float) -> void:
@@ -1002,14 +1080,17 @@ func _finish(won: bool) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(0, 0, 1280, 720), Color("#0c1018"))
 	if stage == Stage.THRONE or stage == Stage.WON or (stage == Stage.LOST and queen != null):
+		draw_rect(Rect2(Vector2.ZERO, HALF_SCREEN * 2.0), Color("#0c1018"))
 		_draw_throne()
 	else:
 		_draw_grove()
 	_draw_player_effects()
 	for gem in gems:
 		_draw_diamond(gem.pos, 8.0 if gem.value < 20 else 14.0, MINT)
+		if gem.healing > 0.0:
+			draw_line(gem.pos - Vector2(4, 0), gem.pos + Vector2(4, 0), INK, 2.0, true)
+			draw_line(gem.pos - Vector2(0, 4), gem.pos + Vector2(0, 4), INK, 2.0, true)
 	if seal_available:
 		draw_arc(seal_position, 23, 0, TAU, 24, GOLD, 2.0, true)
 		_draw_diamond(seal_position, 16, GOLD)
@@ -1033,6 +1114,8 @@ func _draw() -> void:
 		draw_line(queen.pos, endpoint, Color("#fff0f4"), 12.0, true)
 	if touch_controls or OS.has_feature("mobile"):
 		_draw_touch()
+	if stage in [Stage.GROVE, Stage.PORTAL]:
+		_draw_navigation()
 
 
 func _draw_player() -> void:
@@ -1095,15 +1178,12 @@ func _draw_enemy_warnings() -> void:
 
 
 func _draw_grove() -> void:
-	draw_rect(GROVE, Color("#1a2730"))
-	for x in range(58, 1240, 55):
-		draw_line(Vector2(x, 95), Vector2(x, 687), Color("#233640"))
-	for y in range(112, 680, 55):
-		draw_line(Vector2(32, y), Vector2(1248, y), Color("#233640"))
-	draw_rect(GROVE, Color("#4a5c58"), false, 2.0)
-	for x in range(75, 1230, 83):
-		_draw_diamond(Vector2(x, 94), 7, Color("#5c7366"))
-		_draw_diamond(Vector2(x, 688), 7, Color("#5c7366"))
+	for point in broken_barrels:
+		var plank := Color("#604f3b")
+		draw_line(point + Vector2(-12, -5), point + Vector2(10, 6), plank, 5.0, true)
+		draw_line(point + Vector2(-10, 6), point + Vector2(10, -6), plank, 3.0, true)
+	for index in GroveMap.NESTS.size():
+		_draw_nest(index)
 	var altar_color := GOLD if time >= 26.0 and not altar_done else Color("#64726d")
 	draw_circle(ALTAR, ALTAR_RADIUS, Color("#25383b"), true, -1.0, true)
 	draw_arc(ALTAR, ALTAR_RADIUS, 0, TAU, 64, altar_color, 2.0, true)
@@ -1116,6 +1196,80 @@ func _draw_grove() -> void:
 		draw_circle(PORTAL, 35, Color("#553c78"), true, -1.0, true)
 		draw_arc(PORTAL, 35, 0, TAU, 48, Color("#c3a4ee"), 4.0, true)
 		_draw_diamond(PORTAL, 21, Color("#e6d7ff"))
+
+
+func _draw_nest(index: int) -> void:
+	var nest: Dictionary = GroveMap.NESTS[index]
+	var point: Vector2 = nest.position
+	var active := nest_members[index] > 0 and stage == Stage.GROVE
+	var cleared := nest_members[index] < 0
+	var accent := MINT if cleared else Color("#ca9bb9")
+	draw_circle(point, 40, Color("#2d2533"), true, -1.0, true)
+	draw_arc(point, 42, 0, TAU, 32, accent, 2.5, true)
+	if not cleared and stage == Stage.GROVE:
+		draw_arc(point, NEST_RADIUS, 0, TAU, 54, Color(accent, 0.42), 2.0, true)
+	for spur in 6:
+		var direction := Vector2.from_angle(spur * TAU / 6.0)
+		draw_line(point + direction * 18, point + direction * 35, accent, 3.0, true)
+	_draw_diamond(point, 16, accent)
+	var label: String = nest.name
+	if active:
+		label += " · %d" % nest_members[index]
+	elif cleared:
+		label += " · зачищено"
+	_draw_map_label(point + Vector2(0, -53), label, accent)
+
+
+func _draw_navigation() -> void:
+	var target := ALTAR
+	var caption := "Алтарь Жатвы"
+	var accent := GOLD
+	if stage == Stage.PORTAL:
+		target = PORTAL
+		caption = "Портал"
+		accent = Color("#d1b6f8")
+	elif altar_done or time < ALTAR_START:
+		var distance := INF
+		for index in GroveMap.NESTS.size():
+			if nest_members[index] < 0:
+				continue
+			var nest: Dictionary = GroveMap.NESTS[index]
+			var point: Vector2 = nest.position
+			var candidate := player.distance_squared_to(point)
+			if candidate < distance:
+				target = point
+				caption = nest.name
+				distance = candidate
+		if distance == INF:
+			return
+	var top_left := camera.position - HALF_SCREEN + Vector2(78, 135)
+	var bottom_right := camera.position + HALF_SCREEN - Vector2(78, 53)
+	var visible_area := Rect2(top_left, bottom_right - top_left)
+	if visible_area.has_point(target):
+		if stage == Stage.PORTAL or (target == ALTAR and not altar_done):
+			_draw_map_label(target - Vector2(0, 82 if target == ALTAR else 47), caption, accent)
+		return
+	var center := visible_area.get_center()
+	var offset := target - center
+	var half_area := visible_area.size / 2.0
+	var ratio := maxf(absf(offset.x) / half_area.x, absf(offset.y) / half_area.y)
+	var marker := center + offset / ratio
+	var forward := offset.normalized()
+	draw_circle(marker, 16.0, INK, true, -1.0, true)
+	draw_colored_polygon(PackedVector2Array([
+		marker + forward * 9.0,
+		marker - forward * 6.0 + forward.orthogonal() * 6.0,
+		marker - forward * 6.0 - forward.orthogonal() * 6.0,
+	]), accent)
+	_draw_map_label(marker - Vector2(0, 24), caption, accent)
+
+
+func _draw_map_label(point: Vector2, value: String, accent: Color) -> void:
+	var font := ThemeDB.fallback_font
+	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+	var origin := point - Vector2(width / 2.0, 0)
+	draw_rect(Rect2(origin - Vector2(6, 16), Vector2(width + 12, 23)), Color(0.06, 0.08, 0.13, 0.9))
+	draw_string(font, origin, value, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, accent)
 
 
 func _draw_throne() -> void:
@@ -1170,6 +1324,15 @@ func _draw_enemy(enemy: Enemy) -> void:
 				draw_line(enemy.pos + Vector2(0, 11), tip, WARD, 4.0, true)
 				_draw_diamond(tip, 5.0, WARD)
 			_draw_diamond(enemy.pos, 8.0, Color.WHITE if enemy.flash > 0.0 else WARD)
+		Foe.BARREL:
+			var barrel := enemy.pos - Vector2(13, 17)
+			draw_rect(Rect2(barrel, Vector2(26, 34)), Color("#563a2e"))
+			draw_rect(Rect2(barrel + Vector2(3, 0), Vector2(20, 34)), Color("#a27851"))
+			for height in [6.0, 25.0]:
+				draw_rect(Rect2(barrel + Vector2(0, height), Vector2(26, 4)), Color("#363943"))
+			if enemy.healing_barrel:
+				draw_line(enemy.pos - Vector2(4, 0), enemy.pos + Vector2(4, 0), MINT, 2.0, true)
+				draw_line(enemy.pos - Vector2(0, 4), enemy.pos + Vector2(0, 4), MINT, 2.0, true)
 		_:
 			tint = Color("#ca9f65") if enemy.kind == Foe.GOLEM else Color("#c680be")
 			if enemy.kind == Foe.QUEEN and intermission > 0.0:
@@ -1204,15 +1367,16 @@ func _draw_diamond(origin: Vector2, radius: float, color: Color) -> void:
 
 
 func _draw_touch() -> void:
+	var origin := camera.position - HALF_SCREEN
 	if move_finger >= 0:
-		draw_arc(touch_origin, 62, 0, TAU, 32, GOLD, 2.0, true)
-		draw_circle(touch_origin + touch_axis * 48.0, 12, GOLD, true, -1.0, true)
-	var dash_center := Vector2(1165, 613)
+		draw_arc(origin + touch_origin, 62, 0, TAU, 32, GOLD, 2.0, true)
+		draw_circle(origin + touch_origin + touch_axis * 48.0, 12, GOLD, true, -1.0, true)
+	var dash_center := origin + Vector2(1165, 613)
 	var color := GOLD if dash_cooldown <= 0.0 else Color("#797b97")
 	draw_circle(dash_center, 48, INK, true, -1.0, true)
 	draw_arc(dash_center, 48, 0, TAU, 36, color, 2.0, true)
 	draw_string(ThemeDB.fallback_font, dash_center + Vector2(-29, 7), "Рывок", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, color)
-	var pause_center := Vector2(1207, 137)
+	var pause_center := origin + Vector2(1207, 137)
 	draw_circle(pause_center, 25, INK, true, -1.0, true)
 	for offset in [-4, 4]:
 		draw_line(pause_center + Vector2(offset, -8), pause_center + Vector2(offset, 8), GOLD, 3, true)
