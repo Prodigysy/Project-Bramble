@@ -63,13 +63,12 @@ func _draw() -> void:
 			draw_line(sprout, sprout + Vector2(9, -9), Color("#596757"), 4.0, true)
 
 	draw_rect(CHANNEL, Color("#253d48"))
+	for bank_x in [CHANNEL.position.x, CHANNEL.end.x - 17.0]:
+		draw_rect(Rect2(bank_x, CHANNEL.position.y, 17.0, CHANNEL.size.y), Color("#36545c"))
+	for shore_x in [CHANNEL.position.x, CHANNEL.end.x]:
+		draw_line(Vector2(shore_x, CHANNEL.position.y), Vector2(shore_x, CHANNEL.end.y), Color("#55747a"), 2.0, true)
 	for x in [718.0, 756.0, 799.0, 827.0]:
 		draw_line(Vector2(x, CHANNEL.position.y), Vector2(x, CHANNEL.end.y), Color("#314b55"), 2.0)
-	for bridge in BRIDGES:
-		draw_rect(bridge, Color("#464044"))
-		for y in range(int(bridge.position.y) + 10, int(bridge.end.y), 13):
-			draw_line(Vector2(bridge.position.x, y), Vector2(bridge.end.x, y), Color("#5a504c"), 2.0)
-		draw_rect(bridge, Color("#6c5c54"), false, 2.0)
 
 	var garden := Vector2(2130, 1150)
 	draw_circle(garden, 330, Color("#2c2939"), true, -1.0, true)
@@ -93,10 +92,30 @@ func _draw() -> void:
 		if CHANNEL.has_point(point) or greenhouse.has_point(point):
 			continue
 		draw_line(point, point + Vector2(rng.randf_range(-3, 14), rng.randf_range(-6, 6)), Color("#354643"), 2.0, true)
+	for bridge in BRIDGES:
+		_draw_bridge(bridge)
 	_draw_root_entrance(ROOT_ENTRANCE)
 	_draw_greenhouse_entrance(GREENHOUSE_ENTRANCE)
 	_draw_garden_entrance(GARDEN_ENTRANCE)
 	draw_rect(BOUNDS, Color("#5a685f"), false, 3.0)
+
+
+func _draw_bridge(bridge: Rect2) -> void:
+	var center_y := bridge.get_center().y
+	for end_x in [bridge.position.x - 32.0, bridge.end.x]:
+		var approach := Rect2(end_x, center_y - 27.0, 32.0, 54.0)
+		draw_rect(approach, Color("#4c4e46"))
+		draw_rect(approach, Color("#686858"), false, 2.0)
+		for y in range(int(approach.position.y) + 18, int(approach.end.y), 18):
+			draw_line(Vector2(approach.position.x, y), Vector2(approach.end.x, y), Color("#373f3c"), 2.0)
+
+	draw_rect(bridge, Color("#705a48"))
+	for x in range(int(bridge.position.x) + 15, int(bridge.end.x) - 5, 15):
+		draw_line(Vector2(x, bridge.position.y), Vector2(x, bridge.end.y), Color("#4d4138"), 2.0)
+		draw_line(Vector2(x + 2, bridge.position.y), Vector2(x + 2, bridge.end.y), Color("#806a53"), 1.0)
+	draw_rect(bridge, Color("#aa8f6c"), false, 3.0)
+	for end_x in [bridge.position.x, bridge.end.x - 7.0]:
+		draw_rect(Rect2(end_x, bridge.position.y, 7.0, bridge.size.y), Color("#9b805e"))
 
 
 func _draw_root_entrance(entrance: Vector2) -> void:
