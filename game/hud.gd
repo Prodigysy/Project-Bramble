@@ -59,6 +59,31 @@ class Meter extends Control:
 			draw_line(Vector2(x, 2), Vector2(x, size.y - 2), Color(0.05, 0.05, 0.08, 0.40))
 
 
+class BuildRow extends HBoxContainer:
+	func _make_custom_tooltip(for_text: String) -> Object:
+		if for_text.is_empty():
+			return null
+		var panel: PanelContainer = PanelContainer.new()
+		var frame: StyleBoxFlat = StyleBoxFlat.new()
+		frame.bg_color = Color("#171b28f7")
+		frame.border_color = Color("#8a795c")
+		frame.set_border_width_all(1)
+		frame.set_corner_radius_all(6)
+		frame.content_margin_left = 12.0
+		frame.content_margin_right = 12.0
+		frame.content_margin_top = 8.0
+		frame.content_margin_bottom = 8.0
+		panel.add_theme_stylebox_override("panel", frame)
+		var description: Label = Label.new()
+		description.custom_minimum_size.x = 280.0
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		description.add_theme_font_size_override("font_size", 14)
+		description.add_theme_color_override("font_color", Color("#f4e8d8"))
+		description.text = for_text
+		panel.add_child(description)
+		return panel
+
+
 var status := Control.new()
 var hero_name := Label.new()
 var health_text := Label.new()
@@ -68,10 +93,11 @@ var skill_text := Label.new()
 var map_hint: Label = Label.new()
 var aim_text: Label = Label.new()
 var build_panel: PanelContainer = PanelContainer.new()
-var build_branch_text: Label = Label.new()
+var branch_rows: Array[BuildRow] = []
+var branch_labels: Array[Label] = []
+var equipped_rows: Array[BuildRow] = []
 var equipped_labels: Array[Label] = []
 var equipped_icons: Array[TextureRect] = []
-var equipped_damage: Array[Label] = []
 var equipped_kinds: Array[int] = []
 var objective_text := Label.new()
 var time_text := Label.new()
@@ -97,12 +123,12 @@ func _ready() -> void:
 	add_child(status)
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var background := ColorRect.new()
-	background.color = Color("#151621")
+	background.color = Color("#15162133")
 	background.size = Vector2(1280, 92)
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status.add_child(background)
 	var edge := ColorRect.new()
-	edge.color = GOLD.darkened(0.52)
+	edge.color = Color(GOLD.darkened(0.52), 0.28)
 	edge.position.y = 91
 	edge.size = Vector2(1280, 1)
 	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -173,46 +199,57 @@ func _setup_run_panels() -> void:
 
 	build_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var frame: StyleBoxFlat = _button_style(Color("#151822df"), Color("#8a795c"), 1)
-	frame.content_margin_left = 14.0
-	frame.content_margin_right = 14.0
-	frame.content_margin_top = 8.0
-	frame.content_margin_bottom = 8.0
+	frame.content_margin_left = 8.0
+	frame.content_margin_right = 8.0
+	frame.content_margin_top = 5.0
+	frame.content_margin_bottom = 5.0
 	build_panel.add_theme_stylebox_override("panel", frame)
 	status.add_child(build_panel)
-	build_panel.position = Vector2(948.0, 544.0)
-	build_panel.custom_minimum_size = Vector2(308.0, 150.0)
+	build_panel.position = Vector2(1052.0, 557.0)
+	build_panel.custom_minimum_size = Vector2(204.0, 118.0)
 	var body: VBoxContainer = VBoxContainer.new()
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body.add_theme_constant_override("separation", 4)
+	body.add_theme_constant_override("separation", 2)
 	build_panel.add_child(body)
-	_card_label(body, "Мой билд", 16, GOLD)
-	build_branch_text = _card_label(body, "", 14, MUTED)
+	_card_label(body, "Мой билд", 14, GOLD)
+	for index: int in 2:
+		var branch: BuildRow = BuildRow.new()
+		branch.mouse_filter = Control.MOUSE_FILTER_PASS
+		body.add_child(branch)
+		branch_rows.append(branch)
+		branch_labels.append(_card_label(branch, "", 13, MUTED))
 	for slot: int in RunSkills.SLOT_COUNT:
-		var row: HBoxContainer = HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 8)
+		var row: BuildRow = BuildRow.new()
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_theme_constant_override("separation", 5)
 		body.add_child(row)
+		equipped_rows.append(row)
 		var slot_icon: TextureRect = TextureRect.new()
 		slot_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		slot_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		slot_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		slot_icon.custom_minimum_size = Vector2(26.0, 26.0)
+		slot_icon.custom_minimum_size = Vector2(17.0, 17.0)
 		row.add_child(slot_icon)
 		equipped_icons.append(slot_icon)
 		equipped_kinds.append(-1)
-		var skill_label: Label = _card_label(row, "", 14, PAPER)
+		var skill_label: Label = _card_label(row, "", 13, PAPER)
 		skill_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		skill_label.clip_text = true
 		skill_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		equipped_labels.append(skill_label)
-		equipped_damage.append(_card_label(row, "", 13, MUTED))
 
 
-func update_build(profile: Heroes.Profile, weapon_rank: int, specialty_rank: int, mastery: Heroes.Mastery, skills: RunSkills, damage: Dictionary[String, float], uses_touch: bool) -> void:
-	build_panel.position.y = 390.0 if uses_touch else 544.0
+func update_build_branches(profile: Heroes.Profile, weapon_rank: int, specialty_rank: int, mastery: Heroes.Mastery, weapon_tip: String, specialty_tip: String) -> void:
 	var weapon: String = profile.weapon + (" ★" if mastery == Heroes.Mastery.WEAPON else "")
 	var specialty: String = profile.specialty + (" ★" if mastery == Heroes.Mastery.SPECIALTY else "")
-	build_branch_text.text = "%s · %d/3\n%s · %d/3" % [weapon, weapon_rank, specialty, specialty_rank]
+	branch_labels[0].text = "%s · %d/3" % [weapon, weapon_rank]
+	branch_labels[1].text = "%s · %d/3" % [specialty, specialty_rank]
+	branch_rows[0].tooltip_text = "%s\n%s" % [branch_labels[0].text, weapon_tip]
+	branch_rows[1].tooltip_text = "%s\n%s" % [branch_labels[1].text, specialty_tip]
+
+
+func update_build(skills: RunSkills, damage: Dictionary[String, float], uses_touch: bool) -> void:
+	build_panel.position.y = 426.0 if uses_touch else 557.0
 	for slot: int in RunSkills.SLOT_COUNT:
 		var kind: int = int(skills.slots[slot]) if slot < skills.slots.size() else -1
 		if equipped_kinds[slot] != kind:
@@ -220,12 +257,15 @@ func update_build(profile: Heroes.Profile, weapon_rank: int, specialty_rank: int
 			equipped_icons[slot].texture = _skill_icon(kind) if kind >= 0 else null
 		if kind < 0:
 			equipped_labels[slot].text = "Свободный слот"
-			equipped_damage[slot].text = ""
+			equipped_rows[slot].tooltip_text = ""
 		else:
 			var skill: String = RunSkills.NAMES[kind]
-			equipped_labels[slot].text = "%s · %d/2" % [skill, skills.ranks[kind]]
+			var rank: int = skills.ranks[kind]
+			equipped_labels[slot].text = "%s · %d/2" % [skill, rank]
 			var dealt: int = roundi(damage.get(skill, 0.0))
-			equipped_damage[slot].text = "%d ур." % dealt if dealt > 0 else ""
+			equipped_rows[slot].tooltip_text = "%s\n%s\nУрон за забег: %d" % [
+				equipped_labels[slot].text, RunSkills.description(skills.slots[slot], rank), dealt,
+			]
 
 
 func update_grove_maps(player_position: Vector2, in_grove: bool, remaining: Array[int], altar: GrovePauseMap.Altar, portal_open: bool) -> void:
@@ -477,6 +517,8 @@ func _place_label(label: Label, area: Rect2, font_size: int, color: Color, align
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color("#0b0d15e6"))
+	label.add_theme_constant_override("outline_size", 4)
 	label.add_theme_font_size_override("font_size", font_size)
 	status.add_child(label)
 

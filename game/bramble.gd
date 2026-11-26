@@ -695,8 +695,6 @@ func _update_player(delta: float) -> void:
 
 func _visible_target(max_distance: float = INF) -> Enemy:
 	var visible_area: Rect2 = get_viewport_rect()
-	visible_area.position.y += HUD_MARGIN
-	visible_area.size.y -= HUD_MARGIN
 	var to_screen: Transform2D = get_global_transform_with_canvas()
 	var best: float = max_distance
 	var target: Enemy
@@ -1576,6 +1574,22 @@ func _upgrade_mastery(rank: int, branch: Heroes.Mastery) -> Heroes.Mastery:
 func _update_combat_stats() -> void:
 	combat_stats = Heroes.combat_stats(hero, level, weapon_rank, specialty_rank, mastery, mutated)
 	base_combat_stats = Heroes.combat_stats(hero, level, 0, 0, Mastery.NONE, mutated)
+	hud.update_build_branches(hero_data, weapon_rank, specialty_rank, mastery, _build_branch_tip(true), _build_branch_tip(false))
+
+
+func _build_branch_tip(weapon: bool) -> String:
+	var branch: Heroes.Mastery = Mastery.WEAPON if weapon else Mastery.SPECIALTY
+	var rank: int = weapon_rank if weapon else specialty_rank
+	var mastery_without_branch: Heroes.Mastery = Mastery.NONE if mastery == branch else mastery
+	var untrained: Heroes.Stats = Heroes.combat_stats(hero, level, 0 if weapon else weapon_rank, specialty_rank if weapon else 0, mastery_without_branch, mutated)
+	var trained: Heroes.Stats = combat_stats
+	if rank == 0:
+		trained = Heroes.combat_stats(hero, level, 1 if weapon else weapon_rank, specialty_rank if weapon else 1, mastery, mutated)
+	var tip: String = "На 1-м ранге:\n" if rank == 0 else "Эффекты текущего ранга:\n"
+	tip += Heroes.upgrade_preview(hero, weapon, untrained, trained)
+	if mastery == branch:
+		tip += "\n" + Heroes.mastery_effect(hero, mastery)
+	return tip
 
 
 func _xp_goal() -> int:
@@ -1738,7 +1752,7 @@ func _refresh_hud(snap: bool = false) -> void:
 	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal() if level < LEVEL_CAP else 0, dash_cooldown, snap, active_skill)
 	var notice := banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
 	hud.update_run(seconds, objective, notice, aim_mode)
-	hud.update_build(hero_data, weapon_rank, specialty_rank, mastery, run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
+	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
 	var portal_open: bool = stage == Stage.PORTAL or queen != null
 	var altar: GrovePauseMap.Altar = GrovePauseMap.Altar.WAITING
 	if altar_reward_claimed:

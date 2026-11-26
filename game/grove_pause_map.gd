@@ -39,13 +39,14 @@ func _draw() -> void:
 	var chart: Rect2 = Rect2((size - GroveMap.BOUNDS.size * scale_factor) * 0.5, GroveMap.BOUNDS.size * scale_factor)
 	if compact:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#10151ee0"))
-	draw_rect(chart, Color("#283833") if compact else Color("#14282270"))
-	draw_rect(Rect2(_point(GroveMap.CHANNEL.position, chart, scale_factor), GroveMap.CHANNEL.size * scale_factor), Color("#5783a290"))
+	draw_rect(chart, Color("#283833") if compact else Color("#14282224"))
+	var channel_color: Color = Color("#5783a290") if compact else Color("#5783a24a")
+	draw_rect(Rect2(_point(GroveMap.CHANNEL.position, chart, scale_factor), GroveMap.CHANNEL.size * scale_factor), channel_color)
 	for bridge: Rect2 in GroveMap.BRIDGES:
 		var bridge_box: Rect2 = Rect2(_point(bridge.position, chart, scale_factor), bridge.size * scale_factor)
-		draw_rect(bridge_box, Color("#a17a558f"))
+		draw_rect(bridge_box, Color("#a17a558f") if compact else Color("#a17a5550"))
 		draw_rect(bridge_box, Color("#d9ac7d"), false, 1.0)
-	draw_rect(chart, Color("#b6cbb8"), false, 1.0 if compact else 2.0)
+	draw_rect(chart, Color("#b6cbb8") if compact else Color("#b6cbb89c"), false, 1.0 if compact else 2.0)
 
 	for index: int in district_remaining.size():
 		var district: Dictionary = GroveMap.NESTS[index]
@@ -54,7 +55,7 @@ func _draw() -> void:
 		var progress: int = mini(district_remaining[index], 0) if portal_open else district_remaining[index]
 		var accent: Color = district_color(progress)
 		if not compact:
-			draw_circle(center, 29.0, Color(accent, 0.13), true, -1.0, true)
+			draw_circle(center, 29.0, Color(accent, 0.07), true, -1.0, true)
 		var caption: String = district.name
 		if progress < 0:
 			caption += " · зачищено"
