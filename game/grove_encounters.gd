@@ -23,6 +23,7 @@ const PULSE_OFFSETS := [
 const ACTIVE := Color("#d1a4c5")
 const CLEAR := Color("#68e0b9")
 const DANGER := Color("#ff365f")
+const MARKER_INK: Color = Color("#151822")
 
 # Zero means awaiting entry, positive values count objectives, and -1 means cleared.
 var remaining: Array[int] = [0, 0, 0]
@@ -150,17 +151,46 @@ func _draw() -> void:
 		elif open and remaining[index] > 0:
 			match index:
 				District.ROOTS:
-					label += " · узлов: %d" % remaining[index]
+					label += " · узлы: %d / %d" % [ROOT_NODES.size() - remaining[index], ROOT_NODES.size()]
 				District.GREENHOUSE:
 					label += " · врагов: %d" % remaining[index]
 				District.GARDEN:
-					label += " · %.1f / 14 с" % garden_hold
-					draw_arc(point, RADIUS - 7, -PI / 2, -PI / 2 + TAU * garden_hold / GARDEN_DURATION, 56, CLEAR, 4.0, true)
+					label += " · %.1f / %d с" % [garden_hold, int(GARDEN_DURATION)]
+					_draw_garden_progress(point)
 		_draw_label(point - Vector2(0, 48), label, accent)
-	if open and pending_roots.size() == ROOT_NODES.size():
-		draw_dashed_line(ROOT_NODES[0], ROOT_NODES[1], Color(ACTIVE, 0.40), 2.0, 12.0, true, true)
+	if open and remaining[District.ROOTS] != 0:
+		_draw_root_progress()
 	if open and remaining[District.GARDEN] > 0:
 		_draw_spores()
+
+
+func _draw_root_progress() -> void:
+	if pending_roots.size() == ROOT_NODES.size():
+		draw_dashed_line(ROOT_NODES[0], ROOT_NODES[1], Color(ACTIVE, 0.40), 2.0, 12.0, true, true)
+	for root: Vector2 in ROOT_NODES:
+		var marker: Vector2 = root - Vector2(0.0, 54.0)
+		var pending: bool = pending_roots.has(root)
+		var color: Color = ACTIVE if pending else CLEAR
+		draw_circle(marker, 11.0, MARKER_INK, true, -1.0, true)
+		draw_arc(marker, 10.0, 0.0, TAU, 24, color, 2.0, true)
+		if pending:
+			draw_colored_polygon(PackedVector2Array([
+				marker + Vector2(0, -4), marker + Vector2(4, 0),
+				marker + Vector2(0, 4), marker + Vector2(-4, 0),
+			]), color)
+		else:
+			draw_polyline(PackedVector2Array([
+				marker + Vector2(-5, 0), marker + Vector2(-2, 4), marker + Vector2(5, -4),
+			]), color, 2.5, true)
+
+
+func _draw_garden_progress(point: Vector2) -> void:
+	var radius: float = RADIUS - 7.0
+	draw_arc(point, radius, 0.0, TAU, 72, MARKER_INK, 11.0, true)
+	draw_arc(point, radius, 0.0, TAU, 72, Color("#695669"), 3.0, true)
+	var progress: float = clampf(garden_hold / GARDEN_DURATION, 0.0, 1.0)
+	if progress > 0.0:
+		draw_arc(point, radius, -PI / 2.0, -PI / 2.0 + TAU * progress, 72, CLEAR, 7.0, true)
 
 
 func _draw_spores() -> void:
