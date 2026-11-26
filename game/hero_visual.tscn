@@ -1,0 +1,5 @@
+[gd_scene format=3]
+
+[node name="HeroVisual" type="Sprite2D"]
+scale = Vector2(0.5, 0.5)
+offset = Vector2(0, -32)

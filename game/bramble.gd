@@ -123,6 +123,8 @@ class AcidPool:
 @onready var camera: Camera2D = $Camera
 @onready var grove_map: Node2D = $GroveMap
 @onready var grove_encounters: GroveEncounters = $GroveMap/Encounters
+@onready var garruk_visual: Sprite2D = $GarrukVisual
+@onready var combat_foreground: Node2D = $CombatForeground
 var rng := RandomNumberGenerator.new()
 var stage: Stage = Stage.GROVE
 var menu: Menu = Menu.START
@@ -206,6 +208,8 @@ var touch_controls := false
 
 func _ready() -> void:
 	_update_combat_stats()
+	combat_foreground.draw.connect(_draw_combat_foreground)
+	garruk_visual.texture_changed.connect(_queue_combat_redraw)
 	grove_encounters.spawn_requested.connect(_spawn_district_foe)
 	grove_encounters.reward_requested.connect(_add_gem)
 	grove_encounters.notice_requested.connect(_announce)
@@ -272,6 +276,8 @@ func _choose(index: int) -> void:
 	if menu == Menu.START:
 		hero = Heroes.Kind.values()[index]
 		hero_data = Heroes.DATA[hero]
+		garruk_visual.position = player
+		garruk_visual.visible = hero == Heroes.Kind.GARRUK
 		max_hp = hero_data.health
 		hp = max_hp
 	elif menu == Menu.UPGRADE:
@@ -304,7 +310,7 @@ func _choose(index: int) -> void:
 	_update_combat_stats()
 	hud.overlay.hide()
 	_refresh_hud(true)
-	queue_redraw()
+	_queue_combat_redraw()
 
 
 func _physics_process(delta: float) -> void:
@@ -335,8 +341,14 @@ func _physics_process(delta: float) -> void:
 		_collect(delta)
 	banner_time = maxf(0.0, banner_time - delta)
 	_update_camera()
+	garruk_visual.position = player
 	_refresh_hud()
+	_queue_combat_redraw()
+
+
+func _queue_combat_redraw() -> void:
 	queue_redraw()
+	combat_foreground.queue_redraw()
 
 
 func _update_player(delta: float) -> void:
@@ -1112,15 +1124,23 @@ func _draw() -> void:
 	for enemy in enemies:
 		_draw_enemy(enemy)
 	_draw_player()
+
+
+func _draw_combat_foreground() -> void:
+	if garruk_visual.visible and garruk_visual.texture != null:
+		var color: Color = Color("#fff7df") if invulnerable > 0.0 else hero_data.color
+		combat_foreground.draw_line(player + aim * 19.0, player + aim * 29.0, color, 4.0, true)
+		if invulnerable > 0.0:
+			combat_foreground.draw_arc(player + Vector2(0, 6), 20.0, 0, TAU, 24, color, 2.0, true)
 	for shot in shots:
 		if shot.hostile:
-			_draw_diamond(shot.pos, 9, INK)
-			_draw_diamond(shot.pos, 7, DANGER)
-			draw_circle(shot.pos, 2.6, Color.WHITE, true, -1.0, true)
+			_draw_diamond(shot.pos, 9, INK, combat_foreground)
+			_draw_diamond(shot.pos, 7, DANGER, combat_foreground)
+			combat_foreground.draw_circle(shot.pos, 2.6, Color.WHITE, true, -1.0, true)
 	if stage == Stage.THRONE and beam_flash > 0.0:
 		var endpoint := queen.pos + beam_direction * beam_length
-		draw_line(queen.pos, endpoint, DANGER, 54.0, true)
-		draw_line(queen.pos, endpoint, Color("#fff0f4"), 12.0, true)
+		combat_foreground.draw_line(queen.pos, endpoint, DANGER, 54.0, true)
+		combat_foreground.draw_line(queen.pos, endpoint, Color("#fff0f4"), 12.0, true)
 	if touch_controls or OS.has_feature("mobile"):
 		_draw_touch()
 	if stage in [Stage.GROVE, Stage.PORTAL]:
@@ -1138,6 +1158,8 @@ func _draw_player() -> void:
 			draw_circle(player, PLAYER_RADIUS, body, true, -1.0, true)
 			draw_line(player, player + aim * 22.0, body, 4.0, true)
 		Heroes.Kind.GARRUK:
+			if garruk_visual.texture != null:
+				return
 			draw_circle(player, 16, body, true, -1.0, true)
 			draw_line(player - aim.orthogonal() * 16.0, player + aim.orthogonal() * 16.0, body, 9.0, true)
 			draw_line(player, player + aim * 25.0, body, 6.0, true)
@@ -1232,8 +1254,8 @@ func _draw_navigation() -> void:
 	var ratio := maxf(absf(offset.x) / half_area.x, absf(offset.y) / half_area.y)
 	var marker := center + offset / ratio
 	var forward := offset.normalized()
-	draw_circle(marker, 16.0, INK, true, -1.0, true)
-	draw_colored_polygon(PackedVector2Array([
+	combat_foreground.draw_circle(marker, 16.0, INK, true, -1.0, true)
+	combat_foreground.draw_colored_polygon(PackedVector2Array([
 		marker + forward * 9.0,
 		marker - forward * 6.0 + forward.orthogonal() * 6.0,
 		marker - forward * 6.0 - forward.orthogonal() * 6.0,
@@ -1245,8 +1267,8 @@ func _draw_map_label(point: Vector2, value: String, accent: Color) -> void:
 	var font := ThemeDB.fallback_font
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 	var origin := point - Vector2(width / 2.0, 0)
-	draw_rect(Rect2(origin - Vector2(6, 16), Vector2(width + 12, 23)), Color(0.06, 0.08, 0.13, 0.9))
-	draw_string(font, origin, value, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, accent)
+	combat_foreground.draw_rect(Rect2(origin - Vector2(6, 16), Vector2(width + 12, 23)), Color(0.06, 0.08, 0.13, 0.9))
+	combat_foreground.draw_string(font, origin, value, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, accent)
 
 
 func _draw_throne() -> void:
@@ -1346,8 +1368,9 @@ func _draw_guardian_links() -> void:
 		draw_arc(enemy.pos, enemy.radius + 6, 0, TAU, 24, WARD, 2.0, true)
 
 
-func _draw_diamond(origin: Vector2, radius: float, color: Color) -> void:
-	draw_colored_polygon(PackedVector2Array([
+func _draw_diamond(origin: Vector2, radius: float, color: Color, canvas: CanvasItem = null) -> void:
+	var target := self if canvas == null else canvas
+	target.draw_colored_polygon(PackedVector2Array([
 		origin + Vector2(0, -radius), origin + Vector2(radius, 0),
 		origin + Vector2(0, radius), origin + Vector2(-radius, 0),
 	]), color)
@@ -1356,14 +1379,14 @@ func _draw_diamond(origin: Vector2, radius: float, color: Color) -> void:
 func _draw_touch() -> void:
 	var origin := camera.position - HALF_SCREEN
 	if move_finger >= 0:
-		draw_arc(origin + touch_origin, 62, 0, TAU, 32, GOLD, 2.0, true)
-		draw_circle(origin + touch_origin + touch_axis * 48.0, 12, GOLD, true, -1.0, true)
+		combat_foreground.draw_arc(origin + touch_origin, 62, 0, TAU, 32, GOLD, 2.0, true)
+		combat_foreground.draw_circle(origin + touch_origin + touch_axis * 48.0, 12, GOLD, true, -1.0, true)
 	var dash_center := origin + Vector2(1165, 613)
 	var color := GOLD if dash_cooldown <= 0.0 else Color("#797b97")
-	draw_circle(dash_center, 48, INK, true, -1.0, true)
-	draw_arc(dash_center, 48, 0, TAU, 36, color, 2.0, true)
-	draw_string(ThemeDB.fallback_font, dash_center + Vector2(-29, 7), "Рывок", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, color)
+	combat_foreground.draw_circle(dash_center, 48, INK, true, -1.0, true)
+	combat_foreground.draw_arc(dash_center, 48, 0, TAU, 36, color, 2.0, true)
+	combat_foreground.draw_string(ThemeDB.fallback_font, dash_center + Vector2(-29, 7), "Рывок", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, color)
 	var pause_center := origin + Vector2(1207, 137)
-	draw_circle(pause_center, 25, INK, true, -1.0, true)
+	combat_foreground.draw_circle(pause_center, 25, INK, true, -1.0, true)
 	for offset in [-4, 4]:
-		draw_line(pause_center + Vector2(offset, -8), pause_center + Vector2(offset, 8), GOLD, 3, true)
+		combat_foreground.draw_line(pause_center + Vector2(offset, -8), pause_center + Vector2(offset, 8), GOLD, 3, true)
