@@ -4,6 +4,9 @@ const BOUNDS := Rect2(32, 94, 2464, 1386)
 const SPAWN := Vector2(1264, 770)
 const ALTAR := Vector2(1010, 740)
 const PORTAL := Vector2(2070, 850)
+const ROOT_ENTRANCE := Vector2(623, 534)
+const GREENHOUSE_ENTRANCE := Vector2(1480, 585)
+const GARDEN_ENTRANCE := Vector2(2195, 955)
 const NESTS := [
 	{"position": Vector2(430, 550), "name": "Затопленные корни"},
 	{"position": Vector2(1480, 365), "name": "Разбитая оранжерея"},
@@ -81,8 +84,8 @@ func _draw() -> void:
 	var path := Color("#333e3d")
 	draw_polyline(PackedVector2Array([SPAWN, ALTAR, Vector2(902, 544), Vector2(849, 534)]), path, 48.0, true)
 	draw_line(Vector2(672, 534), Vector2(552, 552), path, 42.0, true)
-	draw_polyline(PackedVector2Array([SPAWN, Vector2(1530, 801), PORTAL, Vector2(2195, 955)]), path, 45.0, true)
-	draw_line(Vector2(1480, 585), Vector2(1530, 801), path, 43.0, true)
+	draw_polyline(PackedVector2Array([SPAWN, Vector2(1530, 801), PORTAL, GARDEN_ENTRANCE]), path, 45.0, true)
+	draw_line(GREENHOUSE_ENTRANCE, Vector2(1530, 801), path, 43.0, true)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1859
 	for index in 230:
@@ -90,4 +93,68 @@ func _draw() -> void:
 		if CHANNEL.has_point(point) or greenhouse.has_point(point):
 			continue
 		draw_line(point, point + Vector2(rng.randf_range(-3, 14), rng.randf_range(-6, 6)), Color("#354643"), 2.0, true)
+	_draw_root_entrance(ROOT_ENTRANCE)
+	_draw_greenhouse_entrance(GREENHOUSE_ENTRANCE)
+	_draw_garden_entrance(GARDEN_ENTRANCE)
 	draw_rect(BOUNDS, Color("#5a685f"), false, 3.0)
+
+
+func _draw_root_entrance(entrance: Vector2) -> void:
+	var bark := Color("#5c5043")
+	var ridge := Color("#8b755a")
+	var water := Color("#38535a")
+	for side in [-1.0, 1.0]:
+		var base := entrance + Vector2(24, side * 63)
+		var bend := entrance + Vector2(-6, side * 57)
+		var fork := entrance + Vector2(-23, side * 42)
+		var tip := entrance + Vector2(-58, side * 35)
+		draw_line(base + Vector2(8, 12), tip + Vector2(-10, 12), water, 28.0, true)
+		draw_polyline(PackedVector2Array([base, bend, fork, tip]), Color("#302d2e"), 20.0, true)
+		draw_polyline(PackedVector2Array([base, bend, fork, tip]), bark, 13.0, true)
+		draw_polyline(PackedVector2Array([base + Vector2(0, -4), bend + Vector2(0, -4), fork]), ridge, 4.0, true)
+		draw_line(fork, fork + Vector2(-31, side * 27), bark, 9.0, true)
+		draw_line(bend, bend + Vector2(-18, side * 29), bark, 7.0, true)
+		draw_line(tip + Vector2(-8, 13), tip + Vector2(13, 13), Color("#53717a"), 2.0, true)
+
+
+func _draw_greenhouse_entrance(entrance: Vector2) -> void:
+	var iron := Color("#302b31")
+	var brass := Color("#947955")
+	var glass := Color("#597d77")
+	for side in [-1.0, 1.0]:
+		var foot := entrance + Vector2(side * 57, 0)
+		var shoulder := foot + Vector2(0, -42)
+		var rib := entrance + Vector2(side * 36, -62)
+		var break_point := entrance + Vector2(side * 15, -70 if side < 0.0 else -62)
+		draw_rect(Rect2(foot + Vector2(-13, -3), Vector2(26, 12)), Color("#464149"))
+		draw_polyline(PackedVector2Array([foot, shoulder, rib, break_point]), iron, 15.0, true)
+		draw_polyline(PackedVector2Array([foot, shoulder, rib, break_point]), brass, 6.0, true)
+		draw_colored_polygon(PackedVector2Array([shoulder + Vector2(-side * 4, 4), rib, rib + Vector2(-side * 12, 16)]), glass)
+		draw_line(shoulder + Vector2(-8, 7), shoulder + Vector2(8, 7), iron, 4.0, true)
+	draw_colored_polygon(PackedVector2Array([
+		entrance + Vector2(25, -23), entrance + Vector2(42, -15), entrance + Vector2(30, -9),
+	]), glass)
+
+
+func _draw_garden_entrance(entrance: Vector2) -> void:
+	_draw_mushroom(entrance + Vector2(-52, 21), 19.0)
+	_draw_mushroom(entrance + Vector2(-77, 27), 11.0)
+	_draw_mushroom(entrance + Vector2(-34, 30), 8.0)
+	_draw_mushroom(entrance + Vector2(55, 24), 25.0)
+	_draw_mushroom(entrance + Vector2(82, 32), 13.0)
+	_draw_mushroom(entrance + Vector2(34, 43), 10.0)
+
+
+func _draw_mushroom(base: Vector2, radius: float) -> void:
+	var cap := base - Vector2(0, radius * 0.76)
+	draw_circle(base, radius * 0.66, Color("#242332"), true, -1.0, true)
+	draw_line(base, cap, Color("#a18b82"), radius * 0.48, true)
+	var outline := PackedVector2Array()
+	for index in 13:
+		var angle := PI + PI * float(index) / 12.0
+		var point := Vector2.from_angle(angle) * Vector2(radius, radius * 0.72)
+		outline.append(cap + point)
+	draw_colored_polygon(outline, Color("#876d91"))
+	draw_polyline(outline, Color("#45384f"), 3.0, true)
+	draw_arc(cap, radius * 0.68, PI * 1.13, PI * 1.63, 12, Color("#b29cab"), 2.0, true)
+	draw_line(cap - Vector2(radius, 0), cap + Vector2(radius, 0), Color("#57465e"), 3.0, true)
