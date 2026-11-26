@@ -27,6 +27,7 @@ const SHOOTER_WINDUP := 0.68
 const GOLEM_WINDUP := 0.95
 const GOLEM_SWEEP_RADIUS := 132.0
 const SLASH_DURATION: float = 0.19
+const BARREL_SPLINTER_DURATION: float = 0.32
 const WAVES := [
 	{"until": 50.0, "name": "Тихая роща", "interval": 1.90, "count": 1, "cap": 28, "shooters": 0.0},
 	{"until": 145.0, "name": "Осада терновника", "interval": 1.56, "count": 2, "cap": 48, "shooters": 0.21},
@@ -72,6 +73,14 @@ class Enemy:
 		max_hp = health
 		radius = size
 		speed = pace
+
+
+class BarrelDebris:
+	var position: Vector2
+	var remaining: float = BARREL_SPLINTER_DURATION
+
+	func _init(origin: Vector2) -> void:
+		position = origin
 
 
 class Shot:
@@ -132,7 +141,7 @@ var stage: Stage = Stage.GROVE
 var menu: Menu = Menu.START
 var player := GroveMap.SPAWN
 var barrel_count := 0
-var broken_barrels: Array[Vector2] = []
+var broken_barrels: Array[BarrelDebris] = []
 var aim := Vector2.RIGHT
 var dash_direction := Vector2.RIGHT
 var hero: Heroes.Kind = Heroes.Kind.VESPER
@@ -319,6 +328,8 @@ func _physics_process(delta: float) -> void:
 		time += delta
 	else:
 		throne_time += delta
+	for debris: BarrelDebris in broken_barrels:
+		debris.remaining = maxf(0.0, debris.remaining - delta)
 	_refresh_guardian_links()
 	var previous_position: Vector2 = player
 	_update_player(delta)
@@ -835,7 +846,7 @@ func _heal(amount: float) -> void:
 func _reward(enemy: Enemy) -> void:
 	if enemy.kind == Foe.BARREL:
 		barrel_count -= 1
-		broken_barrels.append(enemy.pos)
+		broken_barrels.append(BarrelDebris.new(enemy.pos))
 		_add_gem(enemy.pos, 6, 15.0 if enemy.healing_barrel else 0.0)
 		return
 	if enemy.district_objective:
@@ -970,6 +981,7 @@ func _enter_throne() -> void:
 	player = CENTER + Vector2(0, 207)
 	enemies.clear()
 	barrel_count = 0
+	broken_barrels.clear()
 	queen = _spawn(Foe.QUEEN, CENTER)
 	shots.clear()
 	gems.clear()
@@ -1236,10 +1248,8 @@ func _draw_golem_warning(enemy: Enemy) -> void:
 
 
 func _draw_grove() -> void:
-	for point in broken_barrels:
-		var plank := Color("#604f3b")
-		draw_line(point + Vector2(-12, -5), point + Vector2(10, 6), plank, 5.0, true)
-		draw_line(point + Vector2(-10, 6), point + Vector2(10, -6), plank, 3.0, true)
+	for debris: BarrelDebris in broken_barrels:
+		_draw_barrel_debris(debris)
 	var altar_color := GOLD if time >= 26.0 and not altar_done else Color("#64726d")
 	draw_circle(ALTAR, ALTAR_RADIUS, Color("#25383b"), true, -1.0, true)
 	draw_arc(ALTAR, ALTAR_RADIUS, 0, TAU, 64, altar_color, 2.0, true)
@@ -1380,14 +1390,7 @@ func _draw_enemy(enemy: Enemy) -> void:
 				_draw_diamond(tip, 5.0, WARD)
 			_draw_diamond(enemy.pos, 8.0, Color.WHITE if enemy.flash > 0.0 else WARD)
 		Foe.BARREL:
-			var barrel := enemy.pos - Vector2(13, 17)
-			draw_rect(Rect2(barrel, Vector2(26, 34)), Color("#563a2e"))
-			draw_rect(Rect2(barrel + Vector2(3, 0), Vector2(20, 34)), Color("#a27851"))
-			for height in [6.0, 25.0]:
-				draw_rect(Rect2(barrel + Vector2(0, height), Vector2(26, 4)), Color("#363943"))
-			if enemy.healing_barrel:
-				draw_line(enemy.pos - Vector2(4, 0), enemy.pos + Vector2(4, 0), MINT, 2.0, true)
-				draw_line(enemy.pos - Vector2(0, 4), enemy.pos + Vector2(0, 4), MINT, 2.0, true)
+			_draw_barrel(enemy)
 		Foe.ROOT:
 			var root_color := Color("#e4aacb")
 			draw_circle(enemy.pos, enemy.radius + 5, INK, true, -1.0, true)
@@ -1422,6 +1425,43 @@ func _draw_guardian_links() -> void:
 		draw_line(guardian.pos, enemy.pos, Color("#29223e"), 5.0, true)
 		draw_dashed_line(guardian.pos, enemy.pos, WARD, 2.0, 8.0, true, true)
 		draw_arc(enemy.pos, enemy.radius + 6, 0, TAU, 24, WARD, 2.0, true)
+
+
+func _draw_barrel(enemy: Enemy) -> void:
+	var width: float = 30.0 if enemy.healing_barrel else 26.0
+	var body: Rect2 = Rect2(enemy.pos - Vector2(width * 0.5, 17.0), Vector2(width, 34.0))
+	var stave: Color = Color("#827154") if enemy.healing_barrel else Color("#a27851")
+	var band: Color = Color("#44736b") if enemy.healing_barrel else Color("#363943")
+	draw_rect(body, Color("#563a2e"))
+	draw_rect(body.grow_individual(-3.0, 0.0, -3.0, 0.0), stave)
+	for y: float in [6.0, 25.0]:
+		draw_rect(Rect2(body.position + Vector2(0.0, y), Vector2(width, 4.0)), band)
+	if enemy.healing_barrel:
+		draw_circle(enemy.pos, 10.0, INK, true, -1.0, true)
+		draw_line(enemy.pos - Vector2(5.5, 0.0), enemy.pos + Vector2(5.5, 0.0), MINT, 3.0, true)
+		draw_line(enemy.pos - Vector2(0.0, 5.5), enemy.pos + Vector2(0.0, 5.5), MINT, 3.0, true)
+	if enemy.flash > 0.0:
+		draw_rect(body, Color("#ecd1a1"), false, 2.0)
+
+
+func _draw_barrel_debris(debris: BarrelDebris) -> void:
+	var origin: Vector2 = debris.position
+	var plank: Color = Color("#604f3b")
+	draw_line(origin + Vector2(-12, -5), origin + Vector2(10, 6), plank, 5.0, true)
+	draw_line(origin + Vector2(-10, 6), origin + Vector2(10, -6), plank, 3.0, true)
+	if debris.remaining <= 0.0:
+		return
+
+	var fraction: float = debris.remaining / BARREL_SPLINTER_DURATION
+	var progress: float = 1.0 - fraction
+	for index in 7:
+		var direction: Vector2 = Vector2.from_angle(0.3 + TAU * index / 7.0)
+		var distance: float = lerpf(9.0, 39.0 + 4.0 * (index % 3), 1.0 - fraction * fraction)
+		var point: Vector2 = origin + direction * distance - Vector2(0, 44.0 * progress * fraction)
+		var chip: Vector2 = direction.rotated(2.2 * progress) * (3.0 + index % 3)
+		var color: Color = Color(Color("#b99060") if index % 2 == 0 else Color("#79563c"), fraction)
+		draw_line(point - chip, point + chip, Color(INK, fraction), 5.0, true)
+		draw_line(point - chip, point + chip, color, 2.5, true)
 
 
 func _draw_diamond(origin: Vector2, radius: float, color: Color, canvas: CanvasItem = null) -> void:
