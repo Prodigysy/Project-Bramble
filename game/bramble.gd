@@ -26,6 +26,7 @@ const GOLEM_START := 115.0
 const SHOOTER_WINDUP := 0.68
 const GOLEM_WINDUP := 0.95
 const GOLEM_SWEEP_RADIUS := 132.0
+const SLASH_DURATION: float = 0.19
 const WAVES := [
 	{"until": 50.0, "name": "Тихая роща", "interval": 1.90, "count": 1, "cap": 28, "shooters": 0.0},
 	{"until": 145.0, "name": "Осада терновника", "interval": 1.56, "count": 2, "cap": 48, "shooters": 0.21},
@@ -319,10 +320,10 @@ func _physics_process(delta: float) -> void:
 	else:
 		throne_time += delta
 	_refresh_guardian_links()
-	var previous_position := player
+	var previous_position: Vector2 = player
 	_update_player(delta)
 	if hero == Heroes.Kind.GARRUK:
-		garruk_visual.update_walk(player - previous_position, delta)
+		garruk_visual.update_pose(player - previous_position, delta, slash_aim, slash_time / SLASH_DURATION)
 	_update_acid(delta)
 	if stage == Stage.GROVE:
 		_update_grove(delta)
@@ -462,7 +463,7 @@ func _swing() -> void:
 	slash_aim = aim
 	slash_radius = reach
 	slash_angle = half_angle
-	slash_time = 0.19
+	slash_time = SLASH_DURATION
 	if mutated:
 		var wave := Shot.new(player + aim * reach, aim * 375.0, 0.45, power * 0.45, false)
 		wave.pierces = true
@@ -1130,7 +1131,8 @@ func _draw() -> void:
 func _draw_combat_foreground() -> void:
 	if garruk_visual.visible and garruk_visual.texture != null:
 		var color: Color = Color("#fff7df") if invulnerable > 0.0 else hero_data.color
-		combat_foreground.draw_line(player + aim * 19.0, player + aim * 29.0, color, 4.0, true)
+		var direction: Vector2 = slash_aim if slash_time > 0.0 else aim
+		combat_foreground.draw_line(player + direction * 19.0, player + direction * 29.0, color, 4.0, true)
 		if invulnerable > 0.0:
 			combat_foreground.draw_arc(player + Vector2(0, 6), 20.0, 0, TAU, 24, color, 2.0, true)
 	for shot in shots:
