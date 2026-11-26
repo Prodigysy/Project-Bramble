@@ -1,8 +1,8 @@
 extends Node2D
 
 enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
-enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN }
-enum Menu { NONE, START, UPGRADE, PAUSE, RESULT }
+enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN }
+enum Menu { NONE, START, UPGRADE, PAUSE, RESULT, ALTAR_REWARD }
 enum Upgrade { WEAPON, SPECIALTY, VIGOR, HEAL }
 enum Mastery { NONE, WEAPON, SPECIALTY }
 
@@ -15,6 +15,11 @@ const PORTAL := Vector2(640, 210)
 const BOSS_LIMIT := 110.0
 const LEVEL_CAP := 12
 const ALTAR_START := 26.0
+const ALTAR_HEAL := 48.0
+const ALTAR_DAMAGE_BONUS := 0.15
+const GUARDIAN_TIMES := [70.0, 125.0, 158.0, 181.0]
+const GUARDIAN_RANGE := 175.0
+const GUARDIAN_REDUCTION := 0.50
 const GOLEM_START := 115.0
 const SHOOTER_WINDUP := 0.68
 const GOLEM_WINDUP := 0.95
@@ -29,6 +34,7 @@ const INK := Color("#101520")
 const GOLD := Color("#efc67a")
 const MINT := Color("#68e0b9")
 const DANGER := Color("#ff365f")
+const WARD := Color("#b7a1ef")
 const HUD = preload("res://game/hud.gd")
 const Heroes = preload("res://game/heroes.gd")
 
@@ -44,6 +50,7 @@ class Enemy:
 	var slow_time: float
 	var windup: float
 	var attack_direction := Vector2.RIGHT
+	var protected_by: Enemy
 
 	func _init(type: Foe, origin: Vector2, health: float, size: float, pace: float) -> void:
 		kind = type
@@ -136,6 +143,9 @@ var seal_position := Vector2.ZERO
 var golem_spawned := false
 var altar_done := false
 var altar_charge := 0.0
+var altar_reward_claimed := false
+var altar_blessing := false
+var next_guardian := 0
 var banner := ""
 var banner_time := 0.0
 var enemies: Array[Enemy] = []
@@ -254,6 +264,15 @@ func _choose(index: int) -> void:
 		if hero == Heroes.Kind.VESPER and weapon_rank == 3 and specialty_rank == 3 and not fused:
 			fused = true
 			_announce("Веер Тысячи Игл · пробивающие дротики")
+	elif menu == Menu.ALTAR_REWARD:
+		altar_reward_claimed = true
+		if index == 0:
+			var recovered := minf(ALTAR_HEAL, max_hp - hp)
+			_heal(ALTAR_HEAL)
+			_announce("Лечебные плоды · +%d HP" % ceili(recovered))
+		else:
+			altar_blessing = true
+			_announce("Благословение терновника · +15% урона")
 	menu = Menu.NONE
 	hud.overlay.hide()
 	_refresh_hud(true)
@@ -267,6 +286,7 @@ func _physics_process(delta: float) -> void:
 		time += delta
 	else:
 		throne_time += delta
+	_refresh_guardian_links()
 	_update_player(delta)
 	_update_acid(delta)
 	if stage == Stage.GROVE:
@@ -281,6 +301,8 @@ func _physics_process(delta: float) -> void:
 		_finish(true)
 	elif hp <= 0.0 or throne_time >= BOSS_LIMIT:
 		_finish(false)
+	elif altar_done and not altar_reward_claimed:
+		_offer_altar_reward()
 	else:
 		_collect(delta)
 	banner_time = maxf(0.0, banner_time - delta)
@@ -505,6 +527,9 @@ func _update_grove(delta: float) -> void:
 		_announce(WAVES[wave_index].name)
 	var wave: Dictionary = WAVES[wave_index]
 	sweep_flash = maxf(0.0, sweep_flash - delta)
+	if next_guardian < GUARDIAN_TIMES.size() and time >= GUARDIAN_TIMES[next_guardian] and enemies.size() + 3 <= int(wave.cap):
+		_spawn_guardian_group()
+		next_guardian += 1
 	spawn_cooldown -= delta
 	if spawn_cooldown <= 0.0:
 		spawn_cooldown = wave.interval
@@ -518,7 +543,6 @@ func _update_grove(delta: float) -> void:
 		if altar_charge >= 9.0:
 			altar_done = true
 			_add_gem(ALTAR, 55)
-			_heal(24.0)
 			for index in 8:
 				var spot := ALTAR + Vector2.from_angle(index * TAU / 8.0) * 165.0
 				_spawn(Foe.CRAWLER, spot)
@@ -536,7 +560,18 @@ func _pick_foe(chance: float) -> Foe:
 	return Foe.SHOOTER if chance > 0.0 and rng.randf() < chance else Foe.CRAWLER
 
 
-func _spawn_edge(kind: Foe) -> void:
+func _spawn_guardian_group() -> void:
+	var guardian := _spawn_edge(Foe.GUARDIAN)
+	var flank := guardian.pos.direction_to(CENTER).orthogonal() * 32.0
+	var bounds_start := GROVE.position + Vector2(24, 24)
+	var bounds_end := GROVE.end - Vector2(24, 24)
+	_spawn(Foe.CRAWLER, (guardian.pos + flank).clamp(bounds_start, bounds_end))
+	_spawn(Foe.SHOOTER, (guardian.pos - flank).clamp(bounds_start, bounds_end))
+	if next_guardian == 0:
+		_announce("Лоза-хранитель защищает врагов фиолетовыми связями")
+
+
+func _spawn_edge(kind: Foe) -> Enemy:
 	var side := rng.randi_range(0, 2)
 	var spot := Vector2(GROVE.position.x + 13.0, rng.randf_range(120.0, 664.0))
 	if side == 1:
@@ -547,7 +582,7 @@ func _spawn_edge(kind: Foe) -> void:
 		spot.x = 1280.0 - spot.x
 		if spot.distance_to(player) < 180.0:
 			spot = Vector2(spot.x, GROVE.position.y + 18.0)
-	_spawn(kind, spot)
+	return _spawn(kind, spot)
 
 
 func _spawn(kind: Foe, spot: Vector2) -> Enemy:
@@ -559,10 +594,45 @@ func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 			enemy = Enemy.new(kind, spot, 48.0 + time * 0.16, 19, 78)
 		Foe.GOLEM:
 			enemy = Enemy.new(kind, spot, 1080, 38, 67)
+		Foe.GUARDIAN:
+			enemy = Enemy.new(kind, spot, 107.0 + time * 0.27, 23, 86)
 		_:
 			enemy = Enemy.new(kind, spot, 10100, 35, 0)
 	enemies.append(enemy)
 	return enemy
+
+
+func _refresh_guardian_links() -> void:
+	for enemy in enemies:
+		enemy.protected_by = null
+	for guardian in enemies:
+		if guardian.kind != Foe.GUARDIAN:
+			continue
+		var nearest: Enemy
+		var second: Enemy
+		var best := GUARDIAN_RANGE * GUARDIAN_RANGE
+		var next_best := best
+		for ally in enemies:
+			if ally.protected_by != null or ally.kind not in [Foe.CRAWLER, Foe.SHOOTER]:
+				continue
+			var distance := guardian.pos.distance_squared_to(ally.pos)
+			if distance < best:
+				second = nearest
+				next_best = best
+				nearest = ally
+				best = distance
+			elif distance < next_best:
+				second = ally
+				next_best = distance
+		if nearest != null:
+			nearest.protected_by = guardian
+		if second != null:
+			second.protected_by = guardian
+
+
+func _is_protected(enemy: Enemy) -> bool:
+	var guardian := enemy.protected_by
+	return guardian != null and guardian.hp > 0.0 and enemy.pos.distance_squared_to(guardian.pos) < GUARDIAN_RANGE * GUARDIAN_RANGE
 
 
 func _update_enemies(delta: float) -> void:
@@ -587,7 +657,12 @@ func _update_enemies(delta: float) -> void:
 			if enemy.kind == Foe.GOLEM and distance < GOLEM_SWEEP_RADIUS:
 				enemy.windup = GOLEM_WINDUP
 				continue
-		if enemy.kind != Foe.SHOOTER or distance > 230.0:
+		var hold_distance := 0.0
+		if enemy.kind == Foe.SHOOTER:
+			hold_distance = 230.0
+		elif enemy.kind == Foe.GUARDIAN:
+			hold_distance = 112.0
+		if distance > hold_distance:
 			var pace := 1.0
 			if enemy.slow_time > 0.0:
 				pace -= 0.19 + 0.055 * weapon_rank + (0.10 if mutated else 0.0)
@@ -598,6 +673,8 @@ func _update_enemies(delta: float) -> void:
 					_hurt(21.0, "Столкновение с Шипастым големом")
 				Foe.SHOOTER:
 					_hurt(9.0, "Столкновение со стрелком")
+				Foe.GUARDIAN:
+					_hurt(12.0, "Столкновение с лозой-хранителем")
 				_:
 					_hurt(9.0, "Столкновение с ползуном")
 
@@ -662,10 +739,12 @@ func _damage_enemy(index: int, damage: float) -> void:
 	if stage == Stage.WON:
 		return
 	var enemy := enemies[index]
+	if altar_blessing:
+		damage *= 1.0 + ALTAR_DAMAGE_BONUS
 	if enemy.kind == Foe.QUEEN:
 		_damage_queen(damage)
 		return
-	enemy.hp -= damage
+	enemy.hp -= damage * (1.0 - GUARDIAN_REDUCTION) if _is_protected(enemy) else damage
 	enemy.flash = 0.12
 	if enemy.hp <= 0.0:
 		enemies.remove_at(index)
@@ -709,7 +788,10 @@ func _reward(enemy: Enemy) -> void:
 		_add_gem(enemy.pos, 60)
 		_announce("Подбери Печать Возвышения")
 	else:
-		_add_gem(enemy.pos, 5 if enemy.kind == Foe.CRAWLER else 9)
+		var experience := 5 if enemy.kind == Foe.CRAWLER else 9
+		if enemy.kind == Foe.GUARDIAN:
+			experience = 18
+		_add_gem(enemy.pos, experience)
 		if rng.randf() < 0.065:
 			_heal(10.0)
 
@@ -740,6 +822,19 @@ func _collect(delta: float) -> void:
 	xp -= required
 	level += 1
 	_offer_upgrade()
+
+
+func _offer_altar_reward() -> void:
+	menu = Menu.ALTAR_REWARD
+	move_finger = -1
+	touch_axis = Vector2.ZERO
+	var heal_text := "Лечебные плоды\nВосстановить до %d HP" % int(ALTAR_HEAL)
+	if is_equal_approx(hp, max_hp):
+		heal_text += " · здоровье полное"
+	hud.show_menu("Алтарь Жатвы", "Выбери одну награду", [
+		heal_text,
+		"Благословение терновника\n+15% ко всему урону до конца забега",
+	])
 
 
 func _offer_upgrade() -> void:
@@ -883,7 +978,8 @@ func _refresh_hud(snap: bool = false) -> void:
 		if stage != Stage.THRONE:
 			seconds = ceili(maxf(0.0, BOSS_LIMIT - throne_time))
 	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal() if level < LEVEL_CAP else 0, dash_cooldown, snap)
-	hud.update_run(seconds, objective, banner if banner_time > 0.0 else "", build)
+	var notice := banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
+	hud.update_run(seconds, objective, notice, build)
 
 
 func _finish(won: bool) -> void:
@@ -922,6 +1018,7 @@ func _draw() -> void:
 			draw_line(shot.pos, shot.pos - shot.velocity.normalized() * 19, hero_data.color, 3.0, true)
 			_draw_diamond(shot.pos, 4.5, hero_data.color)
 	_draw_enemy_warnings()
+	_draw_guardian_links()
 	for enemy in enemies:
 		_draw_enemy(enemy)
 	_draw_player()
@@ -1065,6 +1162,14 @@ func _draw_enemy(enemy: Enemy) -> void:
 			_draw_diamond(enemy.pos, enemy.radius + 4, INK)
 			draw_circle(enemy.pos, 13, Color.WHITE if enemy.flash > 0.0 else Color("#ae8b76"), true, -1.0, true)
 			draw_circle(enemy.pos, 5, INK, true, -1.0, true)
+		Foe.GUARDIAN:
+			_draw_diamond(enemy.pos, enemy.radius + 4.0, INK)
+			draw_circle(enemy.pos, 18, Color("#534775"), true, -1.0, true)
+			for angle in [-2.25, -PI / 2.0, -0.89]:
+				var tip := enemy.pos + Vector2.from_angle(angle) * 25.0
+				draw_line(enemy.pos + Vector2(0, 11), tip, WARD, 4.0, true)
+				_draw_diamond(tip, 5.0, WARD)
+			_draw_diamond(enemy.pos, 8.0, Color.WHITE if enemy.flash > 0.0 else WARD)
 		_:
 			tint = Color("#ca9f65") if enemy.kind == Foe.GOLEM else Color("#c680be")
 			if enemy.kind == Foe.QUEEN and intermission > 0.0:
@@ -1079,6 +1184,16 @@ func _draw_enemy(enemy: Enemy) -> void:
 				var start := enemy.pos + Vector2(-28, -54)
 				draw_rect(Rect2(start, Vector2(56, 5)), INK)
 				draw_rect(Rect2(start, Vector2(56 * enemy.hp / enemy.max_hp, 5)), GOLD)
+
+
+func _draw_guardian_links() -> void:
+	for enemy in enemies:
+		if not _is_protected(enemy):
+			continue
+		var guardian := enemy.protected_by
+		draw_line(guardian.pos, enemy.pos, Color("#29223e"), 5.0, true)
+		draw_dashed_line(guardian.pos, enemy.pos, WARD, 2.0, 8.0, true, true)
+		draw_arc(enemy.pos, enemy.radius + 6, 0, TAU, 24, WARD, 2.0, true)
 
 
 func _draw_diamond(origin: Vector2, radius: float, color: Color) -> void:
