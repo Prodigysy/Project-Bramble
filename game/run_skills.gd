@@ -1,56 +1,41 @@
 extends RefCounted
 
-enum Kind { TRAIL, MIRROR, SPORES, DUEL, LEECH, CHAIN, ORBIT, RETORT, MINE, ANCHOR, GALE, TEMPO, MAGNET, STEP, SUNDER }
+enum Kind { VOLLEY, MIRROR, SPORES, LEECH, CHAIN, ORBIT, MINE, GALE, SUNDER, FROST }
 
-const TRAIL_TIMES: Array[float] = [0.0, 1.5, 2.2]
-const MIRROR_TIMES: Array[float] = [0.0, 18.0, 13.0]
-const SPORE_TIMES: Array[float] = [0.0, 12.0, 9.0]
-const DUEL_BONUSES: Array[float] = [0.0, 0.12, 0.20]
+const NAMES: Array[String] = [
+	"Шиповой залп", "Зеркальный осколок", "Споровый заряд", "Вампиризм",
+	"Грозовая ветвь", "Колючая орбита", "Корневая ловушка", "Подхват ветра",
+	"Распад щита", "Холодная печать",
+]
+const MIRROR_COOLDOWN: float = 14.0
+const SPORE_KILLS: int = 6
+const SPORE_DAMAGE: float = 55.0
+const SPORE_RADIUS: Array[float] = [0.0, 72.0, 108.0]
 const LEECH_RATES: Array[float] = [0.0, 0.03, 0.05]
 const LEECH_LIMITS: Array[float] = [0.0, 4.0, 6.0]
-const DUEL_RADIUS: float = 140.0
-const TRAIL_DAMAGE: float = 38.0
-const SPORE_DAMAGE: float = 55.0
-const SPORE_RADIUS: float = 70.0
 const LEECH_CHANCE: float = 0.15
-const CHAIN_TARGETS: Array[int] = [0, 1, 2]
 const CHAIN_COOLDOWN: float = 3.0
 const CHAIN_DAMAGE: float = 44.0
 const CHAIN_RANGE: float = 155.0
-const ORBIT_DAMAGE: Array[float] = [0.0, 48.0, 74.0]
+const ORBIT_DAMAGE: float = 48.0
 const ORBIT_RADIUS: float = 56.0
 const ORBIT_CONTACT: float = 26.0
-const RETORT_RADIUS: Array[float] = [0.0, 95.0, 125.0]
-const RETORT_DAMAGE: float = 75.0
-const MINE_RADIUS: Array[float] = [0.0, 84.0, 105.0]
+const MINE_RADIUS: float = 84.0
 const MINE_DAMAGE: float = 105.0
 const MINE_ARM: float = 0.6
-const ANCHOR_BONUS: Array[float] = [0.0, 0.18, 0.28]
-const ANCHOR_TIME: float = 0.65
-const GALE_BONUS: Array[float] = [0.0, 0.12, 0.20]
-const GALE_TIME: float = 1.5
-const TEMPO_BONUS: Array[float] = [0.0, 0.10, 0.16]
-const MAGNET_RANGE: Array[float] = [0.0, 36.0, 65.0]
-const STEP_TIME: Array[float] = [0.0, 0.12, 0.20]
-const SUNDER_BONUS: Array[float] = [0.0, 0.50, 1.0]
-const SUNDER_HUNTER: Array[float] = [0.0, 0.18, 0.28]
-const NAMES: Array[String] = [
-	"Шипастый след", "Зеркальный осколок", "Споровый заряд", "Один на один", "Вампиризм",
-	"Грозовая ветвь", "Колючая орбита", "Ответный круг", "Корневая ловушка", "Крепкая стойка",
-	"Подхват ветра", "Ритм охоты", "Сборщик осколков", "Скользящий шаг", "Распад щита",
-]
+const GALE_BONUS: float = 0.15
+const GALE_TIMES: Array[float] = [0.0, 1.2, 2.2]
+const SUNDER_BONUS: float = 0.50
+const FROST_COOLDOWN: float = 6.0
 
 var slots: Array[Kind] = []
 var ranks: Array[int] = []
 var mirror_left: float = 0.0
-var spores_left: float = 0.0
+var spore_kills: int = 0
 var leech_budget: float = 0.0
 var chain_left: float = 0.0
-var orbit_left: float = 0.0
-var retort_left: float = 0.0
-var anchor_time: float = 0.0
 var gale_left: float = 0.0
-var step_left: float = 0.0
+var frost_left: float = 0.0
 
 
 func _init() -> void:
@@ -77,7 +62,10 @@ func select(kind: Kind) -> void:
 	if ranks[kind] == 0:
 		if slots.size() >= 2:
 			var index: int = _replacement()
-			ranks[slots[index]] = 0
+			var replaced: Kind = slots[index]
+			ranks[replaced] = 0
+			if replaced == Kind.SPORES:
+				spore_kills = 0
 			slots.remove_at(index)
 		slots.append(kind)
 	ranks[kind] += 1
@@ -98,43 +86,44 @@ func card(kind: Kind) -> String:
 	var rank: int = ranks[kind] + 1
 	var description: String
 	match kind:
-		Kind.TRAIL:
-			description = "Активный навык оставляет шипы на %s с. По %d урона один раз каждому врагу." % [_seconds(TRAIL_TIMES, rank), int(TRAIL_DAMAGE)]
+		Kind.VOLLEY:
+			description = "Следующая атака после рывка выпускает три шипа вдоль его направления."
+			if rank == 2:
+				description += " Каждый пробивает первого врага."
 		Kind.MIRROR:
-			description = "Блокирует один вражеский снаряд каждые %s с." % _seconds(MIRROR_TIMES, rank)
+			description = "Раз в 14 с отражает попавший в героя снаряд к стрелку."
+			if rank == 2:
+				description += " Снаряд пробивает первую цель."
 		Kind.SPORES:
-			description = "Раз в %s с попадание взрывает споры вокруг цели на %d урона." % [_seconds(SPORE_TIMES, rank), int(SPORE_DAMAGE)]
-		Kind.DUEL:
-			description = "+%s%% урона, если в радиусе %d от цели нет других врагов." % [
-				_change(roundi(DUEL_BONUSES[rank - 1] * 100), roundi(DUEL_BONUSES[rank] * 100), rank), int(DUEL_RADIUS),
-			]
+			description = "После 6 убийств следующая основная атака вызывает взрыв на 55 урона."
+			if rank == 2:
+				description += " Радиус взрыва увеличен на 50%."
 		Kind.LEECH:
-			description = "Восстанавливает HP от %s%% урона по врагам. Предел: %s HP/с." % [
-				_change(roundi(LEECH_RATES[rank - 1] * 100), roundi(LEECH_RATES[rank] * 100), rank),
-				_change(int(LEECH_LIMITS[rank - 1]), int(LEECH_LIMITS[rank]), rank),
+			description = "Восстанавливает %d%% нанесённого урона, до %d HP/с." % [
+				roundi(LEECH_RATES[rank] * 100.0), int(LEECH_LIMITS[rank]),
 			]
 		Kind.CHAIN:
-			description = "Раз в 3 с удар пускает разряд по %s соседям. Урон каждого разряда: %d." % [_count(CHAIN_TARGETS, rank), int(CHAIN_DAMAGE)]
+			description = "Раз в 3 с удар посылает молнию на %d соседние цели. Урон разряда: 44." % rank
+			if rank == 1:
+				description = "Раз в 3 с удар посылает молнию на соседа. Урон разряда: 44."
 		Kind.ORBIT:
-			description = "Вращающийся шип задевает врагов на пути. Урон: %s, не чаще раза в 0,75 с." % _whole(ORBIT_DAMAGE, rank)
-		Kind.RETORT:
-			description = "При потере здоровья раз в 8 с выпускает круг шипов на %d урона. Радиус: %s." % [int(RETORT_DAMAGE), _whole(RETORT_RADIUS, rank)]
+			description = "Вокруг героя вращается шип, ранящий врагов при контакте."
+			if rank == 2:
+				description = "Два шипа вращаются с противоположных сторон."
 		Kind.MINE:
-			description = "В начале рывка оставляет ловушку. Через 0,6 с она готова взорваться при приближении врага. Урон: %d, радиус: %s." % [int(MINE_DAMAGE), _whole(MINE_RADIUS, rank)]
-		Kind.ANCHOR:
-			description = "Простой 0,65 с на месте, чтобы получить +%s%% урона. Движение снимает бонус." % _percent(ANCHOR_BONUS, rank)
+			description = "Рывок оставляет ловушку на 105 урона. Она взводится за 0,6 с."
+			if rank == 2:
+				description += " После взрыва остаются замедляющие корни."
 		Kind.GALE:
-			description = "После рывка скорость бега растёт на %s%% на 1,5 с." % _percent(GALE_BONUS, rank)
-		Kind.TEMPO:
-			description = "Перезарядка автоатаки короче на %s%%." % _percent(TEMPO_BONUS, rank)
-		Kind.MAGNET:
-			description = "Радиус притяжения кристаллов увеличивается на %s." % _whole(MAGNET_RANGE, rank)
-		Kind.STEP:
-			description = "После рывка неуязвимость длится ещё %s с." % _seconds(STEP_TIME, rank)
+			description = "Осколок опыта ускоряет бег на 15%% на %s с." % str(GALE_TIMES[rank]).replace(".", ",")
 		Kind.SUNDER:
-			description = "Игнорирует %s%% защиты лозы. +%s%% урона по лозам и стражам Сильварии." % [
-				_percent(SUNDER_BONUS, rank), _percent(SUNDER_HUNTER, rank),
-			]
+			description = "Атаки обходят половину защиты лоз и наносят им +50% урона."
+			if rank == 2:
+				description += " Потерявшие защиту враги получают +25% урона на 3 с."
+		Kind.FROST:
+			description = "Раз в 6 с удар по элите ставит печать: следующий удар +25% урона. Замедляет элиту."
+			if rank == 2:
+				description += " Снятие печати замедляет мелких врагов рядом."
 	var label: String = "%s · %d/2\n%s" % [NAMES[kind], rank, description]
 	if ranks[kind] == 0 and slots.size() >= 2:
 		label += "\nЗаменит «%s»" % NAMES[slots[_replacement()]]
@@ -143,29 +132,17 @@ func card(kind: Kind) -> String:
 
 func tick(delta: float) -> void:
 	mirror_left = maxf(0.0, mirror_left - delta)
-	spores_left = maxf(0.0, spores_left - delta)
 	chain_left = maxf(0.0, chain_left - delta)
-	orbit_left = maxf(0.0, orbit_left - delta)
-	retort_left = maxf(0.0, retort_left - delta)
 	gale_left = maxf(0.0, gale_left - delta)
-	step_left = maxf(0.0, step_left - delta)
+	frost_left = maxf(0.0, frost_left - delta)
 	var rate: float = LEECH_LIMITS[ranks[Kind.LEECH]]
 	leech_budget = minf(rate, leech_budget + rate * delta)
 
 
 func block_shot() -> bool:
-	var rank: int = ranks[Kind.MIRROR]
-	if rank == 0 or mirror_left > 0.0:
+	if ranks[Kind.MIRROR] == 0 or mirror_left > 0.0:
 		return false
-	mirror_left = MIRROR_TIMES[rank]
-	return true
-
-
-func trigger_spores() -> bool:
-	var rank: int = ranks[Kind.SPORES]
-	if rank == 0 or spores_left > 0.0:
-		return false
-	spores_left = SPORE_TIMES[rank]
+	mirror_left = MIRROR_COOLDOWN
 	return true
 
 
@@ -173,24 +150,3 @@ func leech(damage: float) -> float:
 	var heal: float = minf(leech_budget, damage * LEECH_RATES[ranks[Kind.LEECH]])
 	leech_budget -= heal
 	return heal
-
-
-static func _seconds(values: Array[float], rank: int) -> String:
-	var next: String = str(values[rank]).replace(".", ",")
-	return next if rank == 1 else "%s → %s" % [str(values[rank - 1]).replace(".", ","), next]
-
-
-static func _change(previous: int, next: int, rank: int) -> String:
-	return str(next) if rank == 1 else "%d → %d" % [previous, next]
-
-
-static func _count(values: Array[int], rank: int) -> String:
-	return _change(values[rank - 1], values[rank], rank)
-
-
-static func _whole(values: Array[float], rank: int) -> String:
-	return _change(roundi(values[rank - 1]), roundi(values[rank]), rank)
-
-
-static func _percent(values: Array[float], rank: int) -> String:
-	return _change(roundi(values[rank - 1] * 100.0), roundi(values[rank] * 100.0), rank)

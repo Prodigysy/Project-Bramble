@@ -133,7 +133,7 @@ func _ready() -> void:
 	overlay.hide()
 
 
-func update_player(data: Heroes.Profile, health: float, max_health: float, level: int, xp: int, xp_goal: int, dash_cooldown: float, snap: bool) -> void:
+func update_player(data: Heroes.Profile, health: float, max_health: float, level: int, xp: int, xp_goal: int, dash_cooldown: float, snap: bool, active_skill: String) -> void:
 	status.show()
 	hero_name.text = data.name
 	hero_name.add_theme_color_override("font_color", data.color)
@@ -144,7 +144,7 @@ func update_player(data: Heroes.Profile, health: float, max_health: float, level
 	xp_bar.set_fill(1.0 if xp_goal == 0 else float(xp) / xp_goal, snap or level != last_level)
 	last_level = level
 	var skill_status := "готов" if dash_cooldown <= 0.0 else "%.1f с" % dash_cooldown
-	skill_text.text = "Пробел   %s  ·  %s" % [data.skill, skill_status]
+	skill_text.text = "Пробел   %s  ·  %s" % [active_skill, skill_status]
 	skill_text.add_theme_color_override("font_color", GOLD if dash_cooldown <= 0.0 else MUTED)
 
 
@@ -240,13 +240,27 @@ func _format_time(seconds: int) -> String:
 	return "%02d:%02d" % [int(seconds / 60.0), seconds % 60]
 
 
-func show_menu(caption: String, description: String, options: Array[String]) -> void:
+func show_menu(caption: String, description: String, options: Array[String], icons: Array[int] = []) -> void:
 	_clear_options()
 	title.text = caption
 	subtitle.text = description
 	options_row.hide()
 	for index in options.size():
-		var button := _new_button(index, options[index], GOLD)
+		var button: Button = _new_button(index, options[index], GOLD)
+		if index < icons.size() and icons[index] >= 0:
+			var atlas: Texture2D = preload("res://art/skill-icons-atlas.png")
+			var tile: Vector2i = atlas.get_size() / 4
+			var icon: AtlasTexture = AtlasTexture.new()
+			icon.atlas = atlas
+			icon.region = Rect2(Vector2i(icons[index] % 4, floori(icons[index] / 4.0)) * tile, tile)
+			icon.filter_clip = true
+			button.icon = icon
+			button.expand_icon = true
+			button.add_theme_constant_override("icon_max_width", 52)
+			button.add_theme_constant_override("h_separation", 14)
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			button.custom_minimum_size.y = 76
 		menu.add_child(button)
 	_open_options()
 

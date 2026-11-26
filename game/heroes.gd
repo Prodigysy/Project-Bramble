@@ -35,12 +35,13 @@ class Stats:
 	var angle: int
 	var ram: float
 	var heal: float
-	var ring: float
+	var sword_radius: float
+	var sword_speed: float
 	var slow: float
 	var duration: float
 	var burst_radius: float
 	var burst: float
-	var keeps_pool: bool
+	var strip_duration: float
 
 
 static var profiles: Array[Profile] = _build_profiles()
@@ -54,16 +55,16 @@ static func mastery_effect(kind: Kind, mastery: Mastery) -> String:
 	match kind:
 		Kind.VESPER:
 			if mastery == Mastery.WEAPON:
-				return "Зазубренный веер · боковые дротики отталкивают ползунов и стрелков.\nПопадание замедляет на 25% на 1 с."
-			return "Метка охотницы · каждый третий залп помечает цель.\nСледующий удар по ней наносит +40% урона и сокращает перезарядку рывка на 0,35 с."
+				return "Зазубренный веер · крайние дротики сильнее замедляют, если попали по разным врагам."
+			return "Тень охотницы · следующий залп после рывка повторяет тень на старой позиции."
 		Kind.GARRUK:
 			if mastery == Mastery.WEAPON:
-				return "Широкий размах · каждый третий взмах задевает врагов сзади на 60% урона.\nУдар по трём врагам сокращает перезарядку тарана на 0,6 с."
-			return "Перехват · первое попадание тараном уничтожает снаряды в радиусе 108.\nСледующая атака по врагу, задетому тараном, наносит +20% урона."
+				return "Крюк глефы · край взмаха стягивает мелких врагов к центру дуги."
+			return "Вихрь мечей · лезвия задевают врагов шире."
 		_:
 			if mastery == Mastery.WEAPON:
-				return "Цепкие споры · каждый третий бросок оставляет малую лужу под Мирой.\nЗамедление сохраняется до 1,2 с после выхода из лужи."
-			return "Двойная реакция · в перекрытии взрывов цель получает +25% урона.\nПерекрытие на двух врагах сокращает перезарядку подрыва на 0,75 с."
+				return "Цепкие споры · гибель врага в кислоте создаёт малую лужу раз в 2 с."
+			return "Перелив · кислотная полоса шире и сильнее замедляет."
 
 
 static func _build_profiles() -> Array[Profile]:
@@ -83,7 +84,7 @@ static func _build_profiles() -> Array[Profile]:
 	vesper.weapon = "Зазубренное перо"
 	vesper.specialty = "Осколок янтаря"
 	vesper.weapon_mastery = "Пять дротиков веером"
-	vesper.specialty_mastery = "Криты наносят ×2,45 урона"
+	vesper.specialty_mastery = "Тень атакует после рывка"
 
 	var garruk: Profile = Profile.new()
 	garruk.name = "Гаррук"
@@ -99,10 +100,10 @@ static func _build_profiles() -> Array[Profile]:
 	garruk.color = Color("#e9a16b")
 	garruk.skill = "Таран"
 	garruk.seal = "Полумесяц выпускает волну шипов"
-	garruk.weapon = "Сталь полумесяца"
-	garruk.specialty = "Кровавая кора"
-	garruk.weapon_mastery = "Дальше и сильнее взмах"
-	garruk.specialty_mastery = "Чаще и сильнее таран"
+	garruk.weapon = "Крюк глефы"
+	garruk.specialty = "Вихрь мечей"
+	garruk.weapon_mastery = "Край взмаха собирает врагов"
+	garruk.specialty_mastery = "Более широкие лезвия"
 
 	var mira: Profile = Profile.new()
 	mira.name = "Мира"
@@ -118,9 +119,9 @@ static func _build_profiles() -> Array[Profile]:
 	mira.skill = "Подрыв"
 	mira.seal = "Лужи расширяются и сильнее замедляют"
 	mira.weapon = "Грибница"
-	mira.specialty = "Катализатор"
+	mira.specialty = "Перелив"
 	mira.weapon_mastery = "Лужи дольше и бьют сильнее"
-	mira.specialty_mastery = "Шире и сильнее подрыв"
+	mira.specialty_mastery = "Шире полоса кислоты"
 	return [vesper, garruk, mira]
 
 
@@ -142,20 +143,21 @@ static func combat_stats(kind: Kind, level: int, weapon: int, specialty: int, ma
 			stats.radius = 121.0 + 16.0 * weapon + (23.0 if mastery_weapon else 0.0)
 			stats.angle = 156 if weapon == 3 else 120
 			stats.damage = (86.0 + level * 10.0 + 12.0 * weapon) * (1.15 if mastery_weapon else 1.0)
-			stats.dash = profile(kind).cooldown * (1.0 if specialty < 2 else (0.53 if mastery_specialty else 0.70))
-			stats.ram = 105.0 + 12.0 * level + 33.0 * specialty + (70.0 if mastery_specialty else 0.0)
+			stats.dash = profile(kind).cooldown
+			stats.ram = 105.0 + 12.0 * level
 			stats.heal = 8.0
-			stats.ring = 100.0 + level * 11.0 + (65.0 if mastery_specialty else 0.0) if specialty == 3 else 0.0
+			stats.sword_radius = 60.0 + 17.0 * specialty if specialty > 0 else 0.0
+			stats.sword_speed = 2.8 + 0.9 * specialty if specialty > 0 else 0.0
 		_:
 			stats.interval = 1.22 - 0.12 * weapon
 			stats.radius = 61.0 + 12.0 * weapon + (18.0 if seal else 0.0)
 			stats.slow = 19.0 + 5.5 * weapon + (10.0 if seal else 0.0)
 			stats.duration = 2.0 + 0.22 * weapon + (0.55 if mastery_weapon else 0.0)
 			stats.damage = (13.0 + level * 3.1) * (1.17 if mastery_weapon else 1.0)
-			stats.dash = profile(kind).cooldown * (0.72 if specialty >= 2 else 1.0)
-			stats.burst_radius = 96.0 + 8.0 * weapon + (36.0 if mastery_specialty else 0.0)
-			stats.burst = (72.0 + level * 7.0 + specialty * 36.0) * (1.50 if mastery_specialty else 1.0)
-			stats.keeps_pool = specialty == 3
+			stats.dash = profile(kind).cooldown
+			stats.burst_radius = 96.0 + 8.0 * weapon
+			stats.burst = 72.0 + level * 7.0
+			stats.strip_duration = 0.9 + specialty * 0.6 if specialty > 0 else 0.0
 	return stats
 
 
@@ -178,9 +180,8 @@ static func upgrade_preview(kind: Kind, weapon: bool, before: Stats, after: Stat
 				_add_change(changes, "Угол", before.angle, after.angle, "°")
 				_add_change(changes, "Урон", before.damage, after.damage)
 			else:
-				_add_change(changes, "Урон тарана", before.ram, after.ram)
-				_add_change(changes, "Перезарядка", before.dash, after.dash, " с")
-				_add_change(changes, "Урон кольца", before.ring, after.ring)
+				_add_change(changes, "Радиус вращения", before.sword_radius, after.sword_radius)
+				_add_change(changes, "Скорость вращения", before.sword_speed, after.sword_speed, " рад/с")
 		_:
 			if weapon:
 				_add_change(changes, "Радиус лужи", before.radius, after.radius)
@@ -189,14 +190,15 @@ static func upgrade_preview(kind: Kind, weapon: bool, before: Stats, after: Stat
 				_add_change(changes, "Замедление", before.slow, after.slow, "%")
 				_add_change(changes, "Урон за тик", before.damage, after.damage)
 			else:
-				_add_change(changes, "Урон подрыва", before.burst, after.burst)
-				_add_change(changes, "Перезарядка", before.dash, after.dash, " с")
-				_add_change(changes, "Радиус подрыва", before.burst_radius, after.burst_radius)
+				_add_change(changes, "Время полосы", before.strip_duration, after.strip_duration, " с")
 	var lines: PackedStringArray = []
 	for index in range(0, changes.size(), 2):
 		lines.append(" · ".join(PackedStringArray(changes.slice(index, index + 2))))
-	if kind == Kind.MIRA and not weapon and after.keeps_pool and not before.keeps_pool:
-		lines.append("После подрыва остаётся одна лужа")
+	if not weapon:
+		if kind == Kind.MIRA and before.strip_duration == 0.0:
+			lines.append("Рывок растягивает ближайшую лужу в кислотную полосу вместо подрыва")
+		elif kind == Kind.GARRUK and before.sword_radius == 0.0:
+			lines.append("Два меча вращаются вокруг Гаррука и ранят врагов")
 	return "\n".join(lines)
 
 
