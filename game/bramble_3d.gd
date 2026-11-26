@@ -4,6 +4,7 @@ const WORLD_SCALE: float = 0.02
 const CAMERA_PITCH_DEGREES: float = 50.0
 const CAMERA_DISTANCE: float = 21.63
 const STRESS_FOES: int = 65
+const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const FOE_COLORS: Array[Color] = [
 	Color("#739653"), Color("#c17a95"), Color("#8e856e"), Color("#c585e0"),
 	Color("#5a9f8b"), Color("#9c7046"), Color("#b59466"),
@@ -15,6 +16,8 @@ var throne_3d: Node3D = Node3D.new()
 var camera_3d: Camera3D = Camera3D.new()
 var camera_offset: Vector3 = Vector3(0.0, sin(deg_to_rad(CAMERA_PITCH_DEGREES)), cos(deg_to_rad(CAMERA_PITCH_DEGREES))) * CAMERA_DISTANCE
 var actor: Node3D = Node3D.new()
+var placeholder_actor: Node3D = Node3D.new()
+var garruk_actor: Garruk3DVisual = Garruk3DVisual.new()
 var screen_effects: Node2D = Node2D.new()
 var metrics: Label = Label.new()
 var box_mesh: BoxMesh = BoxMesh.new()
@@ -34,6 +37,7 @@ var metrics_left: float = 0.0
 func _ready() -> void:
 	grove_map.modulate.a = 0.0
 	garruk_visual.modulate.a = 0.0
+	get_window().title = "Project Bramble — 3D-прототип"
 	_setup_world()
 	var interface: Node = hud.get_parent()
 	interface.add_child(screen_effects)
@@ -101,9 +105,11 @@ func _setup_world() -> void:
 
 	world.add_child(actor)
 	_prop(actor, disc_mesh, Vector3(0.0, 0.025, 0.0), Vector3(0.85, 0.04, 0.85), Color("#26323a"))
-	actor_body = _prop(actor, capsule_mesh, Vector3(0.0, 0.64, 0.0), Vector3(0.85, 1.04, 0.74), Color("#e8bf86"))
-	_prop(actor, box_mesh, Vector3(0.0, 1.23, -0.04), Vector3(0.33, 0.32, 0.32), Color("#f2d5b1"))
-	_prop(actor, box_mesh, Vector3(0.42, 0.70, -0.30), Vector3(0.10, 0.12, 0.83), Color("#cdd7e0"))
+	actor.add_child(placeholder_actor)
+	actor_body = _prop(placeholder_actor, capsule_mesh, Vector3(0.0, 0.64, 0.0), Vector3(0.85, 1.04, 0.74), Color("#e8bf86"))
+	_prop(placeholder_actor, box_mesh, Vector3(0.0, 1.23, -0.04), Vector3(0.33, 0.32, 0.32), Color("#f2d5b1"))
+	_prop(placeholder_actor, box_mesh, Vector3(0.42, 0.70, -0.30), Vector3(0.10, 0.12, 0.83), Color("#cdd7e0"))
+	actor.add_child(garruk_actor)
 
 
 func _make_scenery() -> void:
@@ -134,6 +140,7 @@ func _physics_process(delta: float) -> void:
 			var load_hint: String = "   ·   F8: волна из %d врагов" % STRESS_FOES if stage == Stage.GROVE else ""
 			metrics.text = "3D-проба  ·  %d FPS  ·  Врагов: %d%s" % [Engine.get_frames_per_second(), count, load_hint]
 	metrics.visible = menu == Menu.NONE
+	garruk_actor.set_animating(garruk_actor.visible and (menu == Menu.NONE or stage == Stage.LOST))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -196,14 +203,34 @@ func _sync_presentation() -> void:
 	grove_3d.visible = queen == null
 	throne_3d.visible = queen != null
 	portal_light.visible = stage == Stage.PORTAL
-	actor.position = _world_point(player)
-	actor.rotation.y = atan2(-aim.x, -aim.y)
-	actor_body.material_override = _material(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
+	_sync_actor()
 	for index: int in pillar_visuals.size():
 		pillar_visuals[index].visible = pillar_hp[index] > 0
 	_sync_enemies()
 	_sync_pickups_and_shots()
 	screen_effects.queue_redraw()
+
+
+func _sync_actor() -> void:
+	var next_position: Vector3 = _world_point(player)
+	var displacement: Vector3 = next_position - actor.position
+	var moving: bool = displacement.length_squared() > 0.00001
+	actor.position = next_position
+	var using_garruk: bool = hero == Heroes.Kind.GARRUK
+	garruk_actor.visible = using_garruk
+	placeholder_actor.visible = not using_garruk
+	var facing: Vector2 = aim
+	if using_garruk:
+		if dash_time > 0.0:
+			facing = dash_direction
+		elif slash_time > 0.0:
+			facing = slash_aim
+		elif moving:
+			facing = Vector2(displacement.x, displacement.z)
+		garruk_actor.sync_pose(moving, slash_time > 0.0, dash_time > 0.0, stage == Stage.LOST)
+	else:
+		actor_body.material_override = _material(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
+	actor.rotation.y = atan2(-facing.x, -facing.y)
 
 
 func _sync_enemies() -> void:
