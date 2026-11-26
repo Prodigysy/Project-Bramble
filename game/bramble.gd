@@ -1188,24 +1188,45 @@ func _draw_enemy_warnings() -> void:
 		if enemy.windup <= 0.0:
 			continue
 		if enemy.kind == Foe.SHOOTER:
-			var progress := 1.0 - enemy.windup / SHOOTER_WINDUP
-			var tip := enemy.pos + enemy.attack_direction * 440.0
-			var start := enemy.pos + enemy.attack_direction * 16.0
-			var color := Color(DANGER, 0.35 + progress * 0.6)
-			draw_dashed_line(start, tip, color, 2.0, 10.0, true, true)
-			draw_circle(start, 3.0 + progress * 4.0, color, true, -1.0, true)
+			_draw_shooter_warning(enemy)
 		elif enemy.kind == Foe.GOLEM:
-			var progress := 1.0 - enemy.windup / GOLEM_WINDUP
-			var color := Color(DANGER, 0.48 + progress * 0.46)
-			draw_circle(enemy.pos, GOLEM_SWEEP_RADIUS, Color(DANGER, 0.08 + progress * 0.08), true, -1.0, true)
-			draw_arc(enemy.pos, GOLEM_SWEEP_RADIUS, 0, TAU, 56, color, 2.0, true)
-			draw_arc(enemy.pos, GOLEM_SWEEP_RADIUS - 6.0, -PI / 2, -PI / 2 + progress * TAU, 52, color, 4.0, true)
-			for index in range(12):
-				var direction := Vector2.from_angle(TAU * index / 12)
-				draw_line(enemy.pos + direction * 109.0, enemy.pos + direction.rotated(0.07) * 127.0, color, 2.0, true)
+			_draw_golem_warning(enemy)
 	if sweep_flash > 0.0:
 		var fraction := sweep_flash / 0.23
 		draw_arc(sweep_pos, GOLEM_SWEEP_RADIUS + 9.0 * (1.0 - fraction), 0, TAU, 56, Color(DANGER, fraction), 7.0, true)
+
+
+func _draw_shooter_warning(enemy: Enemy) -> void:
+	var progress := 1.0 - enemy.windup / SHOOTER_WINDUP
+	var direction := enemy.attack_direction
+	var start := enemy.pos + direction * 16.0
+	var tip := enemy.pos + direction * 440.0
+	var accent := Color("#ff9db1").lerp(Color("#fff0f4"), progress)
+	draw_line(start, tip, INK, 7.0, true)
+	draw_line(start, tip, DANGER, 2.5, true)
+	var wing := direction.orthogonal() * 6.0
+	for distance in range(45, 440, 34):
+		var point := enemy.pos + direction * float(distance)
+		var back := point - direction * 9.0
+		var chevron := PackedVector2Array([back - wing, point, back + wing])
+		draw_polyline(chevron, INK, 5.0, true)
+		draw_polyline(chevron, accent, 2.5, true)
+
+
+func _draw_golem_warning(enemy: Enemy) -> void:
+	var progress := 1.0 - enemy.windup / GOLEM_WINDUP
+	var radius := GOLEM_SWEEP_RADIUS
+	var color := Color(DANGER, 0.10 + progress * 0.07)
+	draw_circle(enemy.pos, radius, color, true, -1.0, true)
+	draw_arc(enemy.pos, radius, 0, TAU, 64, INK, 7.0, true)
+	draw_arc(enemy.pos, radius, 0, TAU, 64, DANGER, 3.0, true)
+	draw_arc(enemy.pos, radius - 10.0, -PI / 2, -PI / 2 + progress * TAU, 64, Color("#ffb4c3"), 3.0, true)
+	for index in 24:
+		var angle := TAU * float(index) / 24.0
+		var outer := enemy.pos + Vector2.from_angle(angle) * (radius - 5.0)
+		var inner := enemy.pos + Vector2.from_angle(angle + 0.12) * (radius - 29.0)
+		draw_line(outer, inner, INK, 5.0, true)
+		draw_line(outer, inner, Color("#e68197"), 2.5, true)
 
 
 func _draw_grove() -> void:
