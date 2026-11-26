@@ -82,49 +82,53 @@ func _replacement() -> int:
 	return 0 if ranks[slots[0]] <= ranks[slots[1]] else 1
 
 
-func card(kind: Kind) -> String:
-	var rank: int = ranks[kind] + 1
-	var description: String
+static func description(kind: Kind, rank: int) -> String:
+	var text: String
 	match kind:
 		Kind.VOLLEY:
-			description = "Следующая атака после рывка выпускает три шипа вдоль его направления."
+			text = "Следующая атака после рывка выпускает три шипа вдоль его направления."
 			if rank == 2:
-				description += " Каждый пробивает первого врага."
+				text += " Каждый пробивает первого врага."
 		Kind.MIRROR:
-			description = "Раз в 14 с отражает попавший в героя снаряд к стрелку."
+			text = "Раз в 14 с отражает попавший в героя снаряд к стрелку."
 			if rank == 2:
-				description += " Снаряд пробивает первую цель."
+				text += " Снаряд пробивает первую цель."
 		Kind.SPORES:
-			description = "После 6 убийств следующая основная атака вызывает взрыв на 55 урона."
+			text = "После 6 убийств следующая основная атака вызывает взрыв на 55 урона."
 			if rank == 2:
-				description += " Радиус взрыва увеличен на 50%."
+				text += " Радиус взрыва увеличен на 50%."
 		Kind.LEECH:
-			description = "Восстанавливает %d%% нанесённого урона, до %d HP/с." % [
+			text = "Восстанавливает %d%% нанесённого урона, до %d HP/с." % [
 				roundi(LEECH_RATES[rank] * 100.0), int(LEECH_LIMITS[rank]),
 			]
 		Kind.CHAIN:
-			description = "Раз в 3 с удар посылает молнию на %d соседние цели. Урон разряда: 44." % rank
+			text = "Раз в 3 с удар посылает молнию на %d соседние цели. Урон разряда: 44." % rank
 			if rank == 1:
-				description = "Раз в 3 с удар посылает молнию на соседа. Урон разряда: 44."
+				text = "Раз в 3 с удар посылает молнию на соседа. Урон разряда: 44."
 		Kind.ORBIT:
-			description = "Вокруг героя вращается шип, ранящий врагов при контакте."
+			text = "Вокруг героя вращается шип, ранящий врагов при контакте."
 			if rank == 2:
-				description = "Два шипа вращаются с противоположных сторон."
+				text = "Два шипа вращаются с противоположных сторон."
 		Kind.MINE:
-			description = "Рывок оставляет ловушку на 105 урона. Она взводится за 0,6 с."
+			text = "Рывок оставляет ловушку на 105 урона. Она взводится за 0,6 с."
 			if rank == 2:
-				description += " После взрыва остаются замедляющие корни."
+				text += " После взрыва остаются замедляющие корни."
 		Kind.GALE:
-			description = "Осколок опыта ускоряет бег на 15%% на %s с." % str(GALE_TIMES[rank]).replace(".", ",")
+			text = "Осколок опыта ускоряет бег на 15%% на %s с." % str(GALE_TIMES[rank]).replace(".", ",")
 		Kind.SUNDER:
-			description = "Атаки обходят половину защиты лоз и наносят им +50% урона."
+			text = "Атаки обходят половину защиты лоз и наносят им +50% урона."
 			if rank == 2:
-				description += " Потерявшие защиту враги получают +25% урона на 3 с."
+				text += " Потерявшие защиту враги получают +25% урона на 3 с."
 		Kind.FROST:
-			description = "Раз в 6 с удар по элите ставит печать: следующий удар +25% урона. Замедляет элиту."
+			text = "Раз в 6 с удар по элите ставит печать: следующий удар +25% урона. Замедляет элиту."
 			if rank == 2:
-				description += " Снятие печати замедляет мелких врагов рядом."
-	var label: String = "%s · %d/2\n%s" % [NAMES[kind], rank, description]
+				text += " Снятие печати замедляет мелких врагов рядом."
+	return text
+
+
+func card(kind: Kind) -> String:
+	var rank: int = ranks[kind] + 1
+	var label: String = "%s · %d/2\n%s" % [NAMES[kind], rank, description(kind, rank)]
 	if ranks[kind] == 0 and slots.size() >= 2:
 		label += "\nЗаменит «%s»" % NAMES[slots[_replacement()]]
 	return label

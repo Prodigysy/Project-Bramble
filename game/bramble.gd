@@ -2,7 +2,7 @@ extends Node2D
 
 enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT }
-enum Menu { NONE, START, UPGRADE, PAUSE, RESULT, ALTAR_REWARD }
+enum Menu { NONE, HOME, HERO_SELECT, GLOSSARY, SETTINGS, UPGRADE, PAUSE, RESULT, ALTAR_REWARD }
 enum Upgrade { WEAPON, SPECIALTY, DRILL, COMMON }
 
 const GroveMap = preload("res://game/grove_map.gd")
@@ -43,6 +43,9 @@ const DANGER := Color("#ff365f")
 const SWORD_EDGE: Color = Color("#edf2ef")
 const WARD := Color("#b7a1ef")
 const HUD = preload("res://game/hud.gd")
+const Glossary = preload("res://game/glossary.gd")
+const SETTINGS_PATH: String = "user://settings.cfg"
+const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
 const Heroes = preload("res://game/heroes.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const HeroVisual = preload("res://game/hero_visual.gd")
@@ -114,6 +117,8 @@ class Shot:
 	var bonus_pierces: int = 0
 	var source_position: Vector2
 	var secondary: bool = false
+	var damage_skill: String = ""
+	var upgrade_power: float = 0.0
 	var source: String
 	var pierces: bool
 	var returns: bool
@@ -149,6 +154,8 @@ class AcidPool:
 	var remaining: float
 	var tick_left := 0.0
 	var damage: float
+	var damage_skill: String = ""
+	var upgrade_power: float = 0.0
 
 	func _init(origin: Vector2, size: float, duration: float, damage_per_tick: float) -> void:
 		pos = origin
@@ -166,7 +173,9 @@ class AcidPool:
 @onready var combat_foreground: Node2D = $CombatForeground
 var rng := RandomNumberGenerator.new()
 var stage: Stage = Stage.GROVE
-var menu: Menu = Menu.START
+var menu: Menu = Menu.HOME
+var default_auto_aim: bool = true
+var fullscreen: bool = false
 var player := GroveMap.SPAWN
 var barrel_count := 0
 var broken_barrels: Array[BarrelDebris] = []
@@ -195,9 +204,11 @@ var specialty_rank := 0
 var drill_rank: int = 0
 var mastery := Mastery.NONE
 var combat_stats: Heroes.Stats = Heroes.Stats.new()
+var base_combat_stats: Heroes.Stats = Heroes.Stats.new()
 var offered_upgrades: Array[Upgrade] = []
 var common_offers: Dictionary[int, RunSkills.Kind] = {}
 var run_skills: RunSkills = RunSkills.new()
+var skill_damage: Dictionary[String, float] = {}
 var volley_pending: bool = false
 var volley_direction: Vector2 = Vector2.RIGHT
 var shadow_pending: bool = false
@@ -282,19 +293,79 @@ func _ready() -> void:
 		barrel.healing_barrel = index % 3 == 2
 	_update_camera()
 	hud.choice_selected.connect(_choose)
-	hud.show_hero_selection(Heroes.profiles)
+	_load_settings()
+	if get_tree().root.has_meta(SELECT_HERO_ON_RELOAD):
+		get_tree().root.remove_meta(SELECT_HERO_ON_RELOAD)
+		_show_hero_selection()
+	else:
+		_show_home()
 
 
-func _reset() -> void:
+func _reset(select_hero: bool) -> void:
+	if select_hero:
+		get_tree().root.set_meta(SELECT_HERO_ON_RELOAD, true)
 	get_tree().reload_current_scene()
 
 
+func _show_home() -> void:
+	menu = Menu.HOME
+	hud.show_home()
+
+
+func _show_hero_selection() -> void:
+	menu = Menu.HERO_SELECT
+	hud.show_hero_selection(Heroes.profiles)
+
+
+func _show_glossary(section: int) -> void:
+	menu = Menu.GLOSSARY
+	hud.show_glossary(section, QUEEN_HEALTH)
+
+
+func _show_settings() -> void:
+	menu = Menu.SETTINGS
+	var window_mode: String = "Полноэкранный" if fullscreen else "Оконный"
+	var aim_mode: String = "Автоприцел" if default_auto_aim else "Прицел мышью"
+	hud.show_menu("Настройки", "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел", [
+		"Режим экрана · " + window_mode, "Прицел в начале забега · " + aim_mode, "Назад",
+	])
+
+
+func _load_settings() -> void:
+	var config: ConfigFile = ConfigFile.new()
+	if config.load(SETTINGS_PATH) == OK:
+		fullscreen = bool(config.get_value("video", "fullscreen", false))
+		default_auto_aim = bool(config.get_value("controls", "auto_aim", true))
+	auto_aim = default_auto_aim
+	_apply_window_mode()
+
+
+func _apply_window_mode() -> void:
+	var window: Window = get_window()
+	var is_fullscreen: bool = window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+	if fullscreen != is_fullscreen:
+		window.mode = Window.MODE_FULLSCREEN if fullscreen else Window.MODE_WINDOWED
+
+
+func _save_settings() -> void:
+	var config: ConfigFile = ConfigFile.new()
+	config.set_value("video", "fullscreen", fullscreen)
+	config.set_value("controls", "auto_aim", default_auto_aim)
+	var result: Error = config.save(SETTINGS_PATH)
+	if result != OK:
+		push_warning("Не удалось сохранить настройки: %s" % error_string(result))
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and not event.is_echo() and menu in [Menu.NONE, Menu.PAUSE]:
-		if menu == Menu.PAUSE:
-			_choose(0)
-		else:
-			_pause()
+	if event.is_action_pressed("ui_cancel") and not event.is_echo():
+		match menu:
+			Menu.HERO_SELECT, Menu.GLOSSARY, Menu.SETTINGS:
+				_show_home()
+			Menu.PAUSE:
+				_choose(0)
+			Menu.NONE:
+				_pause()
+		return
 	if menu != Menu.NONE:
 		return
 	if event.is_action_pressed("toggle_aim") and not event.is_echo():
@@ -329,14 +400,49 @@ func _pause() -> void:
 	var equipped: String = run_skills.equipped_text()
 	if not equipped.is_empty():
 		description += "\n\nОбщие навыки · " + equipped
-	hud.show_menu("Пауза", description, ["Продолжить", "Выбрать героя заново"])
+	hud.show_menu("Пауза", description, ["Продолжить", "Выбрать героя заново", "Главное меню"])
 
 
 func _choose(index: int) -> void:
-	if menu == Menu.RESULT or (menu == Menu.PAUSE and index == 1):
-		_reset()
+	if menu == Menu.RESULT:
+		_reset(index == 0)
 		return
-	if menu == Menu.START:
+	if menu == Menu.PAUSE and index > 0:
+		_reset(index == 1)
+		return
+	if menu == Menu.HOME:
+		match index:
+			0:
+				_show_hero_selection()
+			1:
+				_show_glossary(0)
+			2:
+				_show_settings()
+		return
+	if menu == Menu.GLOSSARY:
+		if index == Glossary.SECTIONS.size():
+			_show_home()
+		else:
+			_show_glossary(index)
+		return
+	if menu == Menu.SETTINGS:
+		if index == 2:
+			_show_home()
+		else:
+			if index == 0:
+				fullscreen = not fullscreen
+				_apply_window_mode()
+			else:
+				default_auto_aim = not default_auto_aim
+				auto_aim = default_auto_aim
+			_save_settings()
+			_show_settings()
+			hud.buttons[index].grab_focus()
+		return
+	if menu == Menu.HERO_SELECT:
+		if index == Heroes.profiles.size():
+			_show_home()
+			return
 		hero = Heroes.Kind.values()[index]
 		hero_data = Heroes.profile(hero)
 		garruk_visual.position = player
@@ -354,7 +460,11 @@ func _choose(index: int) -> void:
 			Upgrade.DRILL:
 				drill_rank += 1
 			Upgrade.COMMON:
-				run_skills.select(common_offers[index])
+				var skill: RunSkills.Kind = common_offers[index]
+				run_skills.select(skill)
+				var skill_name: String = RunSkills.NAMES[skill]
+				if not skill_damage.has(skill_name):
+					skill_damage[skill_name] = 0.0
 		if hero == Heroes.Kind.VESPER and weapon_rank == 3 and specialty_rank == 3 and not fused:
 			fused = true
 			_announce("Веер Тысячи Игл · пробивающие дротики")
@@ -521,9 +631,16 @@ func _fire_darts() -> void:
 		var deviation: float = (index - (count - 1) * 0.5) * combat_stats.spread
 		var center: bool = index * 2 == count - 1
 		var damage: float = combat_stats.damage * (1.0 if center else 0.66)
-		if rng.randf() * 100.0 < float(combat_stats.crit):
+		var crit_roll: float = rng.randf() * 100.0
+		if crit_roll < float(combat_stats.crit):
 			damage *= combat_stats.crit_multiplier
 		var shot: Shot = Shot.new(player, aim.rotated(deviation) * 650.0, 1.35, damage, false)
+		shot.damage_skill = hero_data.attack if center else hero_data.weapon
+		if center:
+			var base_power: float = base_combat_stats.damage
+			if crit_roll < float(base_combat_stats.crit):
+				base_power *= base_combat_stats.crit_multiplier
+			shot.upgrade_power = maxf(0.0, damage - base_power)
 		shot.outer_dart = mastery == Mastery.WEAPON and (index == 0 or index == count - 1)
 		shot.edge_volley = edge_hits
 		shot.returns = mutated
@@ -532,6 +649,7 @@ func _fire_darts() -> void:
 		if fire_shadow:
 			var copy: Shot = Shot.new(shadow_position, shadow_aim.rotated(deviation) * 650.0, 1.35, damage * 0.42, false)
 			copy.secondary = true
+			copy.damage_skill = "Тень охотницы"
 			shots.append(copy)
 	if fire_shadow:
 		shadow_pending = false
@@ -546,6 +664,7 @@ func _fire_thorn_volley() -> void:
 		var origin: Vector2 = player + volley_direction.orthogonal() * float(lane) * 19.0
 		var thorn: Shot = Shot.new(origin, volley_direction * 690.0, 0.48, 42.0, false)
 		thorn.secondary = true
+		thorn.damage_skill = RunSkills.NAMES[RunSkills.Kind.VOLLEY]
 		thorn.bonus_pierces = rank - 1
 		shots.append(thorn)
 
@@ -562,7 +681,7 @@ func _swing() -> void:
 			if mastery == Mastery.WEAPON and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER] and offset.length() >= reach * 0.67:
 				var arc_center: Vector2 = player + aim * reach * 0.67
 				_push_small_foe(enemy, (arc_center - enemy.pos).limit_length(72.0))
-			_damage_enemy(index, power)
+			_damage_enemy(index, power, hero_data.attack, true, power - base_combat_stats.damage, hero_data.weapon)
 			did_hit = true
 	if not did_hit and auto_aim:
 		fire_cooldown = 0.07
@@ -577,6 +696,7 @@ func _swing() -> void:
 	if mutated:
 		var wave := Shot.new(player + aim * reach, aim * 375.0, 0.45, power * 0.45, false)
 		wave.pierces = true
+		wave.damage_skill = "Печать Возвышения"
 		shots.append(wave)
 
 
@@ -591,7 +711,7 @@ func _hit_with_ram(previous: Vector2) -> void:
 		var contact: Vector2 = enemy.pos - dash_direction * enemy.radius
 		ram_impacts.append(RamImpact.new(contact, dash_direction))
 		ram_hits.append(enemy)
-		_damage_enemy(index, combat_stats.ram)
+		_damage_enemy(index, combat_stats.ram, hero_data.skill)
 
 
 func _update_ram_feedback(delta: float) -> void:
@@ -620,7 +740,9 @@ func _throw_flask() -> void:
 
 
 func _add_acid(position: Vector2) -> void:
-	acid_pools.append(AcidPool.new(position, combat_stats.radius, combat_stats.duration, combat_stats.damage))
+	var pool: AcidPool = AcidPool.new(position, combat_stats.radius, combat_stats.duration, combat_stats.damage)
+	pool.upgrade_power = maxf(0.0, pool.damage - base_combat_stats.damage)
+	acid_pools.append(pool)
 
 
 func _start_acid_strip() -> void:
@@ -636,6 +758,7 @@ func _start_acid_strip() -> void:
 	if nearest == null:
 		return
 	nearest.strip = true
+	nearest.damage_skill = hero_data.specialty
 	nearest.pos = player
 	nearest.end = player
 	nearest.radius = nearest.radius * (0.64 if mastery == Mastery.SPECIALTY else 0.46)
@@ -663,7 +786,10 @@ func _update_acid(delta: float) -> void:
 			enemy.slow_time = 0.42
 			if pool.strip and mastery == Mastery.SPECIALTY:
 				enemy.frost_slow = maxf(enemy.frost_slow, 0.48)
-			_damage_enemy(index, pool.damage)
+			if pool.damage_skill.is_empty():
+				_damage_enemy(index, pool.damage, hero_data.attack, true, pool.upgrade_power, hero_data.weapon)
+			else:
+				_damage_enemy(index, pool.damage, pool.damage_skill)
 
 
 func _detonate_pools() -> void:
@@ -679,7 +805,7 @@ func _detonate_pools() -> void:
 		var enemy: Enemy = enemies[index]
 		for center: Vector2 in burst_positions:
 			if enemy.pos.distance_to(center) <= burst_radius + enemy.radius:
-				_damage_enemy(index, combat_stats.burst)
+				_damage_enemy(index, combat_stats.burst, hero_data.skill)
 				break
 
 
@@ -910,6 +1036,7 @@ func _update_shots(delta: float) -> void:
 			shot.returning = true
 			shot.hits.clear()
 			shot.power *= 0.75
+			shot.upgrade_power *= 0.75
 		if shot.returning:
 			shot.velocity = shot.pos.direction_to(player) * 760.0
 			if shot.pos.distance_to(player) < 25.0:
@@ -925,6 +1052,7 @@ func _update_shots(delta: float) -> void:
 					_announce("Зеркальный осколок · снаряд отражён")
 					var reflected: Shot = Shot.new(player, player.direction_to(shot.source_position) * 620.0, 1.1, shot.power * 3.0, false)
 					reflected.secondary = true
+					reflected.damage_skill = RunSkills.NAMES[RunSkills.Kind.MIRROR]
 					reflected.bonus_pierces = run_skills.ranks[RunSkills.Kind.MIRROR] - 1
 					shots.append(reflected)
 				else:
@@ -936,7 +1064,7 @@ func _update_shots(delta: float) -> void:
 				if enemy in shot.hits or not _hit_segment(enemy.pos, previous, shot.pos, enemy.radius + 4.0):
 					continue
 				shot.hits.append(enemy)
-				_damage_enemy(enemy_index, shot.power, not shot.secondary)
+				_damage_enemy(enemy_index, shot.power, shot.damage_skill, not shot.secondary, shot.upgrade_power, hero_data.specialty)
 				if shot.outer_dart and shot.edge_volley.size() < 2 and enemy not in shot.edge_volley and enemy.kind not in [Foe.ROOT, Foe.BARREL, Foe.QUEEN]:
 					shot.edge_volley.append(enemy)
 					shot.outer_dart = false
@@ -953,13 +1081,14 @@ func _update_shots(delta: float) -> void:
 					return
 
 
-func _damage_enemy(index: int, damage: float, primary: bool = true) -> void:
+func _damage_enemy(index: int, damage: float, source: String, primary: bool = true, upgrade_power: float = 0.0, upgrade_name: String = "") -> void:
 	if stage == Stage.WON:
 		return
 	var enemy := enemies[index]
 	if enemy.kind == Foe.QUEEN and intermission > 0.0:
 		return
 	var is_foe: bool = enemy.kind not in [Foe.BARREL, Foe.ROOT]
+	var base_damage: float = damage
 	var frost_rank: int = run_skills.ranks[RunSkills.Kind.FROST]
 	if frost_rank > 0 and is_foe and primary:
 		if enemy.frost_mark:
@@ -974,22 +1103,28 @@ func _damage_enemy(index: int, damage: float, primary: bool = true) -> void:
 			enemy.frost_mark = true
 			if enemy.kind != Foe.QUEEN:
 				enemy.frost_slow = 1.1
+	var after_frost: float = damage
 	var sunder_rank: int = run_skills.ranks[RunSkills.Kind.SUNDER]
 	if sunder_rank > 0 and enemy.kind == Foe.GUARDIAN:
 		damage *= 1.0 + RunSkills.SUNDER_BONUS
 	if sunder_rank == 2 and enemy.guard_break > 0.0:
 		damage *= 1.25
+	var after_sunder: float = damage
 	var spores_ready: bool = run_skills.spore_kills >= RunSkills.SPORE_KILLS
 	damage *= 1.0 + DRILL_BONUS * drill_rank
 	if altar_blessing:
 		damage *= 1.0 + ALTAR_DAMAGE_BONUS
 	var previous_hp: float = enemy.hp
+	var ordinary_guard: float = 1.0
+	var applied_guard: float = 1.0
 	if enemy.kind == Foe.QUEEN:
 		_damage_queen(damage)
 	else:
 		if _is_protected(enemy):
 			var ignored: float = RunSkills.SUNDER_BONUS if sunder_rank > 0 else 0.0
-			damage *= 1.0 - GUARDIAN_REDUCTION * (1.0 - ignored)
+			ordinary_guard = 1.0 - GUARDIAN_REDUCTION
+			applied_guard = 1.0 - GUARDIAN_REDUCTION * (1.0 - ignored)
+			damage *= applied_guard
 		enemy.hp -= damage
 		enemy.flash = 0.12
 		if enemy.hp <= 0.0:
@@ -998,7 +1133,9 @@ func _damage_enemy(index: int, damage: float, primary: bool = true) -> void:
 				for pool: AcidPool in acid_pools:
 					if _hit_segment(enemy.pos, pool.pos, pool.end, pool.radius + enemy.radius):
 						acid_seed_left = 2.0
-						acid_pools.append(AcidPool.new(enemy.pos, combat_stats.radius * 0.65, 1.8, combat_stats.damage * 0.75))
+						var spores: AcidPool = AcidPool.new(enemy.pos, combat_stats.radius * 0.65, 1.8, combat_stats.damage * 0.75)
+						spores.damage_skill = "Цепкие споры"
+						acid_pools.append(spores)
 						break
 			if enemy.kind == Foe.GUARDIAN and sunder_rank == 2:
 				for ally: Enemy in enemies:
@@ -1009,7 +1146,19 @@ func _damage_enemy(index: int, damage: float, primary: bool = true) -> void:
 			_reward(enemy)
 	if not is_foe or previous_hp <= enemy.hp:
 		return
-	_heal(run_skills.leech(previous_hp - maxf(0.0, enemy.hp)))
+	var dealt: float = previous_hp - maxf(0.0, enemy.hp)
+	var base_applied: float = minf(dealt, (base_damage - upgrade_power) * ordinary_guard)
+	var skill_applied: float = minf(dealt, base_damage * ordinary_guard)
+	var frost_applied: float = minf(dealt, after_frost * ordinary_guard)
+	var sunder_applied: float = minf(dealt, after_sunder * applied_guard)
+	var drill_applied: float = minf(dealt, after_sunder * applied_guard * (1.0 + DRILL_BONUS * drill_rank))
+	_record_skill_damage(source, base_applied)
+	_record_skill_damage(upgrade_name, skill_applied - base_applied)
+	_record_skill_damage(RunSkills.NAMES[RunSkills.Kind.FROST], frost_applied - skill_applied)
+	_record_skill_damage(RunSkills.NAMES[RunSkills.Kind.SUNDER], sunder_applied - frost_applied)
+	_record_skill_damage("Боевая выучка", drill_applied - sunder_applied)
+	_record_skill_damage("Благословение терновника", dealt - drill_applied)
+	_heal(run_skills.leech(dealt))
 	if primary:
 		if spores_ready and run_skills.ranks[RunSkills.Kind.SPORES] > 0:
 			run_skills.spore_kills = 0
@@ -1018,6 +1167,11 @@ func _damage_enemy(index: int, damage: float, primary: bool = true) -> void:
 		if run_skills.ranks[RunSkills.Kind.CHAIN] > 0 and run_skills.chain_left <= 0.0:
 			run_skills.chain_left = RunSkills.CHAIN_COOLDOWN
 			chain_origin = enemy
+
+
+func _record_skill_damage(source: String, amount: float) -> void:
+	if amount > 0.0001:
+		skill_damage[source] = skill_damage.get(source, 0.0) + amount
 
 
 func _push_small_foe(enemy: Enemy, motion: Vector2) -> void:
@@ -1036,7 +1190,7 @@ func _update_common_effects(delta: float) -> void:
 		spore_pending = false
 		if run_skills.ranks[RunSkills.Kind.SPORES] > 0:
 			spore_flash = 0.22
-			_common_area(spore_point, RunSkills.SPORE_RADIUS[run_skills.ranks[RunSkills.Kind.SPORES]], RunSkills.SPORE_DAMAGE)
+			_common_area(spore_point, RunSkills.SPORE_RADIUS[run_skills.ranks[RunSkills.Kind.SPORES]], RunSkills.SPORE_DAMAGE, RunSkills.Kind.SPORES)
 	if chain_origin != null:
 		_apply_chain()
 	_update_mine(delta)
@@ -1047,11 +1201,11 @@ func _update_common_effects(delta: float) -> void:
 		_update_orbits(thorn_count)
 
 
-func _common_area(center: Vector2, radius: float, damage: float) -> void:
+func _common_area(center: Vector2, radius: float, damage: float, skill: RunSkills.Kind) -> void:
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy: Enemy = enemies[index]
 		if enemy.pos.distance_to(center) <= radius + enemy.radius:
-			_damage_enemy(index, damage, false)
+			_damage_enemy(index, damage, RunSkills.NAMES[skill], false)
 
 
 func _apply_chain() -> void:
@@ -1077,7 +1231,7 @@ func _apply_chain() -> void:
 		chain_lines.append(origin)
 		chain_lines.append(target.pos)
 		origin = target.pos
-		_damage_enemy(target_index, RunSkills.CHAIN_DAMAGE, false)
+		_damage_enemy(target_index, RunSkills.CHAIN_DAMAGE, RunSkills.NAMES[RunSkills.Kind.CHAIN], false)
 	chain_flash = 0.20
 
 
@@ -1099,14 +1253,14 @@ func _update_orbits(thorn_count: int) -> void:
 				var center: Vector2 = player + direction * combat_stats.sword_radius
 				if _hit_segment(enemy.pos, center - direction * 14.0, center + direction * 18.0, sword_contact + enemy.radius):
 					enemy.sword_ready_at = orbit_elapsed + 0.62
-					_damage_enemy(index, 42.0 + level * 4.0, false)
+					_damage_enemy(index, 42.0 + level * 4.0, hero_data.specialty, false)
 					break
 		if enemy.hp <= 0.0 or orbit_elapsed < enemy.thorn_ready_at:
 			continue
 		for thorn in thorn_count:
 			if enemy.pos.distance_to(_orbit_point(thorn)) <= RunSkills.ORBIT_CONTACT + enemy.radius:
 				enemy.thorn_ready_at = orbit_elapsed + 0.75
-				_damage_enemy(index, RunSkills.ORBIT_DAMAGE, false)
+				_damage_enemy(index, RunSkills.ORBIT_DAMAGE, RunSkills.NAMES[RunSkills.Kind.ORBIT], false)
 				break
 
 
@@ -1127,7 +1281,7 @@ func _update_mine(delta: float) -> void:
 			if rank == 2:
 				roots_pos = mine_pos
 				roots_left = 1.6
-			_common_area(mine_pos, RunSkills.MINE_RADIUS, RunSkills.MINE_DAMAGE)
+			_common_area(mine_pos, RunSkills.MINE_RADIUS, RunSkills.MINE_DAMAGE, RunSkills.Kind.MINE)
 			return
 
 
@@ -1305,6 +1459,7 @@ func _upgrade_mastery(rank: int, branch: Heroes.Mastery) -> Heroes.Mastery:
 
 func _update_combat_stats() -> void:
 	combat_stats = Heroes.combat_stats(hero, level, weapon_rank, specialty_rank, mastery, mutated)
+	base_combat_stats = Heroes.combat_stats(hero, level, 0, 0, Mastery.NONE, mutated)
 
 
 func _xp_goal() -> int:
@@ -1482,7 +1637,7 @@ func _finish(won: bool) -> void:
 			reason = defeat_cause if not defeat_cause.is_empty() else "Потеряно всё здоровье"
 	stage = Stage.WON if won else Stage.LOST
 	menu = Menu.RESULT
-	hud.show_results(won, reason, hero_data.name, specialization, int(time + throne_time), reached)
+	hud.show_results(won, reason, hero_data.name, specialization, int(time + throne_time), reached, skill_damage)
 
 
 func _draw() -> void:

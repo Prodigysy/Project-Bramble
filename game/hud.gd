@@ -3,6 +3,8 @@ extends Control
 signal choice_selected(index: int)
 
 const Heroes = preload("res://game/heroes.gd")
+const Glossary = preload("res://game/glossary.gd")
+const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
 const GOLD := Color("#e8c48b")
 const PAPER := Color("#f4e8d8")
 const MUTED := Color("#b8b2c3")
@@ -74,6 +76,8 @@ var subtitle := Label.new()
 var options_row := HBoxContainer.new()
 var results_panel := PanelContainer.new()
 var results_grid := GridContainer.new()
+var details_scroll: ScrollContainer = ScrollContainer.new()
+var details_list: VBoxContainer = VBoxContainer.new()
 var buttons: Array[Button] = []
 
 
@@ -130,6 +134,14 @@ func _ready() -> void:
 	results_grid.add_theme_constant_override("h_separation", 38)
 	results_grid.add_theme_constant_override("v_separation", 16)
 	results_panel.hide()
+	details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	details_scroll.follow_focus = true
+	details_scroll.focus_mode = Control.FOCUS_ALL
+	menu.add_child(details_scroll)
+	details_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details_list.add_theme_constant_override("separation", 8)
+	details_scroll.add_child(details_list)
+	details_scroll.hide()
 	overlay.hide()
 
 
@@ -153,6 +165,64 @@ func update_run(seconds: int, objective: String, notice: String, build: String) 
 	objective_text.text = objective
 	message.text = notice
 	build_text.text = build
+
+
+func show_home() -> void:
+	show_menu("Project Bramble", "", ["Играть", "Глоссарий", "Настройки"])
+	overlay.color.a = 0.76
+	title.add_theme_font_size_override("font_size", 66)
+	var play: Button = buttons[0]
+	play.custom_minimum_size.y = 68
+	play.add_theme_font_size_override("font_size", 23)
+	play.add_theme_stylebox_override("normal", _button_style(Color("#553a31"), GOLD, 1))
+	play.add_theme_stylebox_override("hover", _button_style(Color("#704c39"), GOLD, 2))
+
+
+func show_glossary(section: int, queen_health: float) -> void:
+	_clear_options()
+	title.text = "Глоссарий"
+	subtitle.hide()
+	options_row.show()
+	for index: int in Glossary.SECTIONS.size():
+		var accent: Color = GOLD if index == section else MUTED
+		var tab: Button = _new_button(index, Glossary.SECTIONS[index], accent)
+		if index == section:
+			tab.add_theme_stylebox_override("normal", _button_style(Color("#382c27"), GOLD, 1))
+		options_row.add_child(tab)
+	var entries: Array[Glossary.Entry] = Glossary.entries(section, queen_health)
+	details_scroll.custom_minimum_size = Vector2(800, 420)
+	var group: String = ""
+	for entry: Glossary.Entry in entries:
+		if entry.group != group:
+			group = entry.group
+			_card_label(details_list, group, 20, GOLD)
+		_add_glossary_entry(entry)
+	details_scroll.show()
+	menu.add_child(_new_button(Glossary.SECTIONS.size(), "Назад", GOLD))
+	_open_options()
+	buttons[section].grab_focus()
+
+
+func _add_glossary_entry(entry: Glossary.Entry) -> void:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _button_style(Color("#191b29"), GOLD.darkened(0.7), 1))
+	details_list.add_child(panel)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	panel.add_child(row)
+	if entry.icon >= 0:
+		var preview: TextureRect = TextureRect.new()
+		preview.texture = _skill_icon(entry.icon)
+		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		preview.custom_minimum_size = Vector2(52.0, 52.0)
+		preview.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(preview)
+	var labels: VBoxContainer = VBoxContainer.new()
+	labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(labels)
+	_card_label(labels, entry.title, 19, PAPER)
+	_card_label(labels, entry.description, 16, MUTED, true)
 
 
 func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
@@ -181,6 +251,7 @@ func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
 		_card_label(card, data.skill_description, 15, MUTED, true).custom_minimum_size.y = 68
 		_card_label(card, "Печать Возвышения", 16, data.color)
 		_card_label(card, data.seal, 15, MUTED, true)
+	menu.add_child(_new_button(heroes.size(), "Назад", GOLD))
 	_open_options()
 
 
@@ -209,7 +280,7 @@ func _add_hero_header(card: VBoxContainer, data: Heroes.Profile) -> void:
 		header.add_child(preview)
 
 
-func show_results(won: bool, reason: String, hero: String, specialization: String, elapsed: int, reached: String) -> void:
+func show_results(won: bool, reason: String, hero: String, specialization: String, elapsed: int, reached: String, damage: Dictionary[String, float]) -> void:
 	_clear_options()
 	options_row.hide()
 	title.text = "Победа" if won else "Поражение"
@@ -223,7 +294,23 @@ func show_results(won: bool, reason: String, hero: String, specialization: Strin
 	_result_stat("Время забега", _format_time(elapsed))
 	_result_stat("Сильвария", reached)
 	results_panel.show()
+	_card_label(details_list, "Урон по навыкам", 20, GOLD)
+	_card_label(details_list, "Фактически снятое HP врагов", 15, MUTED)
+	var names: Array[String] = []
+	names.assign(damage.keys())
+	names.sort_custom(func(left: String, right: String) -> bool: return damage[left] > damage[right])
+	if names.is_empty():
+		_card_label(details_list, "В этом забеге урона по врагам не было.", 17, MUTED)
+	for skill: String in names:
+		var row: HBoxContainer = HBoxContainer.new()
+		details_list.add_child(row)
+		var label: Label = _card_label(row, skill, 17, PAPER, true)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_card_label(row, str(roundi(damage[skill])), 17, PAPER)
+	details_scroll.custom_minimum_size = Vector2(540, 160)
+	details_scroll.show()
 	menu.add_child(_new_button(0, "Сыграть снова", GOLD))
+	menu.add_child(_new_button(1, "Главное меню", GOLD))
 	_open_options()
 
 
@@ -248,13 +335,7 @@ func show_menu(caption: String, description: String, options: Array[String], ico
 	for index in options.size():
 		var button: Button = _new_button(index, options[index], GOLD)
 		if index < icons.size() and icons[index] >= 0:
-			var atlas: Texture2D = preload("res://art/skill-icons-atlas.png")
-			var tile: Vector2i = atlas.get_size() / 4
-			var icon: AtlasTexture = AtlasTexture.new()
-			icon.atlas = atlas
-			icon.region = Rect2(Vector2i(icons[index] % 4, floori(icons[index] / 4.0)) * tile, tile)
-			icon.filter_clip = true
-			button.icon = icon
+			button.icon = _skill_icon(icons[index])
 			button.expand_icon = true
 			button.add_theme_constant_override("icon_max_width", 52)
 			button.add_theme_constant_override("h_separation", 14)
@@ -263,6 +344,15 @@ func show_menu(caption: String, description: String, options: Array[String], ico
 			button.custom_minimum_size.y = 76
 		menu.add_child(button)
 	_open_options()
+
+
+func _skill_icon(index: int) -> AtlasTexture:
+	var tile: Vector2i = SKILL_ATLAS.get_size() / 4
+	var icon: AtlasTexture = AtlasTexture.new()
+	icon.atlas = SKILL_ATLAS
+	icon.region = Rect2(Vector2i(index % 4, floori(index / 4.0)) * tile, tile)
+	icon.filter_clip = true
+	return icon
 
 
 func _place_label(label: Label, area: Rect2, font_size: int, color: Color, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -298,6 +388,14 @@ func _card_label(parent: VBoxContainer, value: String, font_size: int, color: Co
 
 func _clear_options() -> void:
 	results_panel.hide()
+	details_scroll.hide()
+	details_scroll.scroll_vertical = 0
+	for child: Node in details_list.get_children():
+		details_list.remove_child(child)
+		child.queue_free()
+	overlay.color.a = 0.94
+	subtitle.show()
+	title.add_theme_font_size_override("font_size", 43)
 	title.add_theme_color_override("font_color", GOLD)
 	for button in buttons:
 		button.get_parent().remove_child(button)
