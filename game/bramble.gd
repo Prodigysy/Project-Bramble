@@ -135,7 +135,7 @@ var broken_barrels: Array[Vector2] = []
 var aim := Vector2.RIGHT
 var dash_direction := Vector2.RIGHT
 var hero: Heroes.Kind = Heroes.Kind.VESPER
-var hero_data: Dictionary = Heroes.DATA[Heroes.Kind.VESPER]
+var hero_data: Heroes.Profile = Heroes.profile(Heroes.Kind.VESPER)
 var max_hp := 120.0
 var hp := 120.0
 var defeat_cause := ""
@@ -156,7 +156,7 @@ var weapon_rank := 0
 var specialty_rank := 0
 var vigor_rank := 0
 var mastery := Mastery.NONE
-var combat_stats: Dictionary = {}
+var combat_stats: Heroes.Stats = Heroes.Stats.new()
 var offered_upgrades: Array[Upgrade] = []
 var fused := false
 var mutated := false
@@ -220,10 +220,7 @@ func _ready() -> void:
 		barrel.healing_barrel = index % 3 == 2
 	_update_camera()
 	hud.choice_selected.connect(_choose)
-	var options: Array[Dictionary] = []
-	for kind in Heroes.Kind.values():
-		options.append(Heroes.DATA[kind])
-	hud.show_hero_selection(options)
+	hud.show_hero_selection(Heroes.profiles)
 
 
 func _reset() -> void:
@@ -276,7 +273,7 @@ func _choose(index: int) -> void:
 		return
 	if menu == Menu.START:
 		hero = Heroes.Kind.values()[index]
-		hero_data = Heroes.DATA[hero]
+		hero_data = Heroes.profile(hero)
 		garruk_visual.position = player
 		garruk_visual.visible = hero == Heroes.Kind.GARRUK
 		max_hp = hero_data.health
@@ -439,7 +436,7 @@ func _fire_darts() -> void:
 		var direction := aim.rotated((index - (count - 1) * 0.5) * spread)
 		var damage := power if index * 2 == count - 1 else power * 0.66
 		if rng.randf() * 100.0 < float(combat_stats.crit):
-			damage *= float(combat_stats.crit_multiplier)
+			damage *= combat_stats.crit_multiplier
 		var shot := Shot.new(player, direction * 650.0, 1.35, damage, false)
 		shot.returns = mutated
 		shot.pierces = fused
@@ -718,7 +715,7 @@ func _update_enemies(delta: float) -> void:
 		if distance > hold_distance and enemy.district != GroveEncounters.District.GREENHOUSE:
 			var pace := 1.0
 			if enemy.slow_time > 0.0:
-				pace -= float(combat_stats.slow) / 100.0
+				pace -= combat_stats.slow / 100.0
 			enemy.pos += direction * enemy.speed * pace * delta
 		if distance < enemy.radius + PLAYER_RADIUS:
 			match enemy.kind:
@@ -823,7 +820,7 @@ func _pillar_hit(start: Vector2, finish: Vector2, radius: float) -> int:
 
 func _hurt(damage: float, source: String = "") -> void:
 	if hp > 0.0 and invulnerable <= 0.0 and dash_time <= 0.0:
-		hp = maxf(0.0, hp - maxf(1.0, damage - float(hero_data.armor)))
+		hp = maxf(0.0, hp - maxf(1.0, damage - hero_data.armor))
 		if hp == 0.0:
 			defeat_cause = source
 		invulnerable = 0.65
@@ -949,7 +946,7 @@ func _upgrade_card(weapon: bool) -> String:
 	var next_stats := Heroes.combat_stats(hero, level, next_weapon, next_specialty, next_mastery, mutated)
 	var card := "%s · %d/3\n%s" % [title, rank, Heroes.upgrade_preview(hero, weapon, combat_stats, next_stats)]
 	if next_mastery != mastery:
-		card += "\nСпециализация · " + str(hero_data.weapon_mastery if weapon else hero_data.specialty_mastery)
+		card += "\nСпециализация · " + (hero_data.weapon_mastery if weapon else hero_data.specialty_mastery)
 	if hero == Heroes.Kind.VESPER and next_weapon == 3 and next_specialty == 3 and not fused:
 		card += "\nСлияние · дротики начинают пробивать врагов"
 	return card

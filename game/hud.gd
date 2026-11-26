@@ -2,6 +2,7 @@ extends Control
 
 signal choice_selected(index: int)
 
+const Heroes = preload("res://game/heroes.gd")
 const GOLD := Color("#e8c48b")
 const PAPER := Color("#f4e8d8")
 const MUTED := Color("#b8b2c3")
@@ -132,7 +133,7 @@ func _ready() -> void:
 	overlay.hide()
 
 
-func update_player(data: Dictionary, health: float, max_health: float, level: int, xp: int, xp_goal: int, dash_cooldown: float, snap: bool) -> void:
+func update_player(data: Heroes.Profile, health: float, max_health: float, level: int, xp: int, xp_goal: int, dash_cooldown: float, snap: bool) -> void:
 	status.show()
 	hero_name.text = data.name
 	hero_name.add_theme_color_override("font_color", data.color)
@@ -154,13 +155,13 @@ func update_run(seconds: int, objective: String, notice: String, build: String) 
 	build_text.text = build
 
 
-func show_hero_selection(heroes: Array[Dictionary]) -> void:
+func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
 	_clear_options()
 	title.text = "Project Bramble"
 	subtitle.text = "Выбери героя"
 	options_row.show()
 	for index in heroes.size():
-		var data := heroes[index]
+		var data: Heroes.Profile = heroes[index]
 		var button := _new_button(index, "", data.color)
 		button.custom_minimum_size = Vector2(340, 424)
 		options_row.add_child(button)
@@ -183,7 +184,7 @@ func show_hero_selection(heroes: Array[Dictionary]) -> void:
 	_open_options()
 
 
-func _add_hero_header(card: VBoxContainer, data: Dictionary) -> void:
+func _add_hero_header(card: VBoxContainer, data: Heroes.Profile) -> void:
 	var header := HBoxContainer.new()
 	header.custom_minimum_size.y = 104
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -197,7 +198,7 @@ func _add_hero_header(card: VBoxContainer, data: Dictionary) -> void:
 	_card_label(identity, data.name, 30, data.color)
 	_card_label(identity, "%s   ·   %d HP" % [data.role, data.health], 16, MUTED)
 
-	var texture: Texture2D = data.get("preview")
+	var texture: Texture2D = data.preview
 	if texture != null:
 		var preview := TextureRect.new()
 		preview.texture = texture
