@@ -173,8 +173,7 @@ func show_hero_selection(heroes: Array[Dictionary]) -> void:
 		card.offset_right = -22
 		card.offset_top = 19
 		card.offset_bottom = -19
-		_card_label(card, data.name, 30, data.color)
-		_card_label(card, "%s   ·   %d HP" % [data.role, data.health], 16, MUTED)
+		_add_hero_header(card, data)
 		_card_label(card, "Автоатака   ·   " + data.attack, 16, PAPER, true)
 		_card_label(card, data.attack_description, 15, MUTED, true).custom_minimum_size.y = 68
 		_card_label(card, "Пробел   ·   %s   ·   %s с" % [data.skill, data.cooldown], 16, PAPER, true)
@@ -182,6 +181,31 @@ func show_hero_selection(heroes: Array[Dictionary]) -> void:
 		_card_label(card, "Печать Возвышения", 16, data.color)
 		_card_label(card, data.seal, 15, MUTED, true)
 	_open_options()
+
+
+func _add_hero_header(card: VBoxContainer, data: Dictionary) -> void:
+	var header := HBoxContainer.new()
+	header.custom_minimum_size.y = 104
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(header)
+
+	var identity := VBoxContainer.new()
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(identity)
+	_card_label(identity, data.name, 30, data.color)
+	_card_label(identity, "%s   ·   %d HP" % [data.role, data.health], 16, MUTED)
+
+	var texture: Texture2D = data.get("preview")
+	if texture != null:
+		var preview := TextureRect.new()
+		preview.texture = texture
+		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		preview.custom_minimum_size.x = 116
+		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		header.add_child(preview)
 
 
 func show_results(won: bool, reason: String, hero: String, specialization: String, elapsed: int, reached: String) -> void:

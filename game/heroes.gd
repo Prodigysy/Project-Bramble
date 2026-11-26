@@ -17,6 +17,7 @@ const DATA := {
 	},
 	Kind.GARRUK: {
 		"name": "Гаррук", "role": "Ближний бой",
+		"preview": preload("res://art/sprites/garruk-idle-preview.png"),
 		"attack": "Рубящий полумесяц",
 		"attack_description": "Рубит глефой перед собой. Броня поглощает часть входящего урона.",
 		"skill_description": "Таранит врагов на пути. Первое попадание за рывок восстанавливает здоровье.",
