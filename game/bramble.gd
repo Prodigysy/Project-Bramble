@@ -28,6 +28,8 @@ const GOLEM_WINDUP := 0.95
 const GOLEM_SWEEP_RADIUS := 132.0
 const SLASH_DURATION: float = 0.19
 const BARREL_SPLINTER_DURATION: float = 0.32
+const RAM_IMPACT_DURATION: float = 0.25
+const RAM_HEAL_DURATION: float = 0.65
 const WAVES := [
 	{"until": 50.0, "name": "Тихая роща", "interval": 1.90, "count": 1, "cap": 28, "shooters": 0.0},
 	{"until": 145.0, "name": "Осада терновника", "interval": 1.56, "count": 2, "cap": 48, "shooters": 0.21},
@@ -81,6 +83,16 @@ class BarrelDebris:
 
 	func _init(origin: Vector2) -> void:
 		position = origin
+
+
+class RamImpact:
+	var position: Vector2
+	var angle: float
+	var remaining: float = RAM_IMPACT_DURATION
+
+	func _init(point: Vector2, direction: Vector2) -> void:
+		position = point
+		angle = direction.angle()
 
 
 class Shot:
@@ -186,6 +198,8 @@ var gems: Array[Gem] = []
 var acid_pools: Array[AcidPool] = []
 var ram_hits: Array[Enemy] = []
 var ram_healed := false
+var ram_impacts: Array[RamImpact] = []
+var ram_heal_remaining: float = 0.0
 var slash_origin := Vector2.ZERO
 var slash_aim := Vector2.RIGHT
 var slash_radius := 0.0
@@ -330,6 +344,7 @@ func _physics_process(delta: float) -> void:
 		throne_time += delta
 	for debris: BarrelDebris in broken_barrels:
 		debris.remaining = maxf(0.0, debris.remaining - delta)
+	_update_ram_feedback(delta)
 	_refresh_guardian_links()
 	var previous_position: Vector2 = player
 	_update_player(delta)
@@ -487,10 +502,24 @@ func _hit_with_ram(previous: Vector2) -> void:
 		if enemy in ram_hits or not _hit_segment(enemy.pos, previous, player, enemy.radius + 18.0):
 			continue
 		if enemy.kind not in [Foe.BARREL, Foe.ROOT] and not ram_healed:
+			var previous_hp: float = hp
 			_heal(combat_stats.heal)
 			ram_healed = true
+			if hp > previous_hp:
+				ram_heal_remaining = RAM_HEAL_DURATION
+		var contact: Vector2 = enemy.pos - dash_direction * enemy.radius
+		ram_impacts.append(RamImpact.new(contact, dash_direction))
 		ram_hits.append(enemy)
 		_damage_enemy(index, combat_stats.ram)
+
+
+func _update_ram_feedback(delta: float) -> void:
+	ram_heal_remaining = maxf(0.0, ram_heal_remaining - delta)
+	for index in range(ram_impacts.size() - 1, -1, -1):
+		var impact: RamImpact = ram_impacts[index]
+		impact.remaining -= delta
+		if impact.remaining <= 0.0:
+			ram_impacts.remove_at(index)
 
 
 func _throw_flask() -> void:
@@ -987,6 +1016,8 @@ func _enter_throne() -> void:
 	gems.clear()
 	acid_pools.clear()
 	ram_hits.clear()
+	ram_impacts.clear()
+	ram_heal_remaining = 0.0
 	seal_available = false
 	_announce("Сильвария · Королевский суд")
 
@@ -1147,6 +1178,7 @@ func _draw_combat_foreground() -> void:
 		combat_foreground.draw_line(player + direction * 19.0, player + direction * 29.0, color, 4.0, true)
 		if invulnerable > 0.0:
 			combat_foreground.draw_arc(player + Vector2(0, 6), 20.0, 0, TAU, 24, color, 2.0, true)
+	_draw_ram_feedback()
 	for shot in shots:
 		if shot.hostile:
 			_draw_diamond(shot.pos, 9, INK, combat_foreground)
@@ -1160,6 +1192,26 @@ func _draw_combat_foreground() -> void:
 		_draw_touch()
 	if stage in [Stage.GROVE, Stage.PORTAL]:
 		_draw_navigation()
+
+
+func _draw_ram_feedback() -> void:
+	for impact: RamImpact in ram_impacts:
+		var fraction: float = impact.remaining / RAM_IMPACT_DURATION
+		var distance: float = lerpf(24.0, 5.0, fraction)
+		for tilt: float in [-0.65, 0.0, 0.65]:
+			var direction: Vector2 = Vector2.from_angle(impact.angle + tilt)
+			var tip: Vector2 = impact.position + direction * distance
+			var start: Vector2 = tip - direction * 7.0
+			combat_foreground.draw_line(start, tip, Color(INK, fraction), 5.0, true)
+			combat_foreground.draw_line(start, tip, Color(GOLD, fraction), 2.5, true)
+	if ram_heal_remaining <= 0.0:
+		return
+	var fraction: float = ram_heal_remaining / RAM_HEAL_DURATION
+	var label_position: Vector2 = player + Vector2(21.0, -30.0 - 21.0 * (1.0 - fraction))
+	var opacity: float = minf(1.0, fraction * 2.5)
+	var font: Font = ThemeDB.fallback_font
+	combat_foreground.draw_string_outline(font, label_position, "+HP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, 5, Color(INK, opacity))
+	combat_foreground.draw_string(font, label_position, "+HP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, Color(MINT, opacity))
 
 
 func _draw_player() -> void:
