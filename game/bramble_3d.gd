@@ -1,7 +1,8 @@
 extends "res://game/bramble.gd"
 
 const WORLD_SCALE: float = 0.02
-const CAMERA_OFFSET: Vector3 = Vector3(0.0, 18.0, 12.0)
+const CAMERA_PITCH_DEGREES: float = 50.0
+const CAMERA_DISTANCE: float = 21.63
 const STRESS_FOES: int = 65
 const FOE_COLORS: Array[Color] = [
 	Color("#739653"), Color("#c17a95"), Color("#8e856e"), Color("#c585e0"),
@@ -12,6 +13,7 @@ var world: Node3D = Node3D.new()
 var grove_3d: Node3D = Node3D.new()
 var throne_3d: Node3D = Node3D.new()
 var camera_3d: Camera3D = Camera3D.new()
+var camera_offset: Vector3 = Vector3(0.0, sin(deg_to_rad(CAMERA_PITCH_DEGREES)), cos(deg_to_rad(CAMERA_PITCH_DEGREES))) * CAMERA_DISTANCE
 var actor: Node3D = Node3D.new()
 var screen_effects: Node2D = Node2D.new()
 var metrics: Label = Label.new()
@@ -158,14 +160,14 @@ func _spawn_stress_wave() -> void:
 func _update_camera() -> void:
 	super()
 	var zoom: float = GROVE_ZOOM if queen == null else THRONE_ZOOM
-	var angle_factor: float = CAMERA_OFFSET.normalized().y
+	var angle_factor: float = camera_offset.y / CAMERA_DISTANCE
 	var visible_half: Vector2 = Vector2(HALF_SCREEN.x / zoom, HALF_SCREEN.y / (zoom * angle_factor))
 	var hud_offset: Vector2 = Vector2(0.0, HUD_MARGIN / (zoom * angle_factor))
 	var focus: Vector2 = CENTER - hud_offset * 0.5
 	if queen == null:
 		focus = player.clamp(GROVE.position + visible_half - hud_offset, GROVE.end - visible_half)
 	camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / zoom
-	camera_3d.position = _world_point(focus) + CAMERA_OFFSET
+	camera_3d.position = _world_point(focus) + camera_offset
 	camera_3d.look_at(_world_point(focus))
 
 
