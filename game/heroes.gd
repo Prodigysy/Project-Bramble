@@ -54,16 +54,16 @@ static func mastery_effect(kind: Kind, mastery: Mastery) -> String:
 	match kind:
 		Kind.VESPER:
 			if mastery == Mastery.WEAPON:
-				return "Зазубренный веер · боковые дротики замедляют на 25% на 1 с"
-			return "Метка охотницы · каждый третий залп помечает цель. Следующий удар по ней наносит +40% урона"
+				return "Зазубренный веер · боковые дротики отталкивают ползунов и стрелков.\nПопадание замедляет на 25% на 1 с."
+			return "Метка охотницы · каждый третий залп помечает цель.\nСледующий удар по ней наносит +40% урона и сокращает перезарядку рывка на 0,35 с."
 		Kind.GARRUK:
 			if mastery == Mastery.WEAPON:
-				return "Широкий размах · удар по трём врагам сокращает перезарядку тарана на 0,6 с"
-			return "Перехват · первое попадание тараном уничтожает снаряды в радиусе 108"
+				return "Широкий размах · каждый третий взмах задевает врагов сзади на 60% урона.\nУдар по трём врагам сокращает перезарядку тарана на 0,6 с."
+			return "Перехват · первое попадание тараном уничтожает снаряды в радиусе 108.\nСледующая атака по врагу, задетому тараном, наносит +20% урона."
 		_:
 			if mastery == Mastery.WEAPON:
-				return "Цепкие споры · замедление сохраняется до 1,2 с после выхода из лужи"
-			return "Двойная реакция · если цель в двух взрывах, подрыв наносит ей на 25% больше урона"
+				return "Цепкие споры · каждый третий бросок оставляет малую лужу под Мирой.\nЗамедление сохраняется до 1,2 с после выхода из лужи."
+			return "Двойная реакция · в перекрытии взрывов цель получает +25% урона.\nПерекрытие на двух врагах сокращает перезарядку подрыва на 0,75 с."
 
 
 static func _build_profiles() -> Array[Profile]:
@@ -144,7 +144,7 @@ static func combat_stats(kind: Kind, level: int, weapon: int, specialty: int, ma
 			stats.damage = (86.0 + level * 10.0 + 12.0 * weapon) * (1.15 if mastery_weapon else 1.0)
 			stats.dash = profile(kind).cooldown * (1.0 if specialty < 2 else (0.53 if mastery_specialty else 0.70))
 			stats.ram = 105.0 + 12.0 * level + 33.0 * specialty + (70.0 if mastery_specialty else 0.0)
-			stats.heal = 8.0 + 5.0 * specialty
+			stats.heal = 8.0
 			stats.ring = 100.0 + level * 11.0 + (65.0 if mastery_specialty else 0.0) if specialty == 3 else 0.0
 		_:
 			stats.interval = 1.22 - 0.12 * weapon
@@ -179,7 +179,6 @@ static func upgrade_preview(kind: Kind, weapon: bool, before: Stats, after: Stat
 				_add_change(changes, "Урон", before.damage, after.damage)
 			else:
 				_add_change(changes, "Урон тарана", before.ram, after.ram)
-				_add_change(changes, "Лечение", before.heal, after.heal, " HP")
 				_add_change(changes, "Перезарядка", before.dash, after.dash, " с")
 				_add_change(changes, "Урон кольца", before.ring, after.ring)
 		_:
