@@ -14,24 +14,38 @@ var player_position: Vector2 = Vector2.ZERO
 var district_remaining: Array[int] = []
 var altar_state: Altar = Altar.WAITING
 var portal_open: bool = false
+var compact: bool = false
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(580.0, 348.0)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+func update_state(location: Vector2, in_grove: bool, remaining: Array[int], altar: Altar, portal: bool) -> void:
+	player_position = location
+	player_in_grove = in_grove
+	district_remaining = remaining
+	altar_state = altar
+	portal_open = portal
+	if visible:
+		queue_redraw()
+
+
 func _draw() -> void:
-	var scale_factor: float = minf((size.x - 32.0) / GroveMap.BOUNDS.size.x, (size.y - 36.0) / GroveMap.BOUNDS.size.y)
+	var padding: Vector2 = Vector2(12.0, 12.0) if compact else Vector2(46.0, 52.0)
+	var scale_factor: float = minf((size.x - padding.x) / GroveMap.BOUNDS.size.x, (size.y - padding.y) / GroveMap.BOUNDS.size.y)
+	if scale_factor <= 0.0:
+		return
 	var chart: Rect2 = Rect2((size - GroveMap.BOUNDS.size * scale_factor) * 0.5, GroveMap.BOUNDS.size * scale_factor)
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#10151e"))
-	draw_rect(chart, Color("#283833"))
-	draw_rect(Rect2(_point(GroveMap.CHANNEL.position, chart, scale_factor), GroveMap.CHANNEL.size * scale_factor), Color("#335265"))
+	if compact:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("#10151ee0"))
+	draw_rect(chart, Color("#283833") if compact else Color("#14282270"))
+	draw_rect(Rect2(_point(GroveMap.CHANNEL.position, chart, scale_factor), GroveMap.CHANNEL.size * scale_factor), Color("#5783a290"))
 	for bridge: Rect2 in GroveMap.BRIDGES:
 		var bridge_box: Rect2 = Rect2(_point(bridge.position, chart, scale_factor), bridge.size * scale_factor)
-		draw_rect(bridge_box, Color("#674e3e"))
-		draw_rect(bridge_box, Color("#a17a55"), false, 1.0)
-	draw_rect(chart, Color("#73817a"), false, 1.0)
+		draw_rect(bridge_box, Color("#a17a558f"))
+		draw_rect(bridge_box, Color("#d9ac7d"), false, 1.0)
+	draw_rect(chart, Color("#b6cbb8"), false, 1.0 if compact else 2.0)
 
 	for index: int in district_remaining.size():
 		var district: Dictionary = GroveMap.NESTS[index]
@@ -39,19 +53,26 @@ func _draw() -> void:
 		var center: Vector2 = _point(position, chart, scale_factor)
 		var progress: int = mini(district_remaining[index], 0) if portal_open else district_remaining[index]
 		var accent: Color = district_color(progress)
-		draw_circle(center, 29.0, Color(accent, 0.13), true, -1.0, true)
-		_marker(center, str(index + 1), accent)
+		if not compact:
+			draw_circle(center, 29.0, Color(accent, 0.13), true, -1.0, true)
+		var caption: String = district.name
+		if progress < 0:
+			caption += " · зачищено"
+		elif progress > 0:
+			caption += " · в процессе"
+		_marker(center, str(index + 1), accent, caption)
 	var altar_color: Color = MUTED
 	if altar_state == Altar.ACTIVE:
 		altar_color = GOLD
 	elif altar_state == Altar.CLAIMED:
 		altar_color = CLEAR
-	_marker(_point(GroveMap.ALTAR, chart, scale_factor), "А", altar_color)
-	_marker(_point(GroveMap.PORTAL, chart, scale_factor), "П", PORTAL if portal_open else MUTED)
+	_marker(_point(GroveMap.ALTAR, chart, scale_factor), "А", altar_color, "Алтарь Жатвы")
+	_marker(_point(GroveMap.PORTAL, chart, scale_factor), "П", PORTAL if portal_open else MUTED, "Портал · открыт" if portal_open else "Портал · закрыт")
 	if player_in_grove:
 		var player_dot: Vector2 = _point(player_position, chart, scale_factor)
-		draw_circle(player_dot, 10.0, Color("#10151e"), true, -1.0, true)
-		draw_circle(player_dot, 6.0, PAPER, true, -1.0, true)
+		var radius: float = 3.5 if compact else 6.0
+		draw_circle(player_dot, radius + 2.0, Color("#10151e"), true, -1.0, true)
+		draw_circle(player_dot, radius, PAPER, true, -1.0, true)
 
 
 static func district_color(remaining: int) -> Color:
@@ -64,10 +85,17 @@ func _point(position: Vector2, chart: Rect2, scale_factor: float) -> Vector2:
 	return chart.position + (position - GroveMap.BOUNDS.position) * scale_factor
 
 
-func _marker(point: Vector2, caption: String, accent: Color) -> void:
-	draw_circle(point, 13.0, Color("#151822"), true, -1.0, true)
-	draw_arc(point, 13.0, 0.0, TAU, 28, accent, 2.0, true)
+func _marker(point: Vector2, symbol: String, accent: Color, caption: String) -> void:
+	var radius: float = 6.5 if compact else 11.0
+	draw_circle(point, radius, Color("#151822"), true, -1.0, true)
+	draw_arc(point, radius, 0.0, TAU, 24, accent, 1.5, true)
 	var font: Font = ThemeDB.fallback_font
-	var label_size: int = 14
-	var width: float = font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size).x
-	draw_string(font, point + Vector2(-width * 0.5, 5.0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size, accent)
+	var label_size: int = 9 if compact else 13
+	var width: float = font.get_string_size(symbol, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size).x
+	draw_string(font, point + Vector2(-width * 0.5, radius * 0.35), symbol, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size, accent)
+	if not compact:
+		var caption_size: int = 16
+		var caption_width: float = font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_size).x
+		var origin: Vector2 = point + Vector2(-caption_width * 0.5, 30.0)
+		draw_string_outline(font, origin, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_size, 5, Color("#10151ed9"))
+		draw_string(font, origin, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_size, accent)

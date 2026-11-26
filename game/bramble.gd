@@ -4,7 +4,7 @@ enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, SETTINGS, HISTORY, HISTORY_RESULT,
-	UPGRADE, REPLACE_SKILL, PAUSE, BUILD, GROVE_MAP, RESULT, ALTAR_REWARD,
+	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD,
 }
 enum Upgrade { WEAPON, SPECIALTY, DRILL, COMMON }
 
@@ -379,8 +379,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				_show_home()
 			Menu.HISTORY_RESULT:
 				_show_history()
-			Menu.BUILD, Menu.GROVE_MAP:
-				_pause()
 			Menu.REPLACE_SKILL:
 				_show_upgrade_cards()
 			Menu.PAUSE:
@@ -390,6 +388,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if menu != Menu.NONE:
 		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_BACKSLASH or event.keycode == KEY_BACKSLASH:
+			hud.toggle_map_overlay()
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("toggle_aim") and not event.is_echo():
 		auto_aim = not auto_aim
 	if event is InputEventScreenTouch:
@@ -416,26 +419,8 @@ func _pause() -> void:
 	if touch_controls:
 		controls = "Левая половина — движение · Кнопка справа — навык"
 	hud.show_menu("Пауза", "%s · %s\n%s" % [hero_data.name, hero_data.role, controls], [
-		"Продолжить", "Мой билд", "Карта рощи", "Выбрать героя заново", "Главное меню",
+		"Продолжить", "Выбрать героя заново", "Главное меню",
 	])
-
-
-func _show_build() -> void:
-	menu = Menu.BUILD
-	hud.show_build(hero_data.name, level, _specialization(), _class_build(), run_skills, skill_damage)
-
-
-func _show_grove_map() -> void:
-	menu = Menu.GROVE_MAP
-	var portal_open: bool = stage == Stage.PORTAL or queen != null
-	var altar: GrovePauseMap.Altar = GrovePauseMap.Altar.WAITING
-	if altar_reward_claimed:
-		altar = GrovePauseMap.Altar.CLAIMED
-	elif portal_open:
-		altar = GrovePauseMap.Altar.CLOSED
-	elif time >= ALTAR_START:
-		altar = GrovePauseMap.Altar.ACTIVE
-	hud.show_grove_map(player, queen == null, grove_encounters.remaining, altar, portal_open)
 
 
 func _choose(index: int) -> void:
@@ -443,16 +428,7 @@ func _choose(index: int) -> void:
 		_reset(index == 0)
 		return
 	if menu == Menu.PAUSE and index > 0:
-		match index:
-			1:
-				_show_build()
-			2:
-				_show_grove_map()
-			3, 4:
-				_reset(index == 3)
-		return
-	if menu in [Menu.BUILD, Menu.GROVE_MAP]:
-		_pause()
+		_reset(index == 1)
 		return
 	if menu == Menu.HISTORY:
 		if index == run_history.runs.size():
@@ -632,7 +608,6 @@ func _physics_process(delta: float) -> void:
 	else:
 		_collect(delta)
 	banner_time = maxf(0.0, banner_time - delta)
-	_update_camera()
 	garruk_visual.position = player
 	_refresh_hud()
 	_queue_combat_redraw()
@@ -647,26 +622,27 @@ func _update_player(delta: float) -> void:
 	var axis := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if move_finger >= 0:
 		axis = touch_axis
-	var can_fire := not auto_aim and not touch_controls
-	if can_fire:
-		var mouse_direction := player.direction_to(get_global_mouse_position())
+	var aiming_automatically: bool = auto_aim or touch_controls
+	var mouse_position: Vector2 = Vector2.ZERO
+	if not aiming_automatically:
+		mouse_position = get_global_mouse_position()
+		var mouse_direction: Vector2 = player.direction_to(mouse_position)
 		if mouse_direction != Vector2.ZERO:
 			aim = mouse_direction
-	else:
-		var best := INF
-		for enemy in enemies:
-			var distance := _target_distance(enemy)
-			if distance < best:
-				best = distance
-				aim = player.direction_to(enemy.pos)
-		can_fire = best < INF
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
 	dash_time = maxf(0.0, dash_time - delta)
 	invulnerable = maxf(0.0, invulnerable - delta)
 	slash_time = maxf(0.0, slash_time - delta)
 	burst_time = maxf(0.0, burst_time - delta)
 	if (Input.is_action_just_pressed("dash") or touch_dash) and dash_cooldown <= 0.0:
-		_start_dash(axis.normalized() if axis != Vector2.ZERO else aim)
+		var dash_aim: Vector2 = aim
+		if axis != Vector2.ZERO:
+			dash_aim = axis.normalized()
+		elif aiming_automatically:
+			var target: Enemy = _visible_target()
+			if target != null and target.pos != player:
+				dash_aim = player.direction_to(target.pos)
+		_start_dash(dash_aim)
 	touch_dash = false
 	var gale: float = RunSkills.GALE_BONUS if run_skills.ranks[RunSkills.Kind.GALE] > 0 and run_skills.gale_left > 0.0 else 0.0
 	var speed: float = hero_data.speed * (1.0 + gale)
@@ -691,17 +667,47 @@ func _update_player(delta: float) -> void:
 			active_strip = null
 	if hero == Heroes.Kind.GARRUK and dash_time > 0.0:
 		_hit_with_ram(previous)
+	_update_camera()
 	fire_cooldown -= delta
-	if fire_cooldown > 0.0 or stage == Stage.WON:
+	if stage == Stage.WON:
+		return
+	var attack_position: Vector2 = mouse_position
+	if aiming_automatically:
+		var target_range: float = 400.0 if hero == Heroes.Kind.MIRA else INF
+		var target: Enemy = _visible_target(target_range)
+		if target == null:
+			if fire_cooldown <= 0.0 and hero == Heroes.Kind.MIRA:
+				fire_cooldown = 0.10
+			return
+		attack_position = target.pos
+		if attack_position != player:
+			aim = player.direction_to(attack_position)
+	if fire_cooldown > 0.0:
 		return
 	match hero:
 		Heroes.Kind.VESPER:
-			if can_fire:
-				_fire_darts()
+			_fire_darts()
 		Heroes.Kind.GARRUK:
 			_swing()
 		Heroes.Kind.MIRA:
-			_throw_flask()
+			_throw_flask(attack_position)
+
+
+func _visible_target(max_distance: float = INF) -> Enemy:
+	var visible_area: Rect2 = get_viewport_rect()
+	visible_area.position.y += HUD_MARGIN
+	visible_area.size.y -= HUD_MARGIN
+	var to_screen: Transform2D = get_global_transform_with_canvas()
+	var best: float = max_distance
+	var target: Enemy
+	for enemy: Enemy in enemies:
+		if not visible_area.has_point(to_screen * enemy.pos):
+			continue
+		var distance: float = _target_distance(enemy)
+		if distance < best:
+			best = distance
+			target = enemy
+	return target
 
 
 func _target_distance(enemy: Enemy) -> float:
@@ -834,18 +840,7 @@ func _update_ram_feedback(delta: float) -> void:
 			ram_impacts.remove_at(index)
 
 
-func _throw_flask() -> void:
-	var target := get_global_mouse_position()
-	if auto_aim or touch_controls:
-		var nearest := 400.0
-		for enemy in enemies:
-			var distance := _target_distance(enemy)
-			if distance < nearest:
-				nearest = distance
-				target = enemy.pos
-		if nearest >= 400.0:
-			fire_cooldown = 0.10
-			return
+func _throw_flask(target: Vector2) -> void:
 	_add_acid(player + (target - player).limit_length(375.0))
 	_fire_thorn_volley()
 	fire_cooldown = combat_stats.interval
@@ -1612,6 +1607,7 @@ func _enter_throne() -> void:
 	mine_flash = 0.0
 	heal_feedback_remaining = 0.0
 	seal_available = false
+	_update_camera()
 	_announce("Сильвария · Королевский суд")
 
 
@@ -1728,11 +1724,7 @@ func _announce(content: String) -> void:
 
 func _refresh_hud(snap: bool = false) -> void:
 	var seconds := ceili(maxf(0.0, BOSS_LIMIT - throne_time)) if stage == Stage.THRONE else int(time)
-	var build := "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
-	if fused:
-		build = "Веер Тысячи Игл · " + build
-	elif mastery != Mastery.NONE:
-		build = (hero_data.weapon if mastery == Mastery.WEAPON else hero_data.specialty) + " · " + build
+	var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
 	var objective: String = WAVES[wave_index].name
 	if stage == Stage.PORTAL:
 		objective = "Войди в портал"
@@ -1745,7 +1737,17 @@ func _refresh_hud(snap: bool = false) -> void:
 		active_skill = hero_data.specialty
 	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal() if level < LEVEL_CAP else 0, dash_cooldown, snap, active_skill)
 	var notice := banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
-	hud.update_run(seconds, objective, notice, build)
+	hud.update_run(seconds, objective, notice, aim_mode)
+	hud.update_build(hero_data, weapon_rank, specialty_rank, mastery, run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
+	var portal_open: bool = stage == Stage.PORTAL or queen != null
+	var altar: GrovePauseMap.Altar = GrovePauseMap.Altar.WAITING
+	if altar_reward_claimed:
+		altar = GrovePauseMap.Altar.CLAIMED
+	elif portal_open:
+		altar = GrovePauseMap.Altar.CLOSED
+	elif time >= ALTAR_START:
+		altar = GrovePauseMap.Altar.ACTIVE
+	hud.update_grove_maps(player, queen == null, grove_encounters.remaining, altar, portal_open)
 
 
 func _specialization() -> String:
