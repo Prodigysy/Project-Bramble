@@ -50,6 +50,22 @@ static func profile(kind: Kind) -> Profile:
 	return profiles[kind]
 
 
+static func mastery_effect(kind: Kind, mastery: Mastery) -> String:
+	match kind:
+		Kind.VESPER:
+			if mastery == Mastery.WEAPON:
+				return "Зазубренный веер · боковые дротики замедляют на 25% на 1 с"
+			return "Метка охотницы · каждый третий залп помечает цель. Следующий удар по ней наносит +40% урона"
+		Kind.GARRUK:
+			if mastery == Mastery.WEAPON:
+				return "Широкий размах · удар по трём врагам сокращает перезарядку тарана на 0,6 с"
+			return "Перехват · первое попадание тараном уничтожает снаряды в радиусе 108"
+		_:
+			if mastery == Mastery.WEAPON:
+				return "Цепкие споры · замедление сохраняется до 1,2 с после выхода из лужи"
+			return "Двойная реакция · если цель в двух взрывах, подрыв наносит ей на 25% больше урона"
+
+
 static func _build_profiles() -> Array[Profile]:
 	var vesper: Profile = Profile.new()
 	vesper.name = "Веспер"
