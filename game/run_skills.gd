@@ -2,6 +2,7 @@ extends RefCounted
 
 enum Kind { VOLLEY, MIRROR, SPORES, LEECH, CHAIN, ORBIT, MINE, GALE, SUNDER, FROST }
 
+const SLOT_COUNT: int = 2
 const NAMES: Array[String] = [
 	"Шиповой залп", "Зеркальный осколок", "Споровый заряд", "Вампиризм",
 	"Грозовая ветвь", "Колючая орбита", "Корневая ловушка", "Подхват ветра",
@@ -58,17 +59,34 @@ func candidates(rng: RandomNumberGenerator) -> Array[Kind]:
 	return result
 
 
-func select(kind: Kind) -> void:
-	if ranks[kind] == 0:
-		if slots.size() >= 2:
-			var index: int = _replacement()
-			var replaced: Kind = slots[index]
-			ranks[replaced] = 0
-			if replaced == Kind.SPORES:
-				spore_kills = 0
-			slots.remove_at(index)
+func needs_replacement(kind: Kind) -> bool:
+	return ranks[kind] == 0 and slots.size() >= SLOT_COUNT
+
+
+func select(kind: Kind, replacement_slot: int = -1) -> bool:
+	if ranks[kind] >= 2:
+		return false
+	if needs_replacement(kind):
+		if replacement_slot < 0 or replacement_slot >= slots.size():
+			return false
+		var removed: Kind = slots[replacement_slot]
+		ranks[removed] = 0
+		_reset_skill(removed)
+		slots[replacement_slot] = kind
+	elif ranks[kind] == 0:
 		slots.append(kind)
 	ranks[kind] += 1
+	return true
+
+
+func _reset_skill(kind: Kind) -> void:
+	match kind:
+		Kind.MIRROR: mirror_left = 0.0
+		Kind.SPORES: spore_kills = 0
+		Kind.LEECH: leech_budget = 0.0
+		Kind.CHAIN: chain_left = 0.0
+		Kind.GALE: gale_left = 0.0
+		Kind.FROST: frost_left = 0.0
 
 
 func equipped_text() -> String:
@@ -76,10 +94,6 @@ func equipped_text() -> String:
 	for kind: Kind in slots:
 		equipped.append("%s %d/2" % [NAMES[kind], ranks[kind]])
 	return " · ".join(equipped)
-
-
-func _replacement() -> int:
-	return 0 if ranks[slots[0]] <= ranks[slots[1]] else 1
 
 
 static func description(kind: Kind, rank: int) -> String:
@@ -129,8 +143,8 @@ static func description(kind: Kind, rank: int) -> String:
 func card(kind: Kind) -> String:
 	var rank: int = ranks[kind] + 1
 	var label: String = "%s · %d/2\n%s" % [NAMES[kind], rank, description(kind, rank)]
-	if ranks[kind] == 0 and slots.size() >= 2:
-		label += "\nЗаменит «%s»" % NAMES[slots[_replacement()]]
+	if needs_replacement(kind):
+		label += "\nПотребуется выбрать навык на замену."
 	return label
 
 

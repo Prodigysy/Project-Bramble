@@ -2,7 +2,10 @@ extends Node2D
 
 enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT }
-enum Menu { NONE, HOME, HERO_SELECT, GLOSSARY, SETTINGS, UPGRADE, PAUSE, RESULT, ALTAR_REWARD }
+enum Menu {
+	NONE, HOME, HERO_SELECT, GLOSSARY, SETTINGS, HISTORY, HISTORY_RESULT,
+	UPGRADE, REPLACE_SKILL, PAUSE, BUILD, GROVE_MAP, RESULT, ALTAR_REWARD,
+}
 enum Upgrade { WEAPON, SPECIALTY, DRILL, COMMON }
 
 const GroveMap = preload("res://game/grove_map.gd")
@@ -47,6 +50,8 @@ const SWORD_EDGE: Color = Color("#edf2ef")
 const WARD := Color("#b7a1ef")
 const HUD = preload("res://game/hud.gd")
 const Glossary = preload("res://game/glossary.gd")
+const GrovePauseMap = preload("res://game/grove_pause_map.gd")
+const RunHistory = preload("res://game/run_history.gd")
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
 const Heroes = preload("res://game/heroes.gd")
@@ -210,7 +215,9 @@ var combat_stats: Heroes.Stats = Heroes.Stats.new()
 var base_combat_stats: Heroes.Stats = Heroes.Stats.new()
 var offered_upgrades: Array[Upgrade] = []
 var common_offers: Dictionary[int, RunSkills.Kind] = {}
+var pending_skill: RunSkills.Kind = RunSkills.Kind.VOLLEY
 var run_skills: RunSkills = RunSkills.new()
+var run_history: RunHistory = RunHistory.new()
 var skill_damage: Dictionary[String, float] = {}
 var volley_pending: bool = false
 var volley_direction: Vector2 = Vector2.RIGHT
@@ -297,6 +304,7 @@ func _ready() -> void:
 	_update_camera()
 	hud.choice_selected.connect(_choose)
 	_load_settings()
+	run_history.load_runs()
 	if get_tree().root.has_meta(SELECT_HERO_ON_RELOAD):
 		get_tree().root.remove_meta(SELECT_HERO_ON_RELOAD)
 		_show_hero_selection()
@@ -323,6 +331,11 @@ func _show_hero_selection() -> void:
 func _show_glossary(section: int) -> void:
 	menu = Menu.GLOSSARY
 	hud.show_glossary(section, QUEEN_HEALTH)
+
+
+func _show_history() -> void:
+	menu = Menu.HISTORY
+	hud.show_history(run_history.runs)
 
 
 func _show_settings() -> void:
@@ -362,8 +375,14 @@ func _save_settings() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not event.is_echo():
 		match menu:
-			Menu.HERO_SELECT, Menu.GLOSSARY, Menu.SETTINGS:
+			Menu.HERO_SELECT, Menu.GLOSSARY, Menu.SETTINGS, Menu.HISTORY:
 				_show_home()
+			Menu.HISTORY_RESULT:
+				_show_history()
+			Menu.BUILD, Menu.GROVE_MAP:
+				_pause()
+			Menu.REPLACE_SKILL:
+				_show_upgrade_cards()
 			Menu.PAUSE:
 				_choose(0)
 			Menu.NONE:
@@ -396,14 +415,27 @@ func _pause() -> void:
 	var controls := "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел"
 	if touch_controls:
 		controls = "Левая половина — движение · Кнопка справа — навык"
-	var description := "%s · %s\n\n%s   —   %s\n%s   —   %s\n\n%s" % [
-		hero_data.name, hero_data.role, hero_data.attack, hero_data.attack_description,
-		hero_data.skill, hero_data.skill_description, controls,
-	]
-	var equipped: String = run_skills.equipped_text()
-	if not equipped.is_empty():
-		description += "\n\nОбщие навыки · " + equipped
-	hud.show_menu("Пауза", description, ["Продолжить", "Выбрать героя заново", "Главное меню"])
+	hud.show_menu("Пауза", "%s · %s\n%s" % [hero_data.name, hero_data.role, controls], [
+		"Продолжить", "Мой билд", "Карта рощи", "Выбрать героя заново", "Главное меню",
+	])
+
+
+func _show_build() -> void:
+	menu = Menu.BUILD
+	hud.show_build(hero_data.name, level, _specialization(), _class_build(), run_skills, skill_damage)
+
+
+func _show_grove_map() -> void:
+	menu = Menu.GROVE_MAP
+	var portal_open: bool = stage == Stage.PORTAL or queen != null
+	var altar: GrovePauseMap.Altar = GrovePauseMap.Altar.WAITING
+	if altar_reward_claimed:
+		altar = GrovePauseMap.Altar.CLAIMED
+	elif portal_open:
+		altar = GrovePauseMap.Altar.CLOSED
+	elif time >= ALTAR_START:
+		altar = GrovePauseMap.Altar.ACTIVE
+	hud.show_grove_map(player, queen == null, grove_encounters.remaining, altar, portal_open)
 
 
 func _choose(index: int) -> void:
@@ -411,7 +443,32 @@ func _choose(index: int) -> void:
 		_reset(index == 0)
 		return
 	if menu == Menu.PAUSE and index > 0:
-		_reset(index == 1)
+		match index:
+			1:
+				_show_build()
+			2:
+				_show_grove_map()
+			3, 4:
+				_reset(index == 3)
+		return
+	if menu in [Menu.BUILD, Menu.GROVE_MAP]:
+		_pause()
+		return
+	if menu == Menu.HISTORY:
+		if index == run_history.runs.size():
+			_show_home()
+		else:
+			menu = Menu.HISTORY_RESULT
+			hud.show_results(run_history.runs[index], true)
+		return
+	if menu == Menu.HISTORY_RESULT:
+		_show_history()
+		return
+	if menu == Menu.REPLACE_SKILL:
+		if index == run_skills.slots.size():
+			_show_upgrade_cards()
+		elif _equip_common(pending_skill, index):
+			_resume_play()
 		return
 	if menu == Menu.HOME:
 		match index:
@@ -421,6 +478,8 @@ func _choose(index: int) -> void:
 				_show_glossary(0)
 			2:
 				_show_settings()
+			3:
+				_show_history()
 		return
 	if menu == Menu.GLOSSARY:
 		if index == Glossary.SECTIONS.size():
@@ -464,10 +523,11 @@ func _choose(index: int) -> void:
 				drill_rank += 1
 			Upgrade.COMMON:
 				var skill: RunSkills.Kind = common_offers[index]
-				run_skills.select(skill)
-				var skill_name: String = RunSkills.NAMES[skill]
-				if not skill_damage.has(skill_name):
-					skill_damage[skill_name] = 0.0
+				if run_skills.needs_replacement(skill):
+					_show_skill_replacement(skill)
+					return
+				if not _equip_common(skill):
+					return
 		if hero == Heroes.Kind.VESPER and weapon_rank == 3 and specialty_rank == 3 and not fused:
 			fused = true
 			_announce("Веер Тысячи Игл · пробивающие дротики")
@@ -480,11 +540,60 @@ func _choose(index: int) -> void:
 		else:
 			altar_blessing = true
 			_announce("Благословение терновника · +15% урона")
+	_resume_play()
+
+
+func _resume_play() -> void:
 	menu = Menu.NONE
 	_update_combat_stats()
 	hud.overlay.hide()
 	_refresh_hud(true)
 	_queue_combat_redraw()
+
+
+func _show_skill_replacement(skill: RunSkills.Kind) -> void:
+	menu = Menu.REPLACE_SKILL
+	pending_skill = skill
+	var cards: Array[String] = []
+	var icons: Array[int] = []
+	for kind: RunSkills.Kind in run_skills.slots:
+		var rank: int = run_skills.ranks[kind]
+		cards.append("Заменить «%s» · %d/2\n%s" % [RunSkills.NAMES[kind], rank, RunSkills.description(kind, rank)])
+		icons.append(int(kind))
+	cards.append("Назад к выбору навыка")
+	hud.show_menu("Замена навыка", "Новый навык: %s · 1/2" % RunSkills.NAMES[skill], cards, icons)
+
+
+func _equip_common(skill: RunSkills.Kind, slot: int = -1) -> bool:
+	var removed: RunSkills.Kind = skill
+	if slot >= 0 and slot < run_skills.slots.size():
+		removed = run_skills.slots[slot]
+	if not run_skills.select(skill, slot):
+		return false
+	if removed != skill:
+		match removed:
+			RunSkills.Kind.VOLLEY:
+				volley_pending = false
+			RunSkills.Kind.MINE:
+				mine_left = 0.0
+				roots_left = 0.0
+				mine_flash = 0.0
+			RunSkills.Kind.SPORES:
+				spore_pending = false
+				spore_flash = 0.0
+			RunSkills.Kind.CHAIN:
+				chain_origin = null
+				chain_flash = 0.0
+			RunSkills.Kind.FROST:
+				for enemy: Enemy in enemies:
+					enemy.frost_mark = false
+			RunSkills.Kind.SUNDER:
+				for enemy: Enemy in enemies:
+					enemy.guard_break = 0.0
+	var skill_name: String = RunSkills.NAMES[skill]
+	if not skill_damage.has(skill_name):
+		skill_damage[skill_name] = 0.0
+	return true
 
 
 func _physics_process(delta: float) -> void:
@@ -1405,30 +1514,39 @@ func _offer_altar_reward() -> void:
 
 
 func _offer_upgrade() -> void:
-	var cards: Array[String] = []
-	var icons: Array[int] = []
 	offered_upgrades.clear()
 	common_offers.clear()
 	if weapon_rank < 3 and (level < 3 or specialty_rank >= 3 or level % 2 == 1):
 		offered_upgrades.append(Upgrade.WEAPON)
-		cards.append(_upgrade_card(true))
-		icons.append(10 + int(hero) * 2)
 	if specialty_rank < 3 and (level < 3 or offered_upgrades.is_empty()):
 		offered_upgrades.append(Upgrade.SPECIALTY)
-		cards.append(_upgrade_card(false))
-		icons.append(11 + int(hero) * 2)
-	if cards.is_empty():
+	if offered_upgrades.is_empty():
 		offered_upgrades.append(Upgrade.DRILL)
-		icons.append(-1)
-		cards.append("Боевая выучка\nБонус к урону атак %d%% → %d%%" % [
-			roundi(DRILL_BONUS * drill_rank * 100.0), roundi(DRILL_BONUS * (drill_rank + 1) * 100.0),
-		])
 	if level >= 3:
 		for skill: RunSkills.Kind in run_skills.candidates(rng):
-			common_offers[cards.size()] = skill
+			common_offers[offered_upgrades.size()] = skill
 			offered_upgrades.append(Upgrade.COMMON)
-			cards.append(run_skills.card(skill))
-			icons.append(int(skill))
+	_show_upgrade_cards()
+
+
+func _show_upgrade_cards() -> void:
+	var cards: Array[String] = []
+	var icons: Array[int] = []
+	for index: int in offered_upgrades.size():
+		match offered_upgrades[index]:
+			Upgrade.WEAPON, Upgrade.SPECIALTY:
+				var weapon: bool = offered_upgrades[index] == Upgrade.WEAPON
+				cards.append(_upgrade_card(weapon))
+				icons.append(10 + int(hero) * 2 + int(not weapon))
+			Upgrade.DRILL:
+				cards.append("Боевая выучка\nБонус к урону атак %d%% → %d%%" % [
+					roundi(DRILL_BONUS * drill_rank * 100.0), roundi(DRILL_BONUS * (drill_rank + 1) * 100.0),
+				])
+				icons.append(-1)
+			Upgrade.COMMON:
+				var skill: RunSkills.Kind = common_offers[index]
+				cards.append(run_skills.card(skill))
+				icons.append(int(skill))
 	menu = Menu.UPGRADE
 	move_finger = -1
 	touch_axis = Vector2.ZERO
@@ -1630,14 +1748,32 @@ func _refresh_hud(snap: bool = false) -> void:
 	hud.update_run(seconds, objective, notice, build)
 
 
-func _finish(won: bool) -> void:
-	var reached := "Фаза %d из 3" % phase if queen != null else "До босса не дошли"
-	var specialization := "Не выбрана"
+func _specialization() -> String:
 	match mastery:
 		Mastery.WEAPON:
-			specialization = hero_data.weapon
+			return hero_data.weapon
 		Mastery.SPECIALTY:
-			specialization = hero_data.specialty
+			return hero_data.specialty
+	return "Не выбрана"
+
+
+func _class_build() -> PackedStringArray:
+	var lines: PackedStringArray = [
+		"%s · %d/3" % [hero_data.weapon, weapon_rank],
+		"%s · %d/3" % [hero_data.specialty, specialty_rank],
+	]
+	if mastery != Mastery.NONE:
+		lines.append(Heroes.mastery_effect(hero, mastery))
+	if fused:
+		lines.append("Веер Тысячи Игл · дротики пробивают врагов")
+	if mutated:
+		lines.append("Печать Возвышения · " + hero_data.seal)
+	if drill_rank > 0:
+		lines.append("Боевая выучка · +%d%% урона" % roundi(DRILL_BONUS * drill_rank * 100.0))
+	return lines
+
+
+func _finish(won: bool) -> void:
 	var reason := "Сильвария повержена"
 	if not won:
 		if hp > 0.0:
@@ -1646,7 +1782,20 @@ func _finish(won: bool) -> void:
 			reason = defeat_cause if not defeat_cause.is_empty() else "Потеряно всё здоровье"
 	stage = Stage.WON if won else Stage.LOST
 	menu = Menu.RESULT
-	hud.show_results(won, reason, hero_data.name, specialization, int(time + throne_time), reached, skill_damage)
+	var record: RunHistory.Record = RunHistory.Record.new()
+	record.won = won
+	record.reason = reason
+	record.hero = hero_data.name
+	record.specialization = _specialization()
+	record.elapsed = int(time + throne_time)
+	record.reached = "Фаза %d из 3" % phase if queen != null else "До босса не дошли"
+	record.date = Time.get_datetime_string_from_system(false, true)
+	record.build = _class_build()
+	var equipped: String = run_skills.equipped_text()
+	record.build.append("Общие навыки · %s" % (equipped if not equipped.is_empty() else "Нет"))
+	record.damage.assign(skill_damage)
+	run_history.add(record)
+	hud.show_results(record)
 
 
 func _draw() -> void:

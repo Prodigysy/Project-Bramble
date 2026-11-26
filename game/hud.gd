@@ -4,6 +4,10 @@ signal choice_selected(index: int)
 
 const Heroes = preload("res://game/heroes.gd")
 const Glossary = preload("res://game/glossary.gd")
+const GroveMap = preload("res://game/grove_map.gd")
+const GrovePauseMap = preload("res://game/grove_pause_map.gd")
+const RunSkills = preload("res://game/run_skills.gd")
+const RunHistory = preload("res://game/run_history.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
 const GOLD := Color("#e8c48b")
 const PAPER := Color("#f4e8d8")
@@ -78,6 +82,9 @@ var results_panel := PanelContainer.new()
 var results_grid := GridContainer.new()
 var details_scroll: ScrollContainer = ScrollContainer.new()
 var details_list: VBoxContainer = VBoxContainer.new()
+var map_row: HBoxContainer = HBoxContainer.new()
+var pause_map: GrovePauseMap = GrovePauseMap.new()
+var map_legend: VBoxContainer = VBoxContainer.new()
 var buttons: Array[Button] = []
 
 
@@ -142,6 +149,13 @@ func _ready() -> void:
 	details_list.add_theme_constant_override("separation", 8)
 	details_scroll.add_child(details_list)
 	details_scroll.hide()
+	menu.add_child(map_row)
+	map_row.add_theme_constant_override("separation", 24)
+	map_row.add_child(pause_map)
+	map_row.add_child(map_legend)
+	map_legend.custom_minimum_size.x = 285.0
+	map_legend.add_theme_constant_override("separation", 9)
+	map_row.hide()
 	overlay.hide()
 
 
@@ -168,7 +182,7 @@ func update_run(seconds: int, objective: String, notice: String, build: String) 
 
 
 func show_home() -> void:
-	show_menu("Project Bramble", "", ["Играть", "Глоссарий", "Настройки"])
+	show_menu("Project Bramble", "", ["Играть", "Глоссарий", "Настройки", "История забегов"])
 	overlay.color.a = 0.76
 	title.add_theme_font_size_override("font_size", 66)
 	var play: Button = buttons[0]
@@ -196,23 +210,23 @@ func show_glossary(section: int, queen_health: float) -> void:
 		if entry.group != group:
 			group = entry.group
 			_card_label(details_list, group, 20, GOLD)
-		_add_glossary_entry(entry)
+		_add_detail_card(entry.title, entry.description, entry.icon)
 	details_scroll.show()
 	menu.add_child(_new_button(Glossary.SECTIONS.size(), "Назад", GOLD))
 	_open_options()
 	buttons[section].grab_focus()
 
 
-func _add_glossary_entry(entry: Glossary.Entry) -> void:
+func _add_detail_card(caption: String, description: String, icon: int) -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _button_style(Color("#191b29"), GOLD.darkened(0.7), 1))
 	details_list.add_child(panel)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	panel.add_child(row)
-	if entry.icon >= 0:
+	if icon >= 0:
 		var preview: TextureRect = TextureRect.new()
-		preview.texture = _skill_icon(entry.icon)
+		preview.texture = _skill_icon(icon)
 		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		preview.custom_minimum_size = Vector2(52.0, 52.0)
@@ -221,8 +235,8 @@ func _add_glossary_entry(entry: Glossary.Entry) -> void:
 	var labels: VBoxContainer = VBoxContainer.new()
 	labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(labels)
-	_card_label(labels, entry.title, 19, PAPER)
-	_card_label(labels, entry.description, 16, MUTED, true)
+	_card_label(labels, caption, 19, PAPER)
+	_card_label(labels, description, 16, MUTED, true)
 
 
 func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
@@ -280,20 +294,106 @@ func _add_hero_header(card: VBoxContainer, data: Heroes.Profile) -> void:
 		header.add_child(preview)
 
 
-func show_results(won: bool, reason: String, hero: String, specialization: String, elapsed: int, reached: String, damage: Dictionary[String, float]) -> void:
+func show_history(runs: Array[RunHistory.Record]) -> void:
+	var options: Array[String] = []
+	for run: RunHistory.Record in runs:
+		var date: String = run.date.left(16)
+		options.append("%s · %s · %s\n%s" % [run.hero, "Победа" if run.won else "Поражение", _format_time(run.elapsed), date])
+	options.append("Назад")
+	var message_text: String = "Здесь появятся завершённые забеги." if runs.is_empty() else "Выбери забег, чтобы открыть билд и урон"
+	show_menu("История забегов", message_text, options)
+
+
+func show_build(hero: String, level: int, specialization: String, class_lines: PackedStringArray, skills: RunSkills, damage: Dictionary[String, float]) -> void:
 	_clear_options()
 	options_row.hide()
-	title.text = "Победа" if won else "Поражение"
-	title.add_theme_color_override("font_color", GOLD if won else HEALTH)
-	subtitle.text = reason
+	title.text = "Мой билд"
+	subtitle.text = "%s · Уровень %d · Специализация: %s" % [hero, level, specialization]
+	_add_detail_card("Классовые ветки", "\n".join(class_lines), -1)
+	_card_label(details_list, "Общие навыки", 20, GOLD)
+	for slot: int in RunSkills.SLOT_COUNT:
+		if slot >= skills.slots.size():
+			_add_detail_card("Слот %d свободен" % [slot + 1], "Общие навыки появляются с 3-го уровня.", -1)
+			continue
+		var kind: RunSkills.Kind = skills.slots[slot]
+		var rank: int = skills.ranks[kind]
+		_add_detail_card("%s · %d/2" % [RunSkills.NAMES[kind], rank], RunSkills.description(kind, rank), int(kind))
+	_add_damage_rows(damage)
+	details_scroll.custom_minimum_size = Vector2(760, 408)
+	details_scroll.show()
+	menu.add_child(_new_button(0, "Назад в паузу", GOLD))
+	_open_options()
+
+
+func show_grove_map(player_position: Vector2, in_grove: bool, remaining: Array[int], altar: GrovePauseMap.Altar, portal_open: bool) -> void:
+	_clear_options()
+	options_row.hide()
+	title.text = "Карта рощи"
+	subtitle.text = "● Твоя позиция" if in_grove else "Ты в Тронном зале"
+	pause_map.player_position = player_position
+	pause_map.player_in_grove = in_grove
+	pause_map.district_remaining = remaining
+	pause_map.altar_state = altar
+	pause_map.portal_open = portal_open
+	for index: int in remaining.size():
+		var district_name: String = GroveMap.NESTS[index].name
+		var progress: int = remaining[index]
+		var state: String = "Ожидает входа"
+		if progress < 0:
+			state = "Зачищено"
+		elif portal_open:
+			state = "Закрыто"
+			progress = 0
+		elif progress > 0:
+			state = "В процессе"
+		_card_label(map_legend, "%d   %s" % [index + 1, district_name], 16, GrovePauseMap.district_color(progress))
+		_card_label(map_legend, state, 14, MUTED)
+	var altar_status: String = "Ожидает активации"
+	if altar == GrovePauseMap.Altar.CLAIMED:
+		altar_status = "Награда получена"
+	elif altar == GrovePauseMap.Altar.ACTIVE:
+		altar_status = "Доступен"
+	elif altar == GrovePauseMap.Altar.CLOSED:
+		altar_status = "Закрыт"
+	_card_label(map_legend, "А   Алтарь Жатвы", 16, GOLD)
+	_card_label(map_legend, altar_status, 14, MUTED)
+	_card_label(map_legend, "П   Портал", 16, GrovePauseMap.PORTAL)
+	_card_label(map_legend, "Открыт" if portal_open else "Закрыт", 14, MUTED)
+	map_row.show()
+	pause_map.queue_redraw()
+	menu.add_child(_new_button(0, "Назад в паузу", GOLD))
+	_open_options()
+
+
+func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
+	_clear_options()
+	options_row.hide()
+	title.text = "Победа" if run.won else "Поражение"
+	title.add_theme_color_override("font_color", GOLD if run.won else HEALTH)
+	subtitle.text = run.reason
 	for child in results_grid.get_children():
 		results_grid.remove_child(child)
 		child.queue_free()
-	_result_stat("Герой", hero)
-	_result_stat("Специализация", specialization)
-	_result_stat("Время забега", _format_time(elapsed))
-	_result_stat("Сильвария", reached)
+	_result_stat("Герой", run.hero)
+	_result_stat("Специализация", run.specialization)
+	_result_stat("Время забега", _format_time(run.elapsed))
+	_result_stat("Сильвария", run.reached)
 	results_panel.show()
+	_add_damage_rows(run.damage)
+	_card_label(details_list, "Билд на конец забега", 20, GOLD)
+	for line: String in run.build:
+		_card_label(details_list, line, 16, PAPER, true)
+	details_scroll.custom_minimum_size = Vector2(600, 200)
+	details_scroll.show()
+	if from_history:
+		menu.add_child(_new_button(0, "Назад к забегам", GOLD))
+	else:
+		menu.add_child(_new_button(0, "Сыграть снова", GOLD))
+		menu.add_child(_new_button(1, "Главное меню", GOLD))
+	_open_options()
+
+
+func _add_damage_rows(damage: Dictionary[String, float]) -> void:
 	_card_label(details_list, "Урон по навыкам", 20, GOLD)
 	_card_label(details_list, "Фактически снятое HP врагов", 15, MUTED)
 	var names: Array[String] = []
@@ -307,11 +407,6 @@ func show_results(won: bool, reason: String, hero: String, specialization: Strin
 		var label: Label = _card_label(row, skill, 17, PAPER, true)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_card_label(row, str(roundi(damage[skill])), 17, PAPER)
-	details_scroll.custom_minimum_size = Vector2(540, 160)
-	details_scroll.show()
-	menu.add_child(_new_button(0, "Сыграть снова", GOLD))
-	menu.add_child(_new_button(1, "Главное меню", GOLD))
-	_open_options()
 
 
 func _result_stat(caption: String, value: String) -> void:
@@ -388,6 +483,10 @@ func _card_label(parent: BoxContainer, value: String, font_size: int, color: Col
 
 func _clear_options() -> void:
 	results_panel.hide()
+	map_row.hide()
+	for child: Node in map_legend.get_children():
+		map_legend.remove_child(child)
+		child.queue_free()
 	details_scroll.hide()
 	details_scroll.scroll_vertical = 0
 	for child: Node in details_list.get_children():
