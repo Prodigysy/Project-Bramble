@@ -374,7 +374,7 @@ func _place_meter(meter: Meter, origin: Vector2, color: Color) -> void:
 	status.add_child(meter)
 
 
-func _card_label(parent: VBoxContainer, value: String, font_size: int, color: Color, wrap: bool = false) -> Label:
+func _card_label(parent: BoxContainer, value: String, font_size: int, color: Color, wrap: bool = false) -> Label:
 	var label := Label.new()
 	label.text = value
 	if wrap:
