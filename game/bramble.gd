@@ -61,17 +61,19 @@ class Shot:
 	var life: float
 	var power: float
 	var hostile: bool
+	var source: String
 	var pierces: bool
 	var returns: bool
 	var returning: bool
 	var hits: Array[Enemy] = []
 
-	func _init(origin: Vector2, motion: Vector2, ttl: float, damage: float, enemy_shot: bool) -> void:
+	func _init(origin: Vector2, motion: Vector2, ttl: float, damage: float, enemy_shot: bool, damage_source: String = "") -> void:
 		pos = origin
 		velocity = motion
 		life = ttl
 		power = damage
 		hostile = enemy_shot
+		source = damage_source
 
 
 class Gem:
@@ -108,6 +110,7 @@ var hero: Heroes.Kind = Heroes.Kind.VESPER
 var hero_data: Dictionary = Heroes.DATA[Heroes.Kind.VESPER]
 var max_hp := 120.0
 var hp := 120.0
+var defeat_cause := ""
 var time := 0.0
 var throne_time := 0.0
 var auto_aim := true
@@ -590,25 +593,31 @@ func _update_enemies(delta: float) -> void:
 				pace -= 0.19 + 0.055 * weapon_rank + (0.10 if mutated else 0.0)
 			enemy.pos += direction * enemy.speed * pace * delta
 		if distance < enemy.radius + PLAYER_RADIUS:
-			_hurt(21.0 if enemy.kind == Foe.GOLEM else 9.0)
+			match enemy.kind:
+				Foe.GOLEM:
+					_hurt(21.0, "Столкновение с Шипастым големом")
+				Foe.SHOOTER:
+					_hurt(9.0, "Столкновение со стрелком")
+				_:
+					_hurt(9.0, "Столкновение с ползуном")
 
 
 func _resolve_enemy_attack(enemy: Enemy) -> void:
 	if enemy.kind == Foe.SHOOTER:
-		_enemy_burst(enemy.pos, enemy.attack_direction.angle(), 1, 0.0, 260.0, 11.0)
+		_enemy_burst(enemy.pos, enemy.attack_direction.angle(), 1, 0.0, 260.0, 11.0, "Выстрел стрелка")
 		enemy.attack = 1.85
 	else:
 		sweep_pos = enemy.pos
 		sweep_flash = 0.23
 		if player.distance_to(enemy.pos) <= GOLEM_SWEEP_RADIUS + PLAYER_RADIUS:
-			_hurt(32.0)
+			_hurt(32.0, "Круговой замах Шипастого голема")
 		enemy.attack = 2.65
 
 
-func _enemy_burst(origin: Vector2, angle: float, count: int, spread: float, speed: float, damage: float) -> void:
+func _enemy_burst(origin: Vector2, angle: float, count: int, spread: float, speed: float, damage: float, source: String) -> void:
 	for index in count:
 		var direction := Vector2.from_angle(angle + (index - (count - 1) * 0.5) * spread)
-		shots.append(Shot.new(origin, direction * speed, 4.3, damage, true))
+		shots.append(Shot.new(origin, direction * speed, 4.3, damage, true, source))
 
 
 func _update_shots(delta: float) -> void:
@@ -633,7 +642,7 @@ func _update_shots(delta: float) -> void:
 			if stage == Stage.THRONE and _pillar_hit(previous, shot.pos, 23.0) >= 0:
 				shots.remove_at(index)
 			elif _hit_segment(player, previous, shot.pos, PLAYER_RADIUS + 4.0):
-				_hurt(shot.power)
+				_hurt(shot.power, shot.source)
 				shots.remove_at(index)
 		else:
 			for enemy_index in range(enemies.size() - 1, -1, -1):
@@ -680,14 +689,17 @@ func _pillar_hit(start: Vector2, finish: Vector2, radius: float) -> int:
 	return result
 
 
-func _hurt(damage: float) -> void:
-	if invulnerable <= 0.0 and dash_time <= 0.0:
+func _hurt(damage: float, source: String = "") -> void:
+	if hp > 0.0 and invulnerable <= 0.0 and dash_time <= 0.0:
 		hp = maxf(0.0, hp - maxf(1.0, damage - float(hero_data.armor)))
+		if hp == 0.0:
+			defeat_cause = source
 		invulnerable = 0.65
 
 
 func _heal(amount: float) -> void:
-	hp = minf(max_hp, hp + amount)
+	if hp > 0.0:
+		hp = minf(max_hp, hp + amount)
 
 
 func _reward(enemy: Enemy) -> void:
@@ -790,7 +802,7 @@ func _update_queen(delta: float) -> void:
 		spiral_time -= delta
 		if spiral_time <= 0.0:
 			spiral_angle += 0.33
-			_enemy_burst(queen.pos, spiral_angle, 4, TAU / 4.0, 155.0, 12.0)
+			_enemy_burst(queen.pos, spiral_angle, 4, TAU / 4.0, 155.0, 12.0, "Спираль Сильварии")
 			spiral_time = 0.21
 	if phase >= 2:
 		_update_beam(delta)
@@ -799,10 +811,10 @@ func _update_queen(delta: float) -> void:
 	queen.attack -= delta
 	if queen.attack <= 0.0:
 		var count := 7 if phase < 3 else 11
-		_enemy_burst(queen.pos, queen.pos.angle_to_point(player), count, 0.14, 190.0 + phase * 18.0, 15.0)
+		_enemy_burst(queen.pos, queen.pos.angle_to_point(player), count, 0.14, 190.0 + phase * 18.0, 15.0, "Веер Сильварии")
 		queen.attack = 2.8 if phase < 3 else 1.8
 	if phase == 3 and throne_time >= phase_three_safe_until and player.distance_to(CENTER) > 232.0:
-		_hurt(13.0)
+		_hurt(13.0, "Терновое кольцо Сильварии")
 
 
 func _damage_queen(power: float) -> void:
@@ -839,7 +851,7 @@ func _update_beam(delta: float) -> void:
 			var relative := player - queen.pos
 			var along := relative.dot(beam_direction)
 			if along >= 0.0 and along <= beam_length and absf(relative.cross(beam_direction)) <= 27.0 + PLAYER_RADIUS:
-				_hurt(36.0)
+				_hurt(36.0, "Гибельный луч Сильварии")
 			beam_flash = 0.23
 			beam_cooldown = 2.2 if intermission > 0.0 else 5.5
 	else:
@@ -875,12 +887,22 @@ func _refresh_hud(snap: bool = false) -> void:
 
 
 func _finish(won: bool) -> void:
+	var reached := "Фаза %d из 3" % phase if queen != null else "До босса не дошли"
+	var specialization := "Не выбрана"
+	match mastery:
+		Mastery.WEAPON:
+			specialization = hero_data.weapon
+		Mastery.SPECIALTY:
+			specialization = hero_data.specialty
+	var reason := "Сильвария повержена"
+	if not won:
+		if hp > 0.0:
+			reason = "Истекло время дуэли"
+		else:
+			reason = defeat_cause if not defeat_cause.is_empty() else "Потеряно всё здоровье"
 	stage = Stage.WON if won else Stage.LOST
 	menu = Menu.RESULT
-	var reason := "Сильвария повержена."
-	if not won:
-		reason = "Время дуэли истекло." if throne_time >= BOSS_LIMIT else "Герой пал в бою."
-	hud.show_menu("Победа" if won else "Поражение", reason, ["Сыграть снова"])
+	hud.show_results(won, reason, hero_data.name, specialization, int(time + throne_time), reached)
 
 
 func _draw() -> void:

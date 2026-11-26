@@ -71,6 +71,8 @@ var menu := VBoxContainer.new()
 var title := Label.new()
 var subtitle := Label.new()
 var options_row := HBoxContainer.new()
+var results_panel := PanelContainer.new()
+var results_grid := GridContainer.new()
 var buttons: Array[Button] = []
 
 
@@ -120,6 +122,13 @@ func _ready() -> void:
 	menu.add_child(options_row)
 	options_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	options_row.add_theme_constant_override("separation", 16)
+	menu.add_child(results_panel)
+	results_panel.add_theme_stylebox_override("panel", _button_style(Color("#191b29"), GOLD.darkened(0.58), 1))
+	results_panel.add_child(results_grid)
+	results_grid.columns = 2
+	results_grid.add_theme_constant_override("h_separation", 38)
+	results_grid.add_theme_constant_override("v_separation", 16)
+	results_panel.hide()
 	overlay.hide()
 
 
@@ -139,7 +148,7 @@ func update_player(data: Dictionary, health: float, max_health: float, level: in
 
 
 func update_run(seconds: int, objective: String, notice: String, build: String) -> void:
-	time_text.text = "%02d:%02d" % [int(seconds / 60.0), seconds % 60]
+	time_text.text = _format_time(seconds)
 	objective_text.text = objective
 	message.text = notice
 	build_text.text = build
@@ -173,6 +182,37 @@ func show_hero_selection(heroes: Array[Dictionary]) -> void:
 		_card_label(card, "Печать Возвышения", 16, data.color)
 		_card_label(card, data.seal, 15, MUTED, true)
 	_open_options()
+
+
+func show_results(won: bool, reason: String, hero: String, specialization: String, elapsed: int, reached: String) -> void:
+	_clear_options()
+	options_row.hide()
+	title.text = "Победа" if won else "Поражение"
+	title.add_theme_color_override("font_color", GOLD if won else HEALTH)
+	subtitle.text = reason
+	for child in results_grid.get_children():
+		results_grid.remove_child(child)
+		child.queue_free()
+	_result_stat("Герой", hero)
+	_result_stat("Специализация", specialization)
+	_result_stat("Время забега", _format_time(elapsed))
+	_result_stat("Сильвария", reached)
+	results_panel.show()
+	menu.add_child(_new_button(0, "Сыграть снова", GOLD))
+	_open_options()
+
+
+func _result_stat(caption: String, value: String) -> void:
+	var stat := VBoxContainer.new()
+	stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stat.add_theme_constant_override("separation", 2)
+	results_grid.add_child(stat)
+	_card_label(stat, caption, 15, MUTED)
+	_card_label(stat, value, 21, PAPER)
+
+
+func _format_time(seconds: int) -> String:
+	return "%02d:%02d" % [int(seconds / 60.0), seconds % 60]
 
 
 func show_menu(caption: String, description: String, options: Array[String]) -> void:
@@ -218,6 +258,8 @@ func _card_label(parent: VBoxContainer, value: String, font_size: int, color: Co
 
 
 func _clear_options() -> void:
+	results_panel.hide()
+	title.add_theme_color_override("font_color", GOLD)
 	for button in buttons:
 		button.get_parent().remove_child(button)
 		button.queue_free()
