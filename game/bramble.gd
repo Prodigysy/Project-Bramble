@@ -9,6 +9,9 @@ const GroveMap = preload("res://game/grove_map.gd")
 const GroveEncounters = preload("res://game/grove_encounters.gd")
 const CENTER := Vector2(640, 372)
 const HALF_SCREEN := Vector2(640, 360)
+const GROVE_ZOOM: float = 1.15
+const THRONE_ZOOM: float = 1.06
+const HUD_MARGIN: float = 94.0
 const GROVE := GroveMap.BOUNDS
 const ALTAR := GroveMap.ALTAR
 const ALTAR_RADIUS := 70.0
@@ -1496,11 +1499,17 @@ func _enter_throne() -> void:
 
 func _update_camera() -> void:
 	grove_map.visible = queen == null
-	camera.position = HALF_SCREEN
+	var zoom: float = GROVE_ZOOM if grove_map.visible else THRONE_ZOOM
+	if not is_equal_approx(camera.zoom.x, zoom):
+		camera.zoom = Vector2.ONE * zoom
+	var half_view: Vector2 = HALF_SCREEN / zoom
+	var hud_offset: Vector2 = Vector2(0.0, HUD_MARGIN / zoom)
 	if grove_map.visible:
-		var nearest := GROVE.position + HALF_SCREEN - Vector2(0, 94)
-		var farthest := GROVE.end - HALF_SCREEN
+		var nearest: Vector2 = GROVE.position + half_view - hud_offset
+		var farthest: Vector2 = GROVE.end - half_view
 		camera.position = player.clamp(nearest, farthest)
+	else:
+		camera.position = CENTER - hud_offset * 0.5
 	camera.force_update_scroll()
 
 
@@ -1862,8 +1871,12 @@ func _draw_navigation() -> void:
 			return
 		target = site.position
 		caption = site.name
-	var top_left := camera.position - HALF_SCREEN + Vector2(78, 135)
-	var bottom_right := camera.position + HALF_SCREEN - Vector2(78, 53)
+	var zoom: float = camera.zoom.x
+	var half_view: Vector2 = HALF_SCREEN / zoom
+	var label_width: float = ThemeDB.fallback_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+	var side_margin: float = maxf(78.0, (label_width * 0.5 + 6.0) * zoom + 6.0)
+	var top_left: Vector2 = camera.position - half_view + Vector2(side_margin, HUD_MARGIN + 42.0 * zoom) / zoom
+	var bottom_right: Vector2 = camera.position + half_view - Vector2(side_margin, 53.0) / zoom
 	var visible_area := Rect2(top_left, bottom_right - top_left)
 	if visible_area.has_point(target):
 		if stage == Stage.PORTAL or (target == ALTAR and not altar_done):
@@ -2057,16 +2070,18 @@ func _draw_diamond(origin: Vector2, radius: float, color: Color, canvas: CanvasI
 
 
 func _draw_touch() -> void:
-	var origin := camera.position - HALF_SCREEN
+	var inverse_zoom: Vector2 = Vector2.ONE / camera.zoom
+	combat_foreground.draw_set_transform(camera.position - HALF_SCREEN * inverse_zoom, 0.0, inverse_zoom)
 	if move_finger >= 0:
-		combat_foreground.draw_arc(origin + touch_origin, 62, 0, TAU, 32, GOLD, 2.0, true)
-		combat_foreground.draw_circle(origin + touch_origin + touch_axis * 48.0, 12, GOLD, true, -1.0, true)
-	var dash_center := origin + Vector2(1165, 613)
+		combat_foreground.draw_arc(touch_origin, 62, 0, TAU, 32, GOLD, 2.0, true)
+		combat_foreground.draw_circle(touch_origin + touch_axis * 48.0, 12, GOLD, true, -1.0, true)
+	var dash_center: Vector2 = Vector2(1165, 613)
 	var color := GOLD if dash_cooldown <= 0.0 else Color("#797b97")
 	combat_foreground.draw_circle(dash_center, 48, INK, true, -1.0, true)
 	combat_foreground.draw_arc(dash_center, 48, 0, TAU, 36, color, 2.0, true)
 	combat_foreground.draw_string(ThemeDB.fallback_font, dash_center + Vector2(-29, 7), "Рывок", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, color)
-	var pause_center := origin + Vector2(1207, 137)
+	var pause_center: Vector2 = Vector2(1207, 137)
 	combat_foreground.draw_circle(pause_center, 25, INK, true, -1.0, true)
 	for offset in [-4, 4]:
 		combat_foreground.draw_line(pause_center + Vector2(offset, -8), pause_center + Vector2(offset, 8), GOLD, 3, true)
+	combat_foreground.draw_set_transform(Vector2.ZERO)
