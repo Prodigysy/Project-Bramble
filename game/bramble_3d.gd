@@ -5,6 +5,9 @@ const CAMERA_PITCH_DEGREES: float = 50.0
 const CAMERA_DISTANCE: float = 21.63
 const STRESS_FOES: int = 65
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
+const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
+const VESPER_MODEL: String = "res://art/prototype/quaternius-women/Vesper.glb"
+const MIRA_MODEL: String = "res://art/prototype/quaternius-women/Mira.glb"
 const FOE_COLORS: Array[Color] = [
 	Color("#739653"), Color("#c17a95"), Color("#8e856e"), Color("#c585e0"),
 	Color("#5a9f8b"), Color("#9c7046"), Color("#b59466"),
@@ -18,6 +21,8 @@ var camera_offset: Vector3 = Vector3(0.0, sin(deg_to_rad(CAMERA_PITCH_DEGREES)),
 var actor: Node3D = Node3D.new()
 var placeholder_actor: Node3D = Node3D.new()
 var garruk_actor: Garruk3DVisual = Garruk3DVisual.new()
+var female_actors: Dictionary[Heroes.Kind, QuaterniusHeroVisual] = {}
+var ranged_attack_started: bool = false
 var screen_effects: Node2D = Node2D.new()
 var metrics: Label = Label.new()
 var box_mesh: BoxMesh = BoxMesh.new()
@@ -140,7 +145,11 @@ func _physics_process(delta: float) -> void:
 			var load_hint: String = "   ·   F8: волна из %d врагов" % STRESS_FOES if stage == Stage.GROVE else ""
 			metrics.text = "3D-проба  ·  %d FPS  ·  Врагов: %d%s" % [Engine.get_frames_per_second(), count, load_hint]
 	metrics.visible = menu == Menu.NONE
-	garruk_actor.set_animating(garruk_actor.visible and (menu == Menu.NONE or stage == Stage.LOST))
+	var animating: bool = menu == Menu.NONE or stage == Stage.LOST
+	garruk_actor.set_animating(garruk_actor.visible and animating)
+	for visual: QuaterniusHeroVisual in female_actors.values():
+		if visual != null:
+			visual.set_animating(visual.visible and animating)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -190,6 +199,16 @@ func _project_position(point: Vector2) -> Vector2:
 	return camera_3d.unproject_position(_world_point(point))
 
 
+func _fire_darts() -> void:
+	super()
+	ranged_attack_started = true
+
+
+func _throw_flask(target: Vector2) -> void:
+	super(target)
+	ranged_attack_started = true
+
+
 func _draw() -> void:
 	pass
 
@@ -217,20 +236,45 @@ func _sync_actor() -> void:
 	var moving: bool = displacement.length_squared() > 0.00001
 	actor.position = next_position
 	var using_garruk: bool = hero == Heroes.Kind.GARRUK
+	var female_model: QuaterniusHeroVisual
+	if not using_garruk:
+		female_model = _female_visual(hero)
 	garruk_actor.visible = using_garruk
-	placeholder_actor.visible = not using_garruk
+	placeholder_actor.visible = not using_garruk and female_model == null
+	for visual: QuaterniusHeroVisual in female_actors.values():
+		if visual != null:
+			visual.visible = visual == female_model
 	var facing: Vector2 = aim
+	if dash_time > 0.0:
+		facing = dash_direction
+	elif using_garruk and slash_time > 0.0:
+		facing = slash_aim
+	elif moving and not ranged_attack_started:
+		facing = Vector2(displacement.x, displacement.z)
 	if using_garruk:
-		if dash_time > 0.0:
-			facing = dash_direction
-		elif slash_time > 0.0:
-			facing = slash_aim
-		elif moving:
-			facing = Vector2(displacement.x, displacement.z)
 		garruk_actor.sync_pose(moving, slash_time > 0.0, dash_time > 0.0, stage == Stage.LOST)
+	elif female_model != null:
+		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST)
 	else:
 		actor_body.material_override = _material(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
 	actor.rotation.y = atan2(-facing.x, -facing.y)
+	ranged_attack_started = false
+
+
+func _female_visual(kind: Heroes.Kind) -> QuaterniusHeroVisual:
+	if female_actors.has(kind):
+		return female_actors[kind]
+	var visual: QuaterniusHeroVisual = QuaterniusHeroVisual.new()
+	actor.add_child(visual)
+	var path: String = VESPER_MODEL if kind == Heroes.Kind.VESPER else MIRA_MODEL
+	if not visual.load_model(path):
+		push_warning("Не удалось загрузить модель прототипа: " + path)
+		actor.remove_child(visual)
+		visual.free()
+		female_actors[kind] = null
+		return null
+	female_actors[kind] = visual
+	return visual
 
 
 func _sync_enemies() -> void:

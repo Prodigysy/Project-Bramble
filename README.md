@@ -4,6 +4,8 @@
 
 Временная 3D-модель Гаррука — Barbarian из [KayKit Adventurers](https://kaylousberg.itch.io/kaykit-adventurers), автор Kay Lousberg, лицензия CC0 1.0. Модель и лицензия находятся в `art/prototype/kaykit-adventurers`.
 
+Временные модели Веспер и Миры — перекрашенные [Woman in Tank Top](https://poly.pizza/m/XqzeZGB7iU) и [Woman in Dress](https://poly.pizza/m/zMyPlQXBzq) из Animated Women Pack, автор Quaternius, лицензия [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
 Экшен-рогалик в проклятом ботаническом королевстве. Собери билд против роя, рискни ради награды у Алтаря Жатвы и проверь своего героя в дуэли с Сильварией.
 
 ## Прототип
