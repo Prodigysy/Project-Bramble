@@ -4,7 +4,7 @@
 [ext_resource type="Script" path="res://game/hud.gd" id="2"]
 [ext_resource type="PackedScene" path="res://game/grove_map.tscn" id="3"]
 [ext_resource type="PackedScene" path="res://game/hero_visual.tscn" id="4"]
-[ext_resource type="Texture2D" path="res://art/sprites/garruk-idle-preview.png" id="5"]
+[ext_resource type="Texture2D" path="res://art/sprites/garruk-poses-preview.png" id="5"]
 
 [node name="Bramble" type="Node2D"]
 script = ExtResource("1")

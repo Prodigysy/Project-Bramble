@@ -39,6 +39,7 @@ const DANGER := Color("#ff365f")
 const WARD := Color("#b7a1ef")
 const HUD = preload("res://game/hud.gd")
 const Heroes = preload("res://game/heroes.gd")
+const HeroVisual = preload("res://game/hero_visual.gd")
 const Mastery = Heroes.Mastery
 const VIGOR_HP := 18.0
 const VIGOR_SPEED := 0.04
@@ -123,7 +124,7 @@ class AcidPool:
 @onready var camera: Camera2D = $Camera
 @onready var grove_map: Node2D = $GroveMap
 @onready var grove_encounters: GroveEncounters = $GroveMap/Encounters
-@onready var garruk_visual: Sprite2D = $GarrukVisual
+@onready var garruk_visual: HeroVisual = $GarrukVisual
 @onready var combat_foreground: Node2D = $CombatForeground
 var rng := RandomNumberGenerator.new()
 var stage: Stage = Stage.GROVE
@@ -321,7 +322,10 @@ func _physics_process(delta: float) -> void:
 	else:
 		throne_time += delta
 	_refresh_guardian_links()
+	var previous_position := player
 	_update_player(delta)
+	if hero == Heroes.Kind.GARRUK:
+		garruk_visual.update_walk(player - previous_position, delta)
 	_update_acid(delta)
 	if stage == Stage.GROVE:
 		_update_grove(delta)
@@ -1152,14 +1156,17 @@ func _draw_player() -> void:
 	var body := Color("#fff7df") if invulnerable > 0.0 else color
 	if dash_time > 0.0:
 		draw_line(player, player - dash_direction * 38.0, color, 7.0, true)
+	if hero == Heroes.Kind.GARRUK and garruk_visual.texture != null:
+		draw_set_transform(player + Vector2(0, 2), 0.0, Vector2(1, 0.42))
+		draw_circle(Vector2.ZERO, 17, Color(INK, 0.68), true, -1.0, true)
+		draw_set_transform(Vector2.ZERO)
+		return
 	draw_circle(player + Vector2(0, 6), 20, INK, true, -1.0, true)
 	match hero:
 		Heroes.Kind.VESPER:
 			draw_circle(player, PLAYER_RADIUS, body, true, -1.0, true)
 			draw_line(player, player + aim * 22.0, body, 4.0, true)
 		Heroes.Kind.GARRUK:
-			if garruk_visual.texture != null:
-				return
 			draw_circle(player, 16, body, true, -1.0, true)
 			draw_line(player - aim.orthogonal() * 16.0, player + aim.orthogonal() * 16.0, body, 9.0, true)
 			draw_line(player, player + aim * 25.0, body, 6.0, true)
