@@ -1286,12 +1286,7 @@ func _draw_throne() -> void:
 			var angle := index * TAU / 36.0
 			draw_line(CENTER + Vector2.from_angle(angle) * 236.0, CENTER + Vector2.from_angle(angle + 0.09) * 280.0, DANGER, 2.0, true)
 	for index in pillars.size():
-		var spot := pillars[index]
-		draw_circle(spot, 23, INK, true, -1.0, true)
-		if pillar_hp[index] > 0:
-			draw_circle(spot, 19, Color("#767681"), true, -1.0, true)
-			for notch in pillar_hp[index]:
-				draw_line(spot + Vector2(-9 + notch * 9, -5), spot + Vector2(-9 + notch * 9, 6), INK, 3.0, true)
+		_draw_throne_pillar(pillars[index], pillar_hp[index])
 	if beam_charge > 0.0:
 		var edge := beam_direction.orthogonal() * 27.0
 		var endpoint := queen.pos + beam_direction * THRONE_RADIUS
@@ -1303,6 +1298,40 @@ func _draw_throne() -> void:
 			draw_line(spot - edge, spot + edge + beam_direction * 14.0, DANGER, 1.0, true)
 	draw_rect(Rect2(432, 99, 416, 8), INK)
 	draw_rect(Rect2(432, 99, 416 * maxf(0.0, queen.hp / queen.max_hp), 8), DANGER)
+
+
+func _draw_throne_pillar(spot: Vector2, health: int) -> void:
+	draw_circle(spot, 23.0, INK, true, -1.0, true)
+	if health == 0:
+		for offset: Vector2 in [Vector2(-13, 4), Vector2(2, 9), Vector2(12, -6)]:
+			var stone := spot + offset
+			draw_colored_polygon(PackedVector2Array([
+				stone + Vector2(-5, -3), stone + Vector2(1, -6),
+				stone + Vector2(6, 0), stone + Vector2(2, 4),
+			]), Color("#70677a"))
+		return
+
+	draw_rect(Rect2(spot + Vector2(-15, -27), Vector2(30, 39)), Color("#5b5568"))
+	draw_rect(Rect2(spot + Vector2(-12, -25), Vector2(23, 35)), Color("#84798a"))
+	draw_rect(Rect2(spot + Vector2(-18, 9), Vector2(36, 7)), Color("#a3969c"))
+	draw_rect(Rect2(spot + Vector2(-18, -33), Vector2(36, 8)), Color("#af9375"))
+	draw_line(spot + Vector2(-17, -32), spot + Vector2(17, -32), Color("#d6b697"), 2.0, true)
+	for notch in health:
+		var x := -8.0 + notch * 8.0
+		draw_line(spot + Vector2(x, 10), spot + Vector2(x, 15), INK, 2.0, true)
+	if health <= 2:
+		draw_polyline(PackedVector2Array([
+			spot + Vector2(-15, -24), spot + Vector2(-5, -17), spot + Vector2(-11, -10),
+			spot + Vector2(3, -7), spot + Vector2(0, 1),
+		]), INK, 3.0, true)
+	if health == 1:
+		draw_colored_polygon(PackedVector2Array([
+			spot + Vector2(5, -33), spot + Vector2(19, -33), spot + Vector2(19, -11),
+			spot + Vector2(7, -15), spot + Vector2(11, -24),
+		]), Color("#322738"))
+		draw_polyline(PackedVector2Array([
+			spot + Vector2(4, -12), spot + Vector2(10, -20), spot + Vector2(16, -18),
+		]), Color("#ba6980"), 3.0, true)
 
 
 func _draw_enemy(enemy: Enemy) -> void:
