@@ -1,12 +1,12 @@
 extends Node2D
 
 enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
-enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL }
+enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT }
 enum Menu { NONE, START, UPGRADE, PAUSE, RESULT, ALTAR_REWARD }
 enum Upgrade { WEAPON, SPECIALTY, VIGOR, HEAL }
-enum Mastery { NONE, WEAPON, SPECIALTY }
 
 const GroveMap = preload("res://game/grove_map.gd")
+const GroveEncounters = preload("res://game/grove_encounters.gd")
 const CENTER := Vector2(640, 372)
 const HALF_SCREEN := Vector2(640, 360)
 const GROVE := GroveMap.BOUNDS
@@ -14,7 +14,6 @@ const ALTAR := GroveMap.ALTAR
 const ALTAR_RADIUS := 70.0
 const THRONE_RADIUS := 288.0
 const PORTAL := GroveMap.PORTAL
-const NEST_RADIUS := 120.0
 const BOSS_LIMIT := 110.0
 const LEVEL_CAP := 12
 const ALTAR_START := 26.0
@@ -40,6 +39,12 @@ const DANGER := Color("#ff365f")
 const WARD := Color("#b7a1ef")
 const HUD = preload("res://game/hud.gd")
 const Heroes = preload("res://game/heroes.gd")
+const Mastery = Heroes.Mastery
+const VIGOR_HP := 18.0
+const VIGOR_SPEED := 0.04
+const PICKUP_RANGE := 92.0
+const VIGOR_PICKUP := 12.0
+const NECTAR_HEAL := 42.0
 
 class Enemy:
 	var kind: Foe
@@ -54,7 +59,8 @@ class Enemy:
 	var windup: float
 	var attack_direction := Vector2.RIGHT
 	var protected_by: Enemy
-	var nest := -1
+	var district := -1
+	var district_objective := false
 	var healing_barrel := false
 
 	func _init(type: Foe, origin: Vector2, health: float, size: float, pace: float) -> void:
@@ -116,11 +122,11 @@ class AcidPool:
 @onready var hud: HUD = $Interface/HUD
 @onready var camera: Camera2D = $Camera
 @onready var grove_map: Node2D = $GroveMap
+@onready var grove_encounters: GroveEncounters = $GroveMap/Encounters
 var rng := RandomNumberGenerator.new()
 var stage: Stage = Stage.GROVE
 var menu: Menu = Menu.START
 var player := GroveMap.SPAWN
-var nest_members := PackedInt32Array()
 var barrel_count := 0
 var broken_barrels: Array[Vector2] = []
 var aim := Vector2.RIGHT
@@ -147,6 +153,7 @@ var weapon_rank := 0
 var specialty_rank := 0
 var vigor_rank := 0
 var mastery := Mastery.NONE
+var combat_stats: Dictionary = {}
 var offered_upgrades: Array[Upgrade] = []
 var fused := false
 var mutated := false
@@ -198,7 +205,11 @@ var touch_controls := false
 
 
 func _ready() -> void:
-	nest_members.resize(GroveMap.NESTS.size())
+	_update_combat_stats()
+	grove_encounters.spawn_requested.connect(_spawn_district_foe)
+	grove_encounters.reward_requested.connect(_add_gem)
+	grove_encounters.notice_requested.connect(_announce)
+	grove_encounters.damage_requested.connect(_hurt)
 	for index in GroveMap.BARRELS.size():
 		var barrel := _spawn(Foe.BARREL, GroveMap.BARRELS[index])
 		barrel.healing_barrel = index % 3 == 2
@@ -267,18 +278,16 @@ func _choose(index: int) -> void:
 		match offered_upgrades[index]:
 			Upgrade.WEAPON:
 				weapon_rank += 1
-				if weapon_rank == 3 and mastery == Mastery.NONE:
-					mastery = Mastery.WEAPON
+				mastery = _upgrade_mastery(weapon_rank, Mastery.WEAPON)
 			Upgrade.SPECIALTY:
 				specialty_rank += 1
-				if specialty_rank == 3 and mastery == Mastery.NONE:
-					mastery = Mastery.SPECIALTY
+				mastery = _upgrade_mastery(specialty_rank, Mastery.SPECIALTY)
 			Upgrade.VIGOR:
 				vigor_rank += 1
-				max_hp += 18.0
-				_heal(18.0)
+				max_hp += VIGOR_HP
+				_heal(VIGOR_HP)
 			Upgrade.HEAL:
-				_heal(42.0)
+				_heal(NECTAR_HEAL)
 		if hero == Heroes.Kind.VESPER and weapon_rank == 3 and specialty_rank == 3 and not fused:
 			fused = true
 			_announce("Веер Тысячи Игл · пробивающие дротики")
@@ -292,6 +301,7 @@ func _choose(index: int) -> void:
 			altar_blessing = true
 			_announce("Благословение терновника · +15% урона")
 	menu = Menu.NONE
+	_update_combat_stats()
 	hud.overlay.hide()
 	_refresh_hud(true)
 	queue_redraw()
@@ -354,7 +364,7 @@ func _update_player(delta: float) -> void:
 	if (Input.is_action_just_pressed("dash") or touch_dash) and dash_cooldown <= 0.0:
 		_start_dash(axis.normalized() if axis != Vector2.ZERO else aim)
 	touch_dash = false
-	var speed: float = hero_data.speed * (1.0 + 0.04 * vigor_rank)
+	var speed: float = hero_data.speed * (1.0 + VIGOR_SPEED * vigor_rank)
 	if grove_map.visible:
 		speed *= GroveMap.movement_factor(player)
 	var movement := dash_direction * 780.0 if dash_time > 0.0 else axis * speed
@@ -386,7 +396,7 @@ func _update_player(delta: float) -> void:
 
 func _target_distance(enemy: Enemy) -> float:
 	var distance := player.distance_to(enemy.pos)
-	if enemy.kind == Foe.BARREL:
+	if enemy.kind in [Foe.BARREL, Foe.ROOT]:
 		return distance + 90.0 if distance < 155.0 else INF
 	return distance
 
@@ -394,34 +404,26 @@ func _target_distance(enemy: Enemy) -> float:
 func _start_dash(direction: Vector2) -> void:
 	dash_direction = direction
 	dash_time = 0.23 if hero == Heroes.Kind.VESPER else 0.20
-	dash_cooldown = hero_data.cooldown
+	dash_cooldown = combat_stats.dash
 	if hero == Heroes.Kind.GARRUK:
 		ram_hits.clear()
 		ram_healed = false
-		if specialty_rank >= 2:
-			dash_cooldown *= 0.53 if mastery == Mastery.SPECIALTY else 0.70
-		if specialty_rank == 3:
-			var bonus := 65.0 if mastery == Mastery.SPECIALTY else 0.0
-			_burst_at([player], 121.0, 100.0 + level * 11.0 + bonus)
+		if combat_stats.ring > 0.0:
+			_burst_at([player], 121.0, combat_stats.ring)
 	elif hero == Heroes.Kind.MIRA:
-		if specialty_rank >= 2:
-			dash_cooldown *= 0.72
 		_detonate_pools()
 
 
 func _fire_darts() -> void:
-	fire_cooldown = 0.74 - 0.07 * weapon_rank
-	var count := 3 if weapon_rank >= 2 else 1
-	if mastery == Mastery.WEAPON:
-		count = 5
-	var spread := 0.24 if weapon_rank == 3 else 0.18
-	var power := 34.0 + 5.0 * (level - 1) + 13.0 * specialty_rank
+	fire_cooldown = combat_stats.interval
+	var count: int = combat_stats.count
+	var spread: float = combat_stats.spread
+	var power: float = combat_stats.damage
 	for index in count:
 		var direction := aim.rotated((index - (count - 1) * 0.5) * spread)
 		var damage := power if index * 2 == count - 1 else power * 0.66
-		if rng.randf() < 0.10 + 0.12 * specialty_rank:
-			var multiplier := 2.0 if specialty_rank == 3 else 1.65
-			damage *= 2.45 if mastery == Mastery.SPECIALTY else multiplier
+		if rng.randf() * 100.0 < float(combat_stats.crit):
+			damage *= float(combat_stats.crit_multiplier)
 		var shot := Shot.new(player, direction * 650.0, 1.35, damage, false)
 		shot.returns = mutated
 		shot.pierces = fused
@@ -429,12 +431,9 @@ func _fire_darts() -> void:
 
 
 func _swing() -> void:
-	var reach := 121.0 + 16.0 * weapon_rank
-	var half_angle := deg_to_rad(60.0 if weapon_rank < 3 else 78.0)
-	var power := 86.0 + level * 10.0 + 12.0 * weapon_rank
-	if mastery == Mastery.WEAPON:
-		reach += 23.0
-		power *= 1.15
+	var reach: float = combat_stats.radius
+	var half_angle := deg_to_rad(float(combat_stats.angle) / 2.0)
+	var power: float = combat_stats.damage
 	var did_hit := false
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy := enemies[index]
@@ -445,7 +444,7 @@ func _swing() -> void:
 	if not did_hit and auto_aim:
 		fire_cooldown = 0.07
 		return
-	fire_cooldown = 0.76 - 0.08 * weapon_rank
+	fire_cooldown = combat_stats.interval
 	slash_origin = player
 	slash_aim = aim
 	slash_radius = reach
@@ -462,12 +461,11 @@ func _hit_with_ram(previous: Vector2) -> void:
 		var enemy := enemies[index]
 		if enemy in ram_hits or not _hit_segment(enemy.pos, previous, player, enemy.radius + 18.0):
 			continue
-		if enemy.kind != Foe.BARREL and not ram_healed:
-			_heal(8.0 + 5.0 * specialty_rank)
+		if enemy.kind not in [Foe.BARREL, Foe.ROOT] and not ram_healed:
+			_heal(combat_stats.heal)
 			ram_healed = true
 		ram_hits.append(enemy)
-		var bonus := 70.0 if mastery == Mastery.SPECIALTY else 0.0
-		_damage_enemy(index, 105.0 + 12.0 * level + 33.0 * specialty_rank + bonus)
+		_damage_enemy(index, combat_stats.ram)
 
 
 func _throw_flask() -> void:
@@ -483,17 +481,11 @@ func _throw_flask() -> void:
 			fire_cooldown = 0.10
 			return
 	_add_acid(player + (target - player).limit_length(375.0))
-	fire_cooldown = 1.22 - 0.12 * weapon_rank
+	fire_cooldown = combat_stats.interval
 
 
 func _add_acid(position: Vector2) -> void:
-	var radius := 61.0 + 12.0 * weapon_rank + (18.0 if mutated else 0.0)
-	var duration := 2.0 + 0.22 * weapon_rank
-	var power := 13.0 + level * 3.1
-	if mastery == Mastery.WEAPON:
-		duration += 0.55
-		power *= 1.17
-	acid_pools.append(AcidPool.new(position, radius, duration, power))
+	acid_pools.append(AcidPool.new(position, combat_stats.radius, combat_stats.duration, combat_stats.damage))
 
 
 func _update_acid(delta: float) -> void:
@@ -520,13 +512,8 @@ func _detonate_pools() -> void:
 		positions.append(pool.pos)
 	acid_pools.clear()
 	if not positions.is_empty():
-		var radius := 96.0 + 8.0 * weapon_rank
-		var power := 72.0 + level * 7.0 + specialty_rank * 36.0
-		if mastery == Mastery.SPECIALTY:
-			radius += 36.0
-			power *= 1.50
-		_burst_at(positions, radius, power)
-		if specialty_rank == 3:
+		_burst_at(positions, combat_stats.burst_radius, combat_stats.burst)
+		if combat_stats.keeps_pool:
 			_add_acid(positions[0])
 
 
@@ -545,6 +532,7 @@ func _burst_at(positions: Array[Vector2], radius: float, damage: float) -> void:
 func _update_grove(delta: float) -> void:
 	if time >= float(WAVES.back().until):
 		stage = Stage.PORTAL
+		grove_encounters.close()
 		for index in range(enemies.size() - 1, -1, -1):
 			if enemies[index].kind != Foe.BARREL:
 				enemies.remove_at(index)
@@ -561,7 +549,7 @@ func _update_grove(delta: float) -> void:
 		_announce(WAVES[wave_index].name)
 	var wave: Dictionary = WAVES[wave_index]
 	sweep_flash = maxf(0.0, sweep_flash - delta)
-	_update_nests()
+	grove_encounters.advance(delta, player, PLAYER_RADIUS)
 	var foes := enemies.size() - barrel_count
 	if next_guardian < GUARDIAN_TIMES.size() and time >= GUARDIAN_TIMES[next_guardian] and foes + 3 <= int(wave.cap):
 		_spawn_guardian_group()
@@ -619,18 +607,11 @@ func _spawn_near_view(kind: Foe) -> Enemy:
 	return _spawn(kind, player.move_toward(GroveMap.SPAWN, 480.0))
 
 
-func _update_nests() -> void:
-	for index in GroveMap.NESTS.size():
-		var nest: Dictionary = GroveMap.NESTS[index]
-		var point: Vector2 = nest.position
-		if nest_members[index] != 0 or player.distance_squared_to(point) > NEST_RADIUS * NEST_RADIUS:
-			continue
-		nest_members[index] = 5
-		for guard in 5:
-			var origin := point + Vector2.from_angle(guard * TAU / 5.0) * 156.0
-			var kind := Foe.SHOOTER if guard == 0 else Foe.CRAWLER
-			_spawn(kind, origin).nest = index
-		_announce("%s · уничтожь стражей гнезда" % nest.name)
+func _spawn_district_foe(kind: GroveEncounters.Spawn, point: Vector2, district: int, objective: bool) -> void:
+	var types := [Foe.ROOT, Foe.GUARDIAN, Foe.SHOOTER, Foe.CRAWLER]
+	var enemy := _spawn(types[kind], point)
+	enemy.district = district
+	enemy.district_objective = objective
 
 
 func _spawn(kind: Foe, spot: Vector2) -> Enemy:
@@ -647,6 +628,8 @@ func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 		Foe.BARREL:
 			enemy = Enemy.new(kind, spot, 24, 16, 0)
 			barrel_count += 1
+		Foe.ROOT:
+			enemy = Enemy.new(kind, spot, 155, 24, 0)
 		_:
 			enemy = Enemy.new(kind, spot, 10100, 35, 0)
 	enemies.append(enemy)
@@ -665,6 +648,9 @@ func _refresh_guardian_links() -> void:
 		var next_best := best
 		for ally in enemies:
 			if ally.protected_by != null or ally.kind not in [Foe.CRAWLER, Foe.SHOOTER]:
+				continue
+			var greenhouse := GroveEncounters.District.GREENHOUSE
+			if (guardian.district == greenhouse or ally.district == greenhouse) and guardian.district != ally.district:
 				continue
 			var distance := guardian.pos.distance_squared_to(ally.pos)
 			if distance < best:
@@ -689,7 +675,7 @@ func _is_protected(enemy: Enemy) -> bool:
 func _update_enemies(delta: float) -> void:
 	for enemy in enemies:
 		enemy.flash = maxf(0.0, enemy.flash - delta)
-		if enemy.kind == Foe.QUEEN or enemy.kind == Foe.BARREL:
+		if enemy.kind in [Foe.QUEEN, Foe.BARREL, Foe.ROOT]:
 			continue
 		var direction := enemy.pos.direction_to(player)
 		var distance := enemy.pos.distance_to(player)
@@ -713,10 +699,10 @@ func _update_enemies(delta: float) -> void:
 			hold_distance = 230.0
 		elif enemy.kind == Foe.GUARDIAN:
 			hold_distance = 112.0
-		if distance > hold_distance:
+		if distance > hold_distance and enemy.district != GroveEncounters.District.GREENHOUSE:
 			var pace := 1.0
 			if enemy.slow_time > 0.0:
-				pace -= 0.19 + 0.055 * weapon_rank + (0.10 if mutated else 0.0)
+				pace -= float(combat_stats.slow) / 100.0
 			enemy.pos += direction * enemy.speed * pace * delta
 		if distance < enemy.radius + PLAYER_RADIUS:
 			match enemy.kind:
@@ -838,13 +824,10 @@ func _reward(enemy: Enemy) -> void:
 		broken_barrels.append(enemy.pos)
 		_add_gem(enemy.pos, 6, 15.0 if enemy.healing_barrel else 0.0)
 		return
-	if enemy.nest >= 0:
-		nest_members[enemy.nest] -= 1
-		if nest_members[enemy.nest] == 0:
-			nest_members[enemy.nest] = -1
-			var nest: Dictionary = GroveMap.NESTS[enemy.nest]
-			_add_gem(nest.position, 34, 16.0)
-			_announce("%s · гнездо зачищено" % nest.name)
+	if enemy.district_objective:
+		grove_encounters.report_objective_defeated(enemy.district, enemy.pos)
+	if enemy.kind == Foe.ROOT:
+		return
 	if enemy.kind == Foe.GOLEM:
 		seal_position = enemy.pos
 		seal_available = true
@@ -871,6 +854,7 @@ func _collect(delta: float) -> void:
 	if seal_available and player.distance_to(seal_position) <= 36.0:
 		seal_available = false
 		mutated = true
+		_update_combat_stats()
 		_announce(hero_data.seal)
 	for index in range(gems.size() - 1, -1, -1):
 		var gem := gems[index]
@@ -880,13 +864,14 @@ func _collect(delta: float) -> void:
 			if gem.healing > 0.0:
 				_heal(gem.healing)
 			gems.remove_at(index)
-		elif distance < 92.0 + 12.0 * vigor_rank:
+		elif distance < PICKUP_RANGE + VIGOR_PICKUP * vigor_rank:
 			gem.pos = gem.pos.move_toward(player, 400.0 * delta)
 	var required := _xp_goal()
 	if xp < required or level >= LEVEL_CAP:
 		return
 	xp -= required
 	level += 1
+	_update_combat_stats()
 	_offer_upgrade()
 
 
@@ -908,16 +893,24 @@ func _offer_upgrade() -> void:
 	offered_upgrades.clear()
 	if weapon_rank < 3:
 		offered_upgrades.append(Upgrade.WEAPON)
-		cards.append(_upgrade_card(hero_data.weapon, weapon_rank, hero_data.weapon_steps, hero_data.weapon_mastery))
+		cards.append(_upgrade_card(true))
 	if specialty_rank < 3:
 		offered_upgrades.append(Upgrade.SPECIALTY)
-		cards.append(_upgrade_card(hero_data.specialty, specialty_rank, hero_data.specialty_steps, hero_data.specialty_mastery))
+		cards.append(_upgrade_card(false))
 	if vigor_rank < 3:
 		offered_upgrades.append(Upgrade.VIGOR)
-		cards.append("Живучесть · %d/3\n+18 макс. HP, +4%% базовой скорости, больше радиус сбора" % (vigor_rank + 1))
+		var speed: float = hero_data.speed
+		var stats := "Макс. HP %d → %d · Скорость %d → %d\nРадиус сбора %d → %d" % [
+			int(max_hp), int(max_hp + VIGOR_HP), roundi(speed * (1 + VIGOR_SPEED * vigor_rank)),
+			roundi(speed * (1 + VIGOR_SPEED * (vigor_rank + 1))), int(PICKUP_RANGE + VIGOR_PICKUP * vigor_rank),
+			int(PICKUP_RANGE + VIGOR_PICKUP * (vigor_rank + 1)),
+		]
+		cards.append("Живучесть · %d/3\n%s" % [vigor_rank + 1, stats])
 	if hp < max_hp:
 		offered_upgrades.append(Upgrade.HEAL)
-		cards.append("Нектар\nВосстановить до 42 HP")
+		cards.append("Нектар\nЗдоровье %d → %d из %d HP" % [
+			ceili(hp), ceili(minf(hp + NECTAR_HEAL, max_hp)), ceili(max_hp),
+		])
 	if cards.is_empty():
 		return
 	menu = Menu.UPGRADE
@@ -931,11 +924,27 @@ func _offer_upgrade() -> void:
 	hud.show_menu("Уровень %d" % level, hint, cards)
 
 
-func _upgrade_card(title: String, rank: int, steps: Array, bonus: String) -> String:
-	var card := "%s · %d/3\n%s" % [title, rank + 1, steps[rank]]
-	if rank == 2 and mastery == Mastery.NONE:
-		card += "\nСпециализация: " + bonus
+func _upgrade_card(weapon: bool) -> String:
+	var next_weapon := weapon_rank + int(weapon)
+	var next_specialty := specialty_rank + int(not weapon)
+	var rank := next_weapon if weapon else next_specialty
+	var title: String = hero_data.weapon if weapon else hero_data.specialty
+	var next_mastery := _upgrade_mastery(rank, Mastery.WEAPON if weapon else Mastery.SPECIALTY)
+	var next_stats := Heroes.combat_stats(hero, level, next_weapon, next_specialty, next_mastery, mutated)
+	var card := "%s · %d/3\n%s" % [title, rank, Heroes.upgrade_preview(hero, weapon, combat_stats, next_stats)]
+	if next_mastery != mastery:
+		card += "\nСпециализация · " + str(hero_data.weapon_mastery if weapon else hero_data.specialty_mastery)
+	if hero == Heroes.Kind.VESPER and next_weapon == 3 and next_specialty == 3 and not fused:
+		card += "\nСлияние · дротики начинают пробивать врагов"
 	return card
+
+
+func _upgrade_mastery(rank: int, branch: Heroes.Mastery) -> Heroes.Mastery:
+	return branch if rank == 3 and mastery == Mastery.NONE else mastery
+
+
+func _update_combat_stats() -> void:
+	combat_stats = Heroes.combat_stats(hero, level, weapon_rank, specialty_rank, mastery, mutated)
 
 
 func _xp_goal() -> int:
@@ -1182,8 +1191,6 @@ func _draw_grove() -> void:
 		var plank := Color("#604f3b")
 		draw_line(point + Vector2(-12, -5), point + Vector2(10, 6), plank, 5.0, true)
 		draw_line(point + Vector2(-10, 6), point + Vector2(10, -6), plank, 3.0, true)
-	for index in GroveMap.NESTS.size():
-		_draw_nest(index)
 	var altar_color := GOLD if time >= 26.0 and not altar_done else Color("#64726d")
 	draw_circle(ALTAR, ALTAR_RADIUS, Color("#25383b"), true, -1.0, true)
 	draw_arc(ALTAR, ALTAR_RADIUS, 0, TAU, 64, altar_color, 2.0, true)
@@ -1198,28 +1205,6 @@ func _draw_grove() -> void:
 		_draw_diamond(PORTAL, 21, Color("#e6d7ff"))
 
 
-func _draw_nest(index: int) -> void:
-	var nest: Dictionary = GroveMap.NESTS[index]
-	var point: Vector2 = nest.position
-	var active := nest_members[index] > 0 and stage == Stage.GROVE
-	var cleared := nest_members[index] < 0
-	var accent := MINT if cleared else Color("#ca9bb9")
-	draw_circle(point, 40, Color("#2d2533"), true, -1.0, true)
-	draw_arc(point, 42, 0, TAU, 32, accent, 2.5, true)
-	if not cleared and stage == Stage.GROVE:
-		draw_arc(point, NEST_RADIUS, 0, TAU, 54, Color(accent, 0.42), 2.0, true)
-	for spur in 6:
-		var direction := Vector2.from_angle(spur * TAU / 6.0)
-		draw_line(point + direction * 18, point + direction * 35, accent, 3.0, true)
-	_draw_diamond(point, 16, accent)
-	var label: String = nest.name
-	if active:
-		label += " · %d" % nest_members[index]
-	elif cleared:
-		label += " · зачищено"
-	_draw_map_label(point + Vector2(0, -53), label, accent)
-
-
 func _draw_navigation() -> void:
 	var target := ALTAR
 	var caption := "Алтарь Жатвы"
@@ -1229,19 +1214,11 @@ func _draw_navigation() -> void:
 		caption = "Портал"
 		accent = Color("#d1b6f8")
 	elif altar_done or time < ALTAR_START:
-		var distance := INF
-		for index in GroveMap.NESTS.size():
-			if nest_members[index] < 0:
-				continue
-			var nest: Dictionary = GroveMap.NESTS[index]
-			var point: Vector2 = nest.position
-			var candidate := player.distance_squared_to(point)
-			if candidate < distance:
-				target = point
-				caption = nest.name
-				distance = candidate
-		if distance == INF:
+		var site := grove_encounters.nearest_landmark(player)
+		if site.is_empty():
 			return
+		target = site.position
+		caption = site.name
 	var top_left := camera.position - HALF_SCREEN + Vector2(78, 135)
 	var bottom_right := camera.position + HALF_SCREEN - Vector2(78, 53)
 	var visible_area := Rect2(top_left, bottom_right - top_left)
@@ -1333,6 +1310,16 @@ func _draw_enemy(enemy: Enemy) -> void:
 			if enemy.healing_barrel:
 				draw_line(enemy.pos - Vector2(4, 0), enemy.pos + Vector2(4, 0), MINT, 2.0, true)
 				draw_line(enemy.pos - Vector2(0, 4), enemy.pos + Vector2(0, 4), MINT, 2.0, true)
+		Foe.ROOT:
+			var root_color := Color("#e4aacb")
+			draw_circle(enemy.pos, enemy.radius + 5, INK, true, -1.0, true)
+			for index in 5:
+				var tip := enemy.pos + Vector2.from_angle(index * TAU / 5.0) * 27.0
+				draw_line(enemy.pos, tip, Color("#805d76"), 7.0, true)
+			_draw_diamond(enemy.pos, 13.0, Color.WHITE if enemy.flash > 0 else root_color)
+			var origin := enemy.pos + Vector2(-20, -34)
+			draw_rect(Rect2(origin, Vector2(40, 4)), INK)
+			draw_rect(Rect2(origin, Vector2(40 * (enemy.hp / enemy.max_hp), 4)), root_color)
 		_:
 			tint = Color("#ca9f65") if enemy.kind == Foe.GOLEM else Color("#c680be")
 			if enemy.kind == Foe.QUEEN and intermission > 0.0:
