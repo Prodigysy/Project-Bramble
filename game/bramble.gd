@@ -625,7 +625,7 @@ func _update_player(delta: float) -> void:
 	var aiming_automatically: bool = auto_aim or touch_controls
 	var mouse_position: Vector2 = Vector2.ZERO
 	if not aiming_automatically:
-		mouse_position = get_global_mouse_position()
+		mouse_position = _aim_position()
 		var mouse_direction: Vector2 = player.direction_to(mouse_position)
 		if mouse_direction != Vector2.ZERO:
 			aim = mouse_direction
@@ -695,17 +695,24 @@ func _update_player(delta: float) -> void:
 
 func _visible_target(max_distance: float = INF) -> Enemy:
 	var visible_area: Rect2 = get_viewport_rect()
-	var to_screen: Transform2D = get_global_transform_with_canvas()
 	var best: float = max_distance
 	var target: Enemy
 	for enemy: Enemy in enemies:
-		if not visible_area.has_point(to_screen * enemy.pos):
+		if not visible_area.has_point(_project_position(enemy.pos)):
 			continue
 		var distance: float = _target_distance(enemy)
 		if distance < best:
 			best = distance
 			target = enemy
 	return target
+
+
+func _aim_position() -> Vector2:
+	return get_global_mouse_position()
+
+
+func _project_position(point: Vector2) -> Vector2:
+	return get_global_transform_with_canvas() * point
 
 
 func _target_distance(enemy: Enemy) -> float:

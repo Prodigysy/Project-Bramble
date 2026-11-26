@@ -17,12 +17,17 @@ class Record:
 
 
 var runs: Array[Record] = []
+var storage_path: String
+
+
+func _init(file_path: String = PATH) -> void:
+	storage_path = file_path
 
 
 func load_runs() -> void:
 	runs.clear()
 	var config: ConfigFile = ConfigFile.new()
-	if config.load(PATH) != OK:
+	if config.load(storage_path) != OK:
 		return
 	for index: int in LIMIT:
 		var slot: String = str(index)
@@ -47,7 +52,7 @@ func add(record: Record) -> void:
 			"specialization": saved.specialization, "elapsed": saved.elapsed,
 			"reached": saved.reached, "date": saved.date, "build": saved.build, "damage": saved.damage,
 		})
-	var result: Error = config.save(PATH)
+	var result: Error = config.save(storage_path)
 	if result != OK:
 		push_warning("Не удалось сохранить историю забегов: %s" % error_string(result))
 
