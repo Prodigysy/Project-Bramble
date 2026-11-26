@@ -29,7 +29,7 @@ const GOLEM_SWEEP_RADIUS := 132.0
 const SLASH_DURATION: float = 0.19
 const BARREL_SPLINTER_DURATION: float = 0.32
 const RAM_IMPACT_DURATION: float = 0.25
-const RAM_HEAL_DURATION: float = 0.65
+const HEAL_FEEDBACK_DURATION: float = 0.65
 const WAVES := [
 	{"until": 50.0, "name": "Тихая роща", "interval": 1.90, "count": 1, "cap": 28, "shooters": 0.0},
 	{"until": 145.0, "name": "Осада терновника", "interval": 1.56, "count": 2, "cap": 48, "shooters": 0.21},
@@ -199,7 +199,7 @@ var acid_pools: Array[AcidPool] = []
 var ram_hits: Array[Enemy] = []
 var ram_healed := false
 var ram_impacts: Array[RamImpact] = []
-var ram_heal_remaining: float = 0.0
+var heal_feedback_remaining: float = 0.0
 var slash_origin := Vector2.ZERO
 var slash_aim := Vector2.RIGHT
 var slash_radius := 0.0
@@ -344,6 +344,7 @@ func _physics_process(delta: float) -> void:
 		throne_time += delta
 	for debris: BarrelDebris in broken_barrels:
 		debris.remaining = maxf(0.0, debris.remaining - delta)
+	heal_feedback_remaining = maxf(0.0, heal_feedback_remaining - delta)
 	_update_ram_feedback(delta)
 	_refresh_guardian_links()
 	var previous_position: Vector2 = player
@@ -502,11 +503,8 @@ func _hit_with_ram(previous: Vector2) -> void:
 		if enemy in ram_hits or not _hit_segment(enemy.pos, previous, player, enemy.radius + 18.0):
 			continue
 		if enemy.kind not in [Foe.BARREL, Foe.ROOT] and not ram_healed:
-			var previous_hp: float = hp
-			_heal(combat_stats.heal)
+			_heal_with_feedback(combat_stats.heal)
 			ram_healed = true
-			if hp > previous_hp:
-				ram_heal_remaining = RAM_HEAL_DURATION
 		var contact: Vector2 = enemy.pos - dash_direction * enemy.radius
 		ram_impacts.append(RamImpact.new(contact, dash_direction))
 		ram_hits.append(enemy)
@@ -514,7 +512,6 @@ func _hit_with_ram(previous: Vector2) -> void:
 
 
 func _update_ram_feedback(delta: float) -> void:
-	ram_heal_remaining = maxf(0.0, ram_heal_remaining - delta)
 	for index in range(ram_impacts.size() - 1, -1, -1):
 		var impact: RamImpact = ram_impacts[index]
 		impact.remaining -= delta
@@ -872,6 +869,13 @@ func _heal(amount: float) -> void:
 		hp = minf(max_hp, hp + amount)
 
 
+func _heal_with_feedback(amount: float) -> void:
+	var previous_hp: float = hp
+	_heal(amount)
+	if hp > previous_hp:
+		heal_feedback_remaining = HEAL_FEEDBACK_DURATION
+
+
 func _reward(enemy: Enemy) -> void:
 	if enemy.kind == Foe.BARREL:
 		barrel_count -= 1
@@ -916,7 +920,7 @@ func _collect(delta: float) -> void:
 		if distance <= 20.0:
 			xp += gem.value
 			if gem.healing > 0.0:
-				_heal(gem.healing)
+				_heal_with_feedback(gem.healing)
 			gems.remove_at(index)
 		elif distance < PICKUP_RANGE + VIGOR_PICKUP * vigor_rank:
 			gem.pos = gem.pos.move_toward(player, 400.0 * delta)
@@ -1017,7 +1021,7 @@ func _enter_throne() -> void:
 	acid_pools.clear()
 	ram_hits.clear()
 	ram_impacts.clear()
-	ram_heal_remaining = 0.0
+	heal_feedback_remaining = 0.0
 	seal_available = false
 	_announce("Сильвария · Королевский суд")
 
@@ -1179,6 +1183,7 @@ func _draw_combat_foreground() -> void:
 		if invulnerable > 0.0:
 			combat_foreground.draw_arc(player + Vector2(0, 6), 20.0, 0, TAU, 24, color, 2.0, true)
 	_draw_ram_feedback()
+	_draw_heal_feedback()
 	for shot in shots:
 		if shot.hostile:
 			_draw_diamond(shot.pos, 9, INK, combat_foreground)
@@ -1204,9 +1209,12 @@ func _draw_ram_feedback() -> void:
 			var start: Vector2 = tip - direction * 7.0
 			combat_foreground.draw_line(start, tip, Color(INK, fraction), 5.0, true)
 			combat_foreground.draw_line(start, tip, Color(GOLD, fraction), 2.5, true)
-	if ram_heal_remaining <= 0.0:
+
+
+func _draw_heal_feedback() -> void:
+	if heal_feedback_remaining <= 0.0:
 		return
-	var fraction: float = ram_heal_remaining / RAM_HEAL_DURATION
+	var fraction: float = heal_feedback_remaining / HEAL_FEEDBACK_DURATION
 	var label_position: Vector2 = player + Vector2(21.0, -30.0 - 21.0 * (1.0 - fraction))
 	var opacity: float = minf(1.0, fraction * 2.5)
 	var font: Font = ThemeDB.fallback_font
