@@ -12,8 +12,18 @@ const ALTAR := Vector2(380, 426)
 const ALTAR_RADIUS := 70.0
 const THRONE_RADIUS := 288.0
 const PORTAL := Vector2(640, 210)
-const SURVIVE_TIME := 205.0
 const BOSS_LIMIT := 110.0
+const LEVEL_CAP := 12
+const ALTAR_START := 26.0
+const GOLEM_START := 115.0
+const SHOOTER_WINDUP := 0.68
+const GOLEM_WINDUP := 0.95
+const GOLEM_SWEEP_RADIUS := 132.0
+const WAVES := [
+	{"until": 50.0, "name": "Тихая роща", "interval": 1.90, "count": 1, "cap": 28, "shooters": 0.0},
+	{"until": 145.0, "name": "Осада терновника", "interval": 1.56, "count": 2, "cap": 48, "shooters": 0.21},
+	{"until": 205.0, "name": "Последний натиск", "interval": 1.12, "count": 3, "cap": 65, "shooters": 0.29},
+]
 const PLAYER_RADIUS := 13.0
 const INK := Color("#101520")
 const GOLD := Color("#efc67a")
@@ -32,6 +42,8 @@ class Enemy:
 	var attack: float = 1.4
 	var flash: float
 	var slow_time: float
+	var windup: float
+	var attack_direction := Vector2.RIGHT
 
 	func _init(type: Foe, origin: Vector2, health: float, size: float, pace: float) -> void:
 		kind = type
@@ -104,6 +116,9 @@ var dash_time := 0.0
 var invulnerable := 0.0
 var fire_cooldown := 0.0
 var spawn_cooldown := 0.0
+var wave_index := 0
+var sweep_pos := Vector2.ZERO
+var sweep_flash := 0.0
 var xp := 0
 var level := 1
 var weapon_rank := 0
@@ -158,12 +173,10 @@ var touch_controls := false
 
 func _ready() -> void:
 	hud.choice_selected.connect(_choose)
-	var options: Array[String] = []
+	var options: Array[Dictionary] = []
 	for kind in Heroes.Kind.values():
-		var data: Dictionary = Heroes.DATA[kind]
-		options.append("%s · %s\n%s" % [data.name, data.role, data.description])
-	hud.show_menu("Project Bramble", "Выбери героя", options)
-	_refresh_hud()
+		options.append(Heroes.DATA[kind])
+	hud.show_hero_selection(options)
 
 
 func _reset() -> void:
@@ -171,14 +184,11 @@ func _reset() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and menu in [Menu.NONE, Menu.PAUSE]:
+	if event.is_action_pressed("ui_cancel") and not event.is_echo() and menu in [Menu.NONE, Menu.PAUSE]:
 		if menu == Menu.PAUSE:
 			_choose(0)
 		else:
-			menu = Menu.PAUSE
-			move_finger = -1
-			touch_axis = Vector2.ZERO
-			hud.show_menu("Пауза", "WASD / стрелки · Пробел / ПКМ — навык · Tab — прицел", ["Продолжить", "Заново"])
+			_pause()
 	if menu != Menu.NONE:
 		return
 	if event.is_action_pressed("toggle_aim") and not event.is_echo():
@@ -194,12 +204,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.pressed and event.position.distance_to(Vector2(1165, 613)) < 62:
 			touch_dash = true
 		elif event.pressed and event.position.distance_to(Vector2(1207, 137)) < 32:
-			menu = Menu.PAUSE
-			move_finger = -1
-			touch_axis = Vector2.ZERO
-			hud.show_menu("Пауза", "Левая половина — движение · Кнопка справа — рывок", ["Продолжить", "Заново"])
+			_pause()
 	elif event is InputEventScreenDrag and event.index == move_finger:
 		touch_axis = ((event.position - touch_origin) / 62.0).limit_length()
+
+
+func _pause() -> void:
+	menu = Menu.PAUSE
+	move_finger = -1
+	touch_axis = Vector2.ZERO
+	var controls := "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел"
+	if touch_controls:
+		controls = "Левая половина — движение · Кнопка справа — навык"
+	var description := "%s · %s\n\n%s   —   %s\n%s   —   %s\n\n%s" % [
+		hero_data.name, hero_data.role, hero_data.attack, hero_data.attack_description,
+		hero_data.skill, hero_data.skill_description, controls,
+	]
+	hud.show_menu("Пауза", description, ["Продолжить", "Выбрать героя заново"])
 
 
 func _choose(index: int) -> void:
@@ -232,6 +253,8 @@ func _choose(index: int) -> void:
 			_announce("Веер Тысячи Игл · пробивающие дротики")
 	menu = Menu.NONE
 	hud.overlay.hide()
+	_refresh_hud(true)
+	queue_redraw()
 
 
 func _physics_process(delta: float) -> void:
@@ -463,14 +486,28 @@ func _burst_at(positions: Array[Vector2], radius: float, damage: float) -> void:
 
 
 func _update_grove(delta: float) -> void:
+	if time >= float(WAVES.back().until):
+		stage = Stage.PORTAL
+		enemies.clear()
+		shots.clear()
+		acid_pools.clear()
+		ram_hits.clear()
+		sweep_flash = 0.0
+		_heal(max_hp * 0.5)
+		_announce("Войди в портал в Тронный зал")
+		return
+	if time >= float(WAVES[wave_index].until):
+		wave_index += 1
+		spawn_cooldown = 0.0
+		_announce(WAVES[wave_index].name)
+	var wave: Dictionary = WAVES[wave_index]
+	sweep_flash = maxf(0.0, sweep_flash - delta)
 	spawn_cooldown -= delta
 	if spawn_cooldown <= 0.0:
-		spawn_cooldown = maxf(0.74, 2.25 - time * 0.008) if time < 154.0 else 0.78
-		if enemies.size() < 65:
-			_spawn_edge()
-			if time > 70.0:
-				_spawn_edge()
-	if time >= 26.0 and not altar_done:
+		spawn_cooldown = wave.interval
+		for index in mini(wave.count, wave.cap - enemies.size()):
+			_spawn_edge(_pick_foe(wave.shooters))
+	if time >= ALTAR_START and not altar_done:
 		if player.distance_to(ALTAR) <= ALTAR_RADIUS:
 			altar_charge += delta
 		else:
@@ -483,24 +520,20 @@ func _update_grove(delta: float) -> void:
 				var spot := ALTAR + Vector2.from_angle(index * TAU / 8.0) * 165.0
 				_spawn(Foe.CRAWLER, spot)
 			_announce("Алтарь Жатвы пробудился")
-	if time >= 115.0 and not golem_spawned:
+	if time >= GOLEM_START and not golem_spawned:
 		golem_spawned = true
 		var spot := Vector2(1015, 345) if player.x < CENTER.x else Vector2(265, 345)
 		_spawn(Foe.GOLEM, spot)
 		_announce("Шипастый голем несёт Печать")
-	if time >= SURVIVE_TIME:
-		stage = Stage.PORTAL
-		enemies.clear()
-		shots.clear()
-		acid_pools.clear()
-		ram_hits.clear()
-		_heal(max_hp * 0.5)
-		_announce("Войди в портал в Тронный зал")
-	elif time - delta < 26.0 and time >= 26.0:
+	elif time - delta < ALTAR_START and time >= ALTAR_START:
 		_announce("Алтарь Жатвы · удерживай круг 9 секунд")
 
 
-func _spawn_edge() -> void:
+func _pick_foe(chance: float) -> Foe:
+	return Foe.SHOOTER if chance > 0.0 and rng.randf() < chance else Foe.CRAWLER
+
+
+func _spawn_edge(kind: Foe) -> void:
 	var side := rng.randi_range(0, 2)
 	var spot := Vector2(GROVE.position.x + 13.0, rng.randf_range(120.0, 664.0))
 	if side == 1:
@@ -511,7 +544,7 @@ func _spawn_edge() -> void:
 		spot.x = 1280.0 - spot.x
 		if spot.distance_to(player) < 180.0:
 			spot = Vector2(spot.x, GROVE.position.y + 18.0)
-	_spawn(Foe.SHOOTER if time >= 34.0 and rng.randf() < 0.25 else Foe.CRAWLER, spot)
+	_spawn(kind, spot)
 
 
 func _spawn(kind: Foe, spot: Vector2) -> Enemy:
@@ -538,19 +571,38 @@ func _update_enemies(delta: float) -> void:
 		var distance := enemy.pos.distance_to(player)
 		enemy.attack -= delta
 		enemy.slow_time = maxf(0.0, enemy.slow_time - delta)
+		if enemy.windup > 0.0:
+			enemy.windup = maxf(0.0, enemy.windup - delta)
+			if enemy.windup == 0.0:
+				_resolve_enemy_attack(enemy)
+			continue
+		if enemy.attack <= 0.0:
+			if enemy.kind == Foe.SHOOTER and distance < 440.0:
+				enemy.windup = SHOOTER_WINDUP
+				enemy.attack_direction = direction if direction != Vector2.ZERO else Vector2.DOWN
+				continue
+			if enemy.kind == Foe.GOLEM and distance < GOLEM_SWEEP_RADIUS:
+				enemy.windup = GOLEM_WINDUP
+				continue
 		if enemy.kind != Foe.SHOOTER or distance > 230.0:
 			var pace := 1.0
 			if enemy.slow_time > 0.0:
 				pace -= 0.19 + 0.055 * weapon_rank + (0.10 if mutated else 0.0)
 			enemy.pos += direction * enemy.speed * pace * delta
-		if enemy.kind == Foe.SHOOTER and distance < 440.0 and enemy.attack <= 0.0:
-			_enemy_burst(enemy.pos, direction.angle(), 1, 0.0, 215.0, 11.0)
-			enemy.attack = 2.3
-		if enemy.kind == Foe.GOLEM and enemy.attack <= 0.0:
-			_enemy_burst(enemy.pos, direction.angle(), 9, TAU / 9.0, 193.0, 14.0)
-			enemy.attack = 3.25
 		if distance < enemy.radius + PLAYER_RADIUS:
 			_hurt(21.0 if enemy.kind == Foe.GOLEM else 9.0)
+
+
+func _resolve_enemy_attack(enemy: Enemy) -> void:
+	if enemy.kind == Foe.SHOOTER:
+		_enemy_burst(enemy.pos, enemy.attack_direction.angle(), 1, 0.0, 260.0, 11.0)
+		enemy.attack = 1.85
+	else:
+		sweep_pos = enemy.pos
+		sweep_flash = 0.23
+		if player.distance_to(enemy.pos) <= GOLEM_SWEEP_RADIUS + PLAYER_RADIUS:
+			_hurt(32.0)
+		enemy.attack = 2.65
 
 
 func _enemy_burst(origin: Vector2, angle: float, count: int, spread: float, speed: float, damage: float) -> void:
@@ -671,7 +723,7 @@ func _collect(delta: float) -> void:
 		elif distance < 92.0 + 12.0 * vigor_rank:
 			gem.pos = gem.pos.move_toward(player, 400.0 * delta)
 	var required := _xp_goal()
-	if xp < required or level >= 12:
+	if xp < required or level >= LEVEL_CAP:
 		return
 	xp -= required
 	level += 1
@@ -804,24 +856,22 @@ func _announce(content: String) -> void:
 	banner_time = 4.2
 
 
-func _refresh_hud() -> void:
+func _refresh_hud(snap: bool = false) -> void:
 	var seconds := ceili(maxf(0.0, BOSS_LIMIT - throne_time)) if stage == Stage.THRONE else int(time)
-	hud.heading.text = "%s   %d / %d HP     %02d:%02d" % [hero_data.name, ceili(hp), ceili(max_hp), int(seconds / 60.0), seconds % 60]
-	var dash_status := "готов" if dash_cooldown <= 0.0 else "%.1f с" % dash_cooldown
-	var build := "Веер Тысячи Игл" if fused else "%s %d · %s %d" % [
-		hero_data.weapon, weapon_rank, hero_data.specialty, specialty_rank,
-	]
-	if mastery != Mastery.NONE:
-		build += " ◆ " + str(hero_data.weapon if mastery == Mastery.WEAPON else hero_data.specialty)
-	hud.details.text = "Ур. %d   %s   |   %s: %s   |   %s" % [
-		level, build, hero_data.skill, dash_status, "автоприцел" if auto_aim or touch_controls else "мышь",
-	]
-	var objective := "Переживи волны"
+	var build := "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
+	if fused:
+		build = "Веер Тысячи Игл · " + build
+	elif mastery != Mastery.NONE:
+		build = (hero_data.weapon if mastery == Mastery.WEAPON else hero_data.specialty) + " · " + build
+	var objective: String = WAVES[wave_index].name
 	if stage == Stage.PORTAL:
 		objective = "Войди в портал"
-	elif stage == Stage.THRONE:
+	elif queen != null:
 		objective = "Сильвария · фаза %d из 3" % phase
-	hud.message.text = banner if banner_time > 0.0 else objective
+		if stage != Stage.THRONE:
+			seconds = ceili(maxf(0.0, BOSS_LIMIT - throne_time))
+	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal() if level < LEVEL_CAP else 0, dash_cooldown, snap)
+	hud.update_run(seconds, objective, banner if banner_time > 0.0 else "", build)
 
 
 func _finish(won: bool) -> void:
@@ -849,6 +899,7 @@ func _draw() -> void:
 		if not shot.hostile:
 			draw_line(shot.pos, shot.pos - shot.velocity.normalized() * 19, hero_data.color, 3.0, true)
 			_draw_diamond(shot.pos, 4.5, hero_data.color)
+	_draw_enemy_warnings()
 	for enemy in enemies:
 		_draw_enemy(enemy)
 	_draw_player()
@@ -897,6 +948,31 @@ func _draw_player_effects() -> void:
 		color.a = burst_time / 0.26
 		for position in burst_positions:
 			draw_arc(position, burst_radius, 0, TAU, 32, color, 5.0, true)
+
+
+func _draw_enemy_warnings() -> void:
+	for enemy in enemies:
+		if enemy.windup <= 0.0:
+			continue
+		if enemy.kind == Foe.SHOOTER:
+			var progress := 1.0 - enemy.windup / SHOOTER_WINDUP
+			var tip := enemy.pos + enemy.attack_direction * 440.0
+			var start := enemy.pos + enemy.attack_direction * 16.0
+			var color := Color(DANGER, 0.35 + progress * 0.6)
+			draw_dashed_line(start, tip, color, 2.0, 10.0, true, true)
+			draw_circle(start, 3.0 + progress * 4.0, color, true, -1.0, true)
+		elif enemy.kind == Foe.GOLEM:
+			var progress := 1.0 - enemy.windup / GOLEM_WINDUP
+			var color := Color(DANGER, 0.48 + progress * 0.46)
+			draw_circle(enemy.pos, GOLEM_SWEEP_RADIUS, Color(DANGER, 0.08 + progress * 0.08), true, -1.0, true)
+			draw_arc(enemy.pos, GOLEM_SWEEP_RADIUS, 0, TAU, 56, color, 2.0, true)
+			draw_arc(enemy.pos, GOLEM_SWEEP_RADIUS - 6.0, -PI / 2, -PI / 2 + progress * TAU, 52, color, 4.0, true)
+			for index in range(12):
+				var direction := Vector2.from_angle(TAU * index / 12)
+				draw_line(enemy.pos + direction * 109.0, enemy.pos + direction.rotated(0.07) * 127.0, color, 2.0, true)
+	if sweep_flash > 0.0:
+		var fraction := sweep_flash / 0.23
+		draw_arc(sweep_pos, GOLEM_SWEEP_RADIUS + 9.0 * (1.0 - fraction), 0, TAU, 56, Color(DANGER, fraction), 7.0, true)
 
 
 func _draw_grove() -> void:
