@@ -3,6 +3,8 @@ extends Node2D
 enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN }
 enum Menu { NONE, START, UPGRADE, PAUSE, RESULT }
+enum Upgrade { WEAPON, SPECIALTY, VIGOR, HEAL }
+enum Mastery { NONE, WEAPON, SPECIALTY }
 
 const CENTER := Vector2(640, 372)
 const GROVE := Rect2(31, 94, 1218, 594)
@@ -12,14 +14,13 @@ const THRONE_RADIUS := 288.0
 const PORTAL := Vector2(640, 210)
 const SURVIVE_TIME := 205.0
 const BOSS_LIMIT := 110.0
-const HP_MAX := 120.0
-const DASH_COOLDOWN := 5.0
 const PLAYER_RADIUS := 13.0
 const INK := Color("#101520")
 const GOLD := Color("#efc67a")
 const MINT := Color("#68e0b9")
 const DANGER := Color("#ff365f")
 const HUD = preload("res://game/hud.gd")
+const Heroes = preload("res://game/heroes.gd")
 
 class Enemy:
 	var kind: Foe
@@ -30,6 +31,7 @@ class Enemy:
 	var speed: float
 	var attack: float = 1.4
 	var flash: float
+	var slow_time: float
 
 	func _init(type: Foe, origin: Vector2, health: float, size: float, pace: float) -> void:
 		kind = type
@@ -47,6 +49,7 @@ class Shot:
 	var life: float
 	var power: float
 	var hostile: bool
+	var pierces: bool
 	var returns: bool
 	var returning: bool
 	var hits: Array[Enemy] = []
@@ -68,6 +71,20 @@ class Gem:
 		value = amount
 
 
+class AcidPool:
+	var pos: Vector2
+	var radius: float
+	var remaining: float
+	var tick_left := 0.0
+	var damage: float
+
+	func _init(origin: Vector2, size: float, duration: float, damage_per_tick: float) -> void:
+		pos = origin
+		radius = size
+		remaining = duration
+		damage = damage_per_tick
+
+
 @onready var hud: HUD = $Interface/HUD
 var rng := RandomNumberGenerator.new()
 var stage: Stage = Stage.GROVE
@@ -75,7 +92,10 @@ var menu: Menu = Menu.START
 var player := CENTER
 var aim := Vector2.RIGHT
 var dash_direction := Vector2.RIGHT
-var hp := HP_MAX
+var hero: Heroes.Kind = Heroes.Kind.VESPER
+var hero_data: Dictionary = Heroes.DATA[Heroes.Kind.VESPER]
+var max_hp := 120.0
+var hp := 120.0
 var time := 0.0
 var throne_time := 0.0
 var auto_aim := true
@@ -86,9 +106,11 @@ var fire_cooldown := 0.0
 var spawn_cooldown := 0.0
 var xp := 0
 var level := 1
-var feather := 0
-var amber := 0
-var temper := 0
+var weapon_rank := 0
+var specialty_rank := 0
+var vigor_rank := 0
+var mastery := Mastery.NONE
+var offered_upgrades: Array[Upgrade] = []
 var fused := false
 var mutated := false
 var seal_available := false
@@ -101,6 +123,16 @@ var banner_time := 0.0
 var enemies: Array[Enemy] = []
 var shots: Array[Shot] = []
 var gems: Array[Gem] = []
+var acid_pools: Array[AcidPool] = []
+var ram_hits: Array[Enemy] = []
+var slash_origin := Vector2.ZERO
+var slash_aim := Vector2.RIGHT
+var slash_radius := 0.0
+var slash_angle := 0.0
+var slash_time := 0.0
+var burst_positions: Array[Vector2] = []
+var burst_radius := 0.0
+var burst_time := 0.0
 var queen: Enemy
 var phase := 1
 var phase_three_safe_until := INF
@@ -126,7 +158,11 @@ var touch_controls := false
 
 func _ready() -> void:
 	hud.choice_selected.connect(_choose)
-	hud.show_menu("Project Bramble", "Веспер · Алтарь Жатвы · Дуэль с Сильварией", ["Начать забег"])
+	var options: Array[String] = []
+	for kind in Heroes.Kind.values():
+		var data: Dictionary = Heroes.DATA[kind]
+		options.append("%s · %s\n%s" % [data.name, data.role, data.description])
+	hud.show_menu("Project Bramble", "Выбери героя", options)
 	_refresh_hud()
 
 
@@ -142,7 +178,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			menu = Menu.PAUSE
 			move_finger = -1
 			touch_axis = Vector2.ZERO
-			hud.show_menu("Пауза", "WASD / стрелки · Пробел / ПКМ — рывок · Tab — прицел", ["Продолжить", "Заново"])
+			hud.show_menu("Пауза", "WASD / стрелки · Пробел / ПКМ — навык · Tab — прицел", ["Продолжить", "Заново"])
 	if menu != Menu.NONE:
 		return
 	if event.is_action_pressed("toggle_aim") and not event.is_echo():
@@ -170,21 +206,30 @@ func _choose(index: int) -> void:
 	if menu == Menu.RESULT or (menu == Menu.PAUSE and index == 1):
 		_reset()
 		return
-	if menu == Menu.UPGRADE:
-		match index:
-			0:
-				if feather < 3:
-					feather += 1
-				else:
-					temper += 1
-			1:
-				if amber < 3:
-					amber += 1
-				else:
-					hp = minf(HP_MAX, hp + 60.0)
-			2:
-				hp = minf(HP_MAX, hp + 36.0)
-		_try_fusion()
+	if menu == Menu.START:
+		hero = Heroes.Kind.values()[index]
+		hero_data = Heroes.DATA[hero]
+		max_hp = hero_data.health
+		hp = max_hp
+	elif menu == Menu.UPGRADE:
+		match offered_upgrades[index]:
+			Upgrade.WEAPON:
+				weapon_rank += 1
+				if weapon_rank == 3 and mastery == Mastery.NONE:
+					mastery = Mastery.WEAPON
+			Upgrade.SPECIALTY:
+				specialty_rank += 1
+				if specialty_rank == 3 and mastery == Mastery.NONE:
+					mastery = Mastery.SPECIALTY
+			Upgrade.VIGOR:
+				vigor_rank += 1
+				max_hp += 18.0
+				_heal(18.0)
+			Upgrade.HEAL:
+				_heal(42.0)
+		if hero == Heroes.Kind.VESPER and weapon_rank == 3 and specialty_rank == 3 and not fused:
+			fused = true
+			_announce("Веер Тысячи Игл · пробивающие дротики")
 	menu = Menu.NONE
 	hud.overlay.hide()
 
@@ -197,6 +242,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		throne_time += delta
 	_update_player(delta)
+	_update_acid(delta)
 	if stage == Stage.GROVE:
 		_update_grove(delta)
 	elif stage == Stage.PORTAL and player.distance_to(PORTAL) < 39.0:
@@ -234,12 +280,14 @@ func _update_player(delta: float) -> void:
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
 	dash_time = maxf(0.0, dash_time - delta)
 	invulnerable = maxf(0.0, invulnerable - delta)
+	slash_time = maxf(0.0, slash_time - delta)
+	burst_time = maxf(0.0, burst_time - delta)
 	if (Input.is_action_just_pressed("dash") or touch_dash) and dash_cooldown <= 0.0:
-		dash_direction = axis.normalized() if axis != Vector2.ZERO else aim
-		dash_time = 0.23
-		dash_cooldown = DASH_COOLDOWN
+		_start_dash(axis.normalized() if axis != Vector2.ZERO else aim)
 	touch_dash = false
-	var movement := dash_direction * 780.0 if dash_time > 0.0 else axis * 252.0
+	var speed: float = hero_data.speed * (1.0 + 0.04 * vigor_rank)
+	var movement := dash_direction * 780.0 if dash_time > 0.0 else axis * speed
+	var previous := player
 	player += movement * delta
 	if stage == Stage.THRONE:
 		player = CENTER + (player - CENTER).limit_length(THRONE_RADIUS - PLAYER_RADIUS)
@@ -250,18 +298,168 @@ func _update_player(delta: float) -> void:
 				player = pillars[index] + away * 36.0
 	else:
 		player = player.clamp(GROVE.position + Vector2.ONE * PLAYER_RADIUS, GROVE.end - Vector2.ONE * PLAYER_RADIUS)
+	if hero == Heroes.Kind.GARRUK and dash_time > 0.0:
+		_hit_with_ram(previous)
 	fire_cooldown -= delta
-	if fire_cooldown <= 0.0 and (not enemies.is_empty() or not auto_aim):
-		fire_cooldown = 0.74 - 0.07 * mini(feather, 3)
-		var count := 1 + int(feather >= 2) + int(fused)
-		for index in count:
-			var direction := aim.rotated((index - (count - 1) * 0.5) * 0.26)
-			var power := 34.0 + 5.0 * (level - 1) + 5.0 * amber + 6.0 * temper
-			if rng.randf() < 0.10 + 0.10 * amber:
-				power *= 1.65
-			var shot := Shot.new(player, direction * 650.0, 1.35, power, false)
-			shot.returns = mutated
-			shots.append(shot)
+	if fire_cooldown > 0.0 or stage == Stage.WON:
+		return
+	match hero:
+		Heroes.Kind.VESPER:
+			if not enemies.is_empty() or not auto_aim:
+				_fire_darts()
+		Heroes.Kind.GARRUK:
+			_swing()
+		Heroes.Kind.MIRA:
+			_throw_flask()
+
+
+func _start_dash(direction: Vector2) -> void:
+	dash_direction = direction
+	dash_time = 0.23 if hero == Heroes.Kind.VESPER else 0.20
+	dash_cooldown = hero_data.cooldown
+	if hero == Heroes.Kind.GARRUK:
+		ram_hits.clear()
+		if specialty_rank >= 2:
+			dash_cooldown *= 0.53 if mastery == Mastery.SPECIALTY else 0.70
+		if specialty_rank == 3:
+			var bonus := 65.0 if mastery == Mastery.SPECIALTY else 0.0
+			_burst_at([player], 121.0, 100.0 + level * 11.0 + bonus)
+	elif hero == Heroes.Kind.MIRA:
+		if specialty_rank >= 2:
+			dash_cooldown *= 0.72
+		_detonate_pools()
+
+
+func _fire_darts() -> void:
+	fire_cooldown = 0.74 - 0.07 * weapon_rank
+	var count := 3 if weapon_rank >= 2 else 1
+	if mastery == Mastery.WEAPON:
+		count = 5
+	var spread := 0.24 if weapon_rank == 3 else 0.18
+	var power := 34.0 + 5.0 * (level - 1) + 13.0 * specialty_rank
+	for index in count:
+		var direction := aim.rotated((index - (count - 1) * 0.5) * spread)
+		var damage := power if index * 2 == count - 1 else power * 0.66
+		if rng.randf() < 0.10 + 0.12 * specialty_rank:
+			var multiplier := 2.0 if specialty_rank == 3 else 1.65
+			damage *= 2.45 if mastery == Mastery.SPECIALTY else multiplier
+		var shot := Shot.new(player, direction * 650.0, 1.35, damage, false)
+		shot.returns = mutated
+		shot.pierces = fused
+		shots.append(shot)
+
+
+func _swing() -> void:
+	var reach := 121.0 + 16.0 * weapon_rank
+	var half_angle := deg_to_rad(60.0 if weapon_rank < 3 else 78.0)
+	var power := 86.0 + level * 10.0 + 12.0 * weapon_rank
+	if mastery == Mastery.WEAPON:
+		reach += 23.0
+		power *= 1.15
+	var did_hit := false
+	for index in range(enemies.size() - 1, -1, -1):
+		var enemy := enemies[index]
+		var offset := enemy.pos - player
+		if offset.length() <= reach + enemy.radius and (offset == Vector2.ZERO or aim.dot(offset.normalized()) >= cos(half_angle)):
+			_damage_enemy(index, power)
+			did_hit = true
+	if not did_hit and auto_aim:
+		fire_cooldown = 0.07
+		return
+	fire_cooldown = 0.76 - 0.08 * weapon_rank
+	slash_origin = player
+	slash_aim = aim
+	slash_radius = reach
+	slash_angle = half_angle
+	slash_time = 0.19
+	if mutated:
+		var wave := Shot.new(player + aim * reach, aim * 375.0, 0.45, power * 0.45, false)
+		wave.pierces = true
+		shots.append(wave)
+
+
+func _hit_with_ram(previous: Vector2) -> void:
+	for index in range(enemies.size() - 1, -1, -1):
+		var enemy := enemies[index]
+		if enemy in ram_hits or not _hit_segment(enemy.pos, previous, player, enemy.radius + 18.0):
+			continue
+		if ram_hits.is_empty():
+			_heal(8.0 + 5.0 * specialty_rank)
+		ram_hits.append(enemy)
+		var bonus := 70.0 if mastery == Mastery.SPECIALTY else 0.0
+		_damage_enemy(index, 105.0 + 12.0 * level + 33.0 * specialty_rank + bonus)
+
+
+func _throw_flask() -> void:
+	var target := get_global_mouse_position()
+	if auto_aim or touch_controls:
+		var nearest := 400.0
+		for enemy in enemies:
+			var distance := player.distance_to(enemy.pos)
+			if distance < nearest:
+				nearest = distance
+				target = enemy.pos
+		if nearest >= 400.0:
+			fire_cooldown = 0.10
+			return
+	_add_acid(player + (target - player).limit_length(375.0))
+	fire_cooldown = 1.22 - 0.12 * weapon_rank
+
+
+func _add_acid(position: Vector2) -> void:
+	var radius := 61.0 + 12.0 * weapon_rank + (18.0 if mutated else 0.0)
+	var duration := 2.0 + 0.22 * weapon_rank
+	var power := 13.0 + level * 3.1
+	if mastery == Mastery.WEAPON:
+		duration += 0.55
+		power *= 1.17
+	acid_pools.append(AcidPool.new(position, radius, duration, power))
+
+
+func _update_acid(delta: float) -> void:
+	for pool_index in range(acid_pools.size() - 1, -1, -1):
+		var pool := acid_pools[pool_index]
+		pool.remaining -= delta
+		if pool.remaining <= 0.0:
+			acid_pools.remove_at(pool_index)
+			continue
+		pool.tick_left -= delta
+		if pool.tick_left > 0.0:
+			continue
+		pool.tick_left += 0.31
+		for index in range(enemies.size() - 1, -1, -1):
+			var enemy := enemies[index]
+			if enemy.pos.distance_to(pool.pos) <= pool.radius + enemy.radius:
+				enemy.slow_time = 0.34
+				_damage_enemy(index, pool.damage)
+
+
+func _detonate_pools() -> void:
+	var positions: Array[Vector2] = []
+	for pool in acid_pools:
+		positions.append(pool.pos)
+	acid_pools.clear()
+	if not positions.is_empty():
+		var radius := 96.0 + 8.0 * weapon_rank
+		var power := 72.0 + level * 7.0 + specialty_rank * 36.0
+		if mastery == Mastery.SPECIALTY:
+			radius += 36.0
+			power *= 1.50
+		_burst_at(positions, radius, power)
+		if specialty_rank == 3:
+			_add_acid(positions[0])
+
+
+func _burst_at(positions: Array[Vector2], radius: float, damage: float) -> void:
+	burst_positions = positions
+	burst_radius = radius
+	burst_time = 0.26
+	for index in range(enemies.size() - 1, -1, -1):
+		var enemy := enemies[index]
+		for center in positions:
+			if enemy.pos.distance_to(center) <= radius + enemy.radius:
+				_damage_enemy(index, damage)
+				break
 
 
 func _update_grove(delta: float) -> void:
@@ -280,7 +478,7 @@ func _update_grove(delta: float) -> void:
 		if altar_charge >= 9.0:
 			altar_done = true
 			_add_gem(ALTAR, 55)
-			hp = minf(HP_MAX, hp + 24.0)
+			_heal(24.0)
 			for index in 8:
 				var spot := ALTAR + Vector2.from_angle(index * TAU / 8.0) * 165.0
 				_spawn(Foe.CRAWLER, spot)
@@ -294,7 +492,9 @@ func _update_grove(delta: float) -> void:
 		stage = Stage.PORTAL
 		enemies.clear()
 		shots.clear()
-		hp = minf(HP_MAX, hp + 60.0)
+		acid_pools.clear()
+		ram_hits.clear()
+		_heal(max_hp * 0.5)
 		_announce("Войди в портал в Тронный зал")
 	elif time - delta < 26.0 and time >= 26.0:
 		_announce("Алтарь Жатвы · удерживай круг 9 секунд")
@@ -337,8 +537,12 @@ func _update_enemies(delta: float) -> void:
 		var direction := enemy.pos.direction_to(player)
 		var distance := enemy.pos.distance_to(player)
 		enemy.attack -= delta
+		enemy.slow_time = maxf(0.0, enemy.slow_time - delta)
 		if enemy.kind != Foe.SHOOTER or distance > 230.0:
-			enemy.pos += direction * enemy.speed * delta
+			var pace := 1.0
+			if enemy.slow_time > 0.0:
+				pace -= 0.19 + 0.055 * weapon_rank + (0.10 if mutated else 0.0)
+			enemy.pos += direction * enemy.speed * pace * delta
 		if enemy.kind == Foe.SHOOTER and distance < 440.0 and enemy.attack <= 0.0:
 			_enemy_burst(enemy.pos, direction.angle(), 1, 0.0, 215.0, 11.0)
 			enemy.attack = 2.3
@@ -385,19 +589,26 @@ func _update_shots(delta: float) -> void:
 				if enemy in shot.hits or not _hit_segment(enemy.pos, previous, shot.pos, enemy.radius + 4.0):
 					continue
 				shot.hits.append(enemy)
-				if enemy.kind == Foe.QUEEN:
-					_damage_queen(shot.power)
-				else:
-					enemy.hp -= shot.power
-					enemy.flash = 0.12
-					if enemy.hp <= 0.0:
-						enemies.remove_at(enemy_index)
-						_reward(enemy)
-				if not shot.returns:
+				_damage_enemy(enemy_index, shot.power)
+				if not shot.returns and not shot.pierces:
 					shots.remove_at(index)
 					break
 				if stage == Stage.WON:
 					return
+
+
+func _damage_enemy(index: int, damage: float) -> void:
+	if stage == Stage.WON:
+		return
+	var enemy := enemies[index]
+	if enemy.kind == Foe.QUEEN:
+		_damage_queen(damage)
+		return
+	enemy.hp -= damage
+	enemy.flash = 0.12
+	if enemy.hp <= 0.0:
+		enemies.remove_at(index)
+		_reward(enemy)
 
 
 func _hit_segment(point: Vector2, start: Vector2, finish: Vector2, radius: float) -> bool:
@@ -419,8 +630,12 @@ func _pillar_hit(start: Vector2, finish: Vector2, radius: float) -> int:
 
 func _hurt(damage: float) -> void:
 	if invulnerable <= 0.0 and dash_time <= 0.0:
-		hp = maxf(0.0, hp - damage)
+		hp = maxf(0.0, hp - maxf(1.0, damage - float(hero_data.armor)))
 		invulnerable = 0.65
+
+
+func _heal(amount: float) -> void:
+	hp = minf(max_hp, hp + amount)
 
 
 func _reward(enemy: Enemy) -> void:
@@ -432,7 +647,7 @@ func _reward(enemy: Enemy) -> void:
 	else:
 		_add_gem(enemy.pos, 5 if enemy.kind == Foe.CRAWLER else 9)
 		if rng.randf() < 0.065:
-			hp = minf(HP_MAX, hp + 10.0)
+			_heal(10.0)
 
 
 func _add_gem(spot: Vector2, amount: int) -> void:
@@ -446,44 +661,60 @@ func _collect(delta: float) -> void:
 	if seal_available and player.distance_to(seal_position) <= 36.0:
 		seal_available = false
 		mutated = true
-		_announce("Печать: дротики возвращаются")
+		_announce(hero_data.seal)
 	for index in range(gems.size() - 1, -1, -1):
 		var gem := gems[index]
 		var distance := gem.pos.distance_to(player)
 		if distance <= 20.0:
 			xp += gem.value
 			gems.remove_at(index)
-		elif distance < 92.0:
+		elif distance < 92.0 + 12.0 * vigor_rank:
 			gem.pos = gem.pos.move_toward(player, 400.0 * delta)
 	var required := _xp_goal()
 	if xp < required or level >= 12:
 		return
 	xp -= required
 	level += 1
+	_offer_upgrade()
+
+
+func _offer_upgrade() -> void:
 	var cards: Array[String] = []
-	if not fused and feather < 3:
-		cards.append("Зазубренное перо · %d/3 · быстрее залпы" % (feather + 1))
-	else:
-		cards.append("Закалка · +6 урона дротика")
-	if not fused and amber < 3:
-		cards.append("Осколок янтаря · %d/3 · урон и крит" % (amber + 1))
-	else:
-		cards.append("Большой нектар · восстановить 60 HP")
-	cards.append("Нектар · восстановить 36 HP")
+	offered_upgrades.clear()
+	if weapon_rank < 3:
+		offered_upgrades.append(Upgrade.WEAPON)
+		cards.append(_upgrade_card(hero_data.weapon, weapon_rank, hero_data.weapon_steps, hero_data.weapon_mastery))
+	if specialty_rank < 3:
+		offered_upgrades.append(Upgrade.SPECIALTY)
+		cards.append(_upgrade_card(hero_data.specialty, specialty_rank, hero_data.specialty_steps, hero_data.specialty_mastery))
+	if vigor_rank < 3:
+		offered_upgrades.append(Upgrade.VIGOR)
+		cards.append("Живучесть · %d/3\n+18 макс. HP, +4%% базовой скорости, больше радиус сбора" % (vigor_rank + 1))
+	if hp < max_hp:
+		offered_upgrades.append(Upgrade.HEAL)
+		cards.append("Нектар\nВосстановить до 42 HP")
+	if cards.is_empty():
+		return
 	menu = Menu.UPGRADE
 	move_finger = -1
 	touch_axis = Vector2.ZERO
-	hud.show_menu("Уровень %d" % level, "Перо и янтарь сливаются на третьем уровне", cards)
+	var hint := "Выбери улучшение"
+	if mastery == Mastery.NONE:
+		hint = "Первая ветка на 3-м уровне даёт постоянную специализацию"
+	elif hero == Heroes.Kind.VESPER and not fused:
+		hint = "Перо и янтарь сливаются на третьем уровне"
+	hud.show_menu("Уровень %d" % level, hint, cards)
+
+
+func _upgrade_card(title: String, rank: int, steps: Array, bonus: String) -> String:
+	var card := "%s · %d/3\n%s" % [title, rank + 1, steps[rank]]
+	if rank == 2 and mastery == Mastery.NONE:
+		card += "\nСпециализация: " + bonus
+	return card
 
 
 func _xp_goal() -> int:
 	return 19 + level * 6
-
-
-func _try_fusion() -> void:
-	if feather >= 3 and amber >= 3 and not fused:
-		fused = true
-		_announce("Веер Тысячи Игл · дополнительный дротик")
 
 
 func _enter_throne() -> void:
@@ -492,6 +723,8 @@ func _enter_throne() -> void:
 	queen = _spawn(Foe.QUEEN, CENTER)
 	shots.clear()
 	gems.clear()
+	acid_pools.clear()
+	ram_hits.clear()
 	seal_available = false
 	_announce("Сильвария · Королевский суд")
 
@@ -573,11 +806,15 @@ func _announce(content: String) -> void:
 
 func _refresh_hud() -> void:
 	var seconds := ceili(maxf(0.0, BOSS_LIMIT - throne_time)) if stage == Stage.THRONE else int(time)
-	hud.heading.text = "Веспер   %03d HP     %02d:%02d" % [ceili(hp), int(seconds / 60.0), seconds % 60]
+	hud.heading.text = "%s   %d / %d HP     %02d:%02d" % [hero_data.name, ceili(hp), ceili(max_hp), int(seconds / 60.0), seconds % 60]
 	var dash_status := "готов" if dash_cooldown <= 0.0 else "%.1f с" % dash_cooldown
-	var build := "Веер Тысячи Игл" if fused else "Перо %d/3 · Янтарь %d/3" % [feather, amber]
-	hud.details.text = "Ур. %d   %s   |   Рывок %s   |   %s" % [
-		level, build, dash_status, "автоприцел" if auto_aim or touch_controls else "мышь",
+	var build := "Веер Тысячи Игл" if fused else "%s %d · %s %d" % [
+		hero_data.weapon, weapon_rank, hero_data.specialty, specialty_rank,
+	]
+	if mastery != Mastery.NONE:
+		build += " ◆ " + str(hero_data.weapon if mastery == Mastery.WEAPON else hero_data.specialty)
+	hud.details.text = "Ур. %d   %s   |   %s: %s   |   %s" % [
+		level, build, hero_data.skill, dash_status, "автоприцел" if auto_aim or touch_controls else "мышь",
 	]
 	var objective := "Переживи волны"
 	if stage == Stage.PORTAL:
@@ -592,7 +829,7 @@ func _finish(won: bool) -> void:
 	menu = Menu.RESULT
 	var reason := "Сильвария повержена."
 	if not won:
-		reason = "Время дуэли истекло." if throne_time >= BOSS_LIMIT else "Терновник одолел Веспер."
+		reason = "Время дуэли истекло." if throne_time >= BOSS_LIMIT else "Герой пал в бою."
 	hud.show_menu("Победа" if won else "Поражение", reason, ["Сыграть снова"])
 
 
@@ -602,6 +839,7 @@ func _draw() -> void:
 		_draw_throne()
 	else:
 		_draw_grove()
+	_draw_player_effects()
 	for gem in gems:
 		_draw_diamond(gem.pos, 8.0 if gem.value < 20 else 14.0, MINT)
 	if seal_available:
@@ -609,17 +847,11 @@ func _draw() -> void:
 		_draw_diamond(seal_position, 16, GOLD)
 	for shot in shots:
 		if not shot.hostile:
-			draw_line(shot.pos, shot.pos - shot.velocity.normalized() * 19, Color("#bda470"), 3.0, true)
-			_draw_diamond(shot.pos, 4.5, GOLD)
+			draw_line(shot.pos, shot.pos - shot.velocity.normalized() * 19, hero_data.color, 3.0, true)
+			_draw_diamond(shot.pos, 4.5, hero_data.color)
 	for enemy in enemies:
 		_draw_enemy(enemy)
-	var body := Color("#fff7df") if invulnerable > 0.0 else GOLD
-	if dash_time > 0.0:
-		draw_line(player, player - dash_direction * 38.0, GOLD, 7.0, true)
-	draw_circle(player + Vector2(0, 6), 19, INK, true, -1.0, true)
-	draw_circle(player, PLAYER_RADIUS, body, true, -1.0, true)
-	draw_line(player, player + aim * 22.0, body, 4.0, true)
-	draw_circle(player, 5, Color("#63476f"), true, -1.0, true)
+	_draw_player()
 	for shot in shots:
 		if shot.hostile:
 			_draw_diamond(shot.pos, 9, INK)
@@ -631,6 +863,40 @@ func _draw() -> void:
 		draw_line(queen.pos, endpoint, Color("#fff0f4"), 12.0, true)
 	if touch_controls or OS.has_feature("mobile"):
 		_draw_touch()
+
+
+func _draw_player() -> void:
+	var color: Color = hero_data.color
+	var body := Color("#fff7df") if invulnerable > 0.0 else color
+	if dash_time > 0.0:
+		draw_line(player, player - dash_direction * 38.0, color, 7.0, true)
+	draw_circle(player + Vector2(0, 6), 20, INK, true, -1.0, true)
+	match hero:
+		Heroes.Kind.VESPER:
+			draw_circle(player, PLAYER_RADIUS, body, true, -1.0, true)
+			draw_line(player, player + aim * 22.0, body, 4.0, true)
+		Heroes.Kind.GARRUK:
+			draw_circle(player, 16, body, true, -1.0, true)
+			draw_line(player - aim.orthogonal() * 16.0, player + aim.orthogonal() * 16.0, body, 9.0, true)
+			draw_line(player, player + aim * 25.0, body, 6.0, true)
+		Heroes.Kind.MIRA:
+			_draw_diamond(player, 17.0, body)
+			draw_circle(player - aim * 12.0, 7.0, Color("#a99be0"), true, -1.0, true)
+	draw_circle(player, 5, Color("#63476f"), true, -1.0, true)
+
+
+func _draw_player_effects() -> void:
+	for pool in acid_pools:
+		draw_circle(pool.pos, pool.radius, Color(0.19, 0.68, 0.60, 0.11), true, -1.0, true)
+		draw_arc(pool.pos, pool.radius, 0, TAU, 32, Color(0.44, 0.85, 0.73, 0.44), 2.0, true)
+	if slash_time > 0.0:
+		var angle := slash_aim.angle()
+		draw_arc(slash_origin, slash_radius, angle - slash_angle, angle + slash_angle, 24, Color("#dcaa7e"), 6.0, true)
+	if burst_time > 0.0:
+		var color: Color = hero_data.color
+		color.a = burst_time / 0.26
+		for position in burst_positions:
+			draw_arc(position, burst_radius, 0, TAU, 32, color, 5.0, true)
 
 
 func _draw_grove() -> void:
