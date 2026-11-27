@@ -1,6 +1,7 @@
 extends Node3D
 
-const MODEL: PackedScene = preload("res://art/prototype/kaykit-adventurers/Barbarian.glb")
+const WARRIOR_PATH: String = "res://art/heroes/garruk/warrior-godot.glb"
+const FALLBACK_PATH: String = "res://art/prototype/kaykit-adventurers/Barbarian.glb"
 const IDLE: StringName = &"2H_Melee_Idle"
 const RUN: StringName = &"Running_A"
 const SWING: StringName = &"2H_Melee_Attack_Slice"
@@ -13,7 +14,15 @@ var clip: StringName = &""
 
 
 func _ready() -> void:
-	var model: Node3D = MODEL.instantiate() as Node3D
+	var warrior: Node3D = _load_warrior()
+	if warrior != null:
+		warrior.rotation.y = PI
+		add_child(warrior)
+		return
+	var fallback: PackedScene = load(FALLBACK_PATH) as PackedScene
+	if fallback == null:
+		return
+	var model: Node3D = fallback.instantiate() as Node3D
 	model.scale = Vector3.ONE * 0.76
 	model.rotation.y = PI
 	for prop_name: String in UNUSED_PROPS:
@@ -28,7 +37,23 @@ func _ready() -> void:
 	_play(IDLE)
 
 
+func _load_warrior() -> Node3D:
+	if ResourceLoader.exists(WARRIOR_PATH, "PackedScene"):
+		var scene: PackedScene = load(WARRIOR_PATH) as PackedScene
+		if scene != null:
+			return scene.instantiate() as Node3D
+	if not FileAccess.file_exists(WARRIOR_PATH):
+		return null
+	var document: GLTFDocument = GLTFDocument.new()
+	var state: GLTFState = GLTFState.new()
+	if document.append_from_file(WARRIOR_PATH, state) != OK:
+		return null
+	return document.generate_scene(state) as Node3D
+
+
 func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool) -> void:
+	if animator == null:
+		return
 	if fallen:
 		_play(DEATH)
 	elif ramming:
@@ -40,7 +65,8 @@ func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool) -> voi
 
 
 func set_animating(enabled: bool) -> void:
-	animator.speed_scale = 1.0 if enabled else 0.0
+	if animator != null:
+		animator.speed_scale = 1.0 if enabled else 0.0
 
 
 func _play(next_clip: StringName, duration: float = 0.0) -> void:

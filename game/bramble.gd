@@ -48,6 +48,7 @@ const ROGACH_START_SPEED: float = 280.0
 const ROGACH_END_SPEED: float = 560.0
 const ROGACH_TRAVEL: float = (ROGACH_START_SPEED + ROGACH_END_SPEED) * 0.5 * ROGACH_CHARGE_TIME
 const HEALER_COUNT: int = 4
+const HEALER_SPAWN_HP_FRACTION: float = 0.80
 const HEALER_INTERVAL: float = 2.2
 const HEALER_HEAL_FRACTION: float = 0.018
 const HEALER_PULSE_TIME: float = 0.36
@@ -291,6 +292,7 @@ var burst_positions: Array[Vector2] = []
 var burst_radius := 0.0
 var burst_time := 0.0
 var queen: Enemy
+var queen_healers_spawned: bool = false
 var phase := 1
 var phase_three_safe_until := INF
 var intermission := 0.0
@@ -1718,6 +1720,7 @@ func _enter_throne() -> void:
 	barrel_count = 0
 	broken_barrels.clear()
 	queen = _spawn(Foe.QUEEN, CENTER)
+	queen_healers_spawned = false
 	shots.clear()
 	gems.clear()
 	acid_pools.clear()
@@ -1736,9 +1739,8 @@ func _enter_throne() -> void:
 	mine_flash = 0.0
 	heal_feedback_remaining = 0.0
 	seal_available = false
-	_summon_queen_healers()
 	_update_camera()
-	_announce("Сильвария · уничтожь лекарей")
+	_announce("Сильвария")
 
 
 func _update_camera() -> void:
@@ -1772,6 +1774,8 @@ func _update_queen(delta: float) -> void:
 		_update_beam(delta)
 	if intermission > 0.0:
 		return
+	if not queen_healers_spawned and queen.hp <= queen.max_hp * HEALER_SPAWN_HP_FRACTION:
+		_summon_queen_healers()
 	queen.attack -= delta
 	if queen.attack <= 0.0:
 		var count := 7 if phase < 3 else 11
@@ -1782,11 +1786,13 @@ func _update_queen(delta: float) -> void:
 
 
 func _summon_queen_healers() -> void:
+	queen_healers_spawned = true
 	for index: int in HEALER_COUNT:
 		var angle: float = PI * 0.25 + float(index) * TAU / HEALER_COUNT
 		var point: Vector2 = CENTER + Vector2.from_angle(angle) * 130.0
 		var healer: Enemy = _spawn(Foe.HEALER, point)
 		healer.attack = 0.8 + float(index) * 0.28
+	_announce("Сильвария · уничтожь лекарей")
 
 
 func _damage_queen(power: float) -> void:
