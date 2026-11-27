@@ -1,6 +1,7 @@
 extends Control
 
 signal choice_selected(index: int)
+signal audio_level_changed(channel: int, volume: float)
 
 const Heroes = preload("res://game/heroes.gd")
 const Glossary = preload("res://game/glossary.gd")
@@ -142,6 +143,7 @@ var menu := VBoxContainer.new()
 var title := Label.new()
 var subtitle := Label.new()
 var options_row := HBoxContainer.new()
+var volume_panel: PanelContainer
 var results_panel := PanelContainer.new()
 var results_grid := GridContainer.new()
 var details_scroll: ScrollContainer = ScrollContainer.new()
@@ -862,6 +864,52 @@ func show_menu(caption: String, description: String, options: Array[String], ico
 	_open_options()
 
 
+func show_settings(window_mode: String, aim_mode: String, levels: PackedFloat32Array) -> void:
+	show_menu("Настройки", "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел", [
+		"Режим экрана · " + window_mode, "Прицел в начале забега · " + aim_mode, "Назад",
+	], [], true)
+	volume_panel = PanelContainer.new()
+	volume_panel.add_theme_stylebox_override("panel", _throne_frame(THRONE_INK, THRONE_TRIM.darkened(0.25), 1))
+	menu.add_child(volume_panel)
+	menu.move_child(volume_panel, buttons[2].get_index())
+	var controls: VBoxContainer = VBoxContainer.new()
+	controls.add_theme_constant_override("separation", 8)
+	volume_panel.add_child(controls)
+	var heading: Label = _card_label(controls, "Звук", 22, PAPER)
+	heading.add_theme_font_override("font", throne_font)
+	var captions: Array[String] = ["Общая громкость", "Музыка", "Эффекты"]
+	for channel: int in captions.size():
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		controls.add_child(row)
+		_card_label(row, captions[channel], 16, PAPER).custom_minimum_size.x = 152.0
+		var slider: HSlider = HSlider.new()
+		slider.accessibility_name = captions[channel]
+		slider.custom_minimum_size = Vector2(160.0, 26.0)
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.max_value = 100.0
+		slider.step = 1.0
+		slider.value = roundf(levels[channel] * 100.0)
+		var track: StyleBoxFlat = _throne_frame(Color("#281a1b"), THRONE_TRIM.darkened(0.42), 1)
+		track.set_content_margin_all(4.0)
+		slider.add_theme_stylebox_override("slider", track)
+		var fill: StyleBoxFlat = track.duplicate() as StyleBoxFlat
+		fill.bg_color = Color("#714139")
+		fill.border_color = Color("#bd8d64")
+		slider.add_theme_stylebox_override("grabber_area", fill)
+		slider.add_theme_stylebox_override("grabber_area_highlight", fill)
+		row.add_child(slider)
+		var amount: Label = _card_label(row, "%d%%" % roundi(slider.value), 15, GOLD)
+		amount.custom_minimum_size.x = 48.0
+		amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		slider.value_changed.connect(_on_audio_slider_changed.bind(channel, amount))
+
+
+func _on_audio_slider_changed(value: float, channel: int, amount: Label) -> void:
+	amount.text = "%d%%" % roundi(value)
+	audio_level_changed.emit(channel, value / 100.0)
+
+
 func _skill_icon(index: int) -> AtlasTexture:
 	var tile: Vector2i = SKILL_ATLAS.get_size() / 4
 	var icon: AtlasTexture = AtlasTexture.new()
@@ -912,6 +960,10 @@ func _clear_options() -> void:
 	results_panel.hide()
 	map_overlay.hide()
 	details_scroll.hide()
+	if volume_panel != null:
+		menu.remove_child(volume_panel)
+		volume_panel.queue_free()
+		volume_panel = null
 	details_scroll.scroll_vertical = 0
 	for child: Node in details_list.get_children():
 		details_list.remove_child(child)

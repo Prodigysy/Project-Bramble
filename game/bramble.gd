@@ -79,6 +79,7 @@ const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
 const Heroes = preload("res://game/heroes.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const AttackEffects = preload("res://game/attack_effects.gd")
+const GameAudio = preload("res://game/game_audio.gd")
 const Mastery = Heroes.Mastery
 const PICKUP_RANGE := 92.0
 const DRILL_BONUS: float = 0.03
@@ -282,6 +283,8 @@ var slash_radius := 0.0
 var slash_angle := 0.0
 var slash_time := 0.0
 var attack_effects: AttackEffects = AttackEffects.new()
+var game_audio: GameAudio = GameAudio.new()
+var audio_save_timer: Timer = Timer.new()
 var queen: Enemy
 var queen_healers_spawned: bool = false
 var phase := 1
@@ -317,6 +320,11 @@ func _ready() -> void:
 		barrel.healing_barrel = index % 3 == 2
 	_update_camera()
 	hud.choice_selected.connect(_choose)
+	add_child(game_audio)
+	audio_save_timer.one_shot = true
+	audio_save_timer.timeout.connect(_save_settings)
+	add_child(audio_save_timer)
+	hud.audio_level_changed.connect(_on_audio_level_changed)
 	_load_settings()
 	run_history.load_runs()
 	if get_tree().root.has_meta(SELECT_HERO_ON_RELOAD):
@@ -333,12 +341,17 @@ func _reset(select_hero: bool) -> void:
 
 
 func _show_home() -> void:
+	if not audio_save_timer.is_stopped():
+		audio_save_timer.stop()
+		_save_settings()
 	menu = Menu.HOME
+	game_audio.set_menu_music(true)
 	hud.show_home()
 
 
 func _show_hero_selection() -> void:
 	menu = Menu.HERO_SELECT
+	game_audio.set_menu_music(true)
 	hud.show_hero_selection(Heroes.profiles)
 
 
@@ -356,9 +369,7 @@ func _show_settings() -> void:
 	menu = Menu.SETTINGS
 	var window_mode: String = "Полноэкранный" if fullscreen else "Оконный"
 	var aim_mode: String = "Автоприцел" if default_auto_aim else "Прицел мышью"
-	hud.show_menu("Настройки", "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел", [
-		"Режим экрана · " + window_mode, "Прицел в начале забега · " + aim_mode, "Назад",
-	], [], true)
+	hud.show_settings(window_mode, aim_mode, game_audio.levels)
 
 
 func _load_settings() -> void:
@@ -366,6 +377,9 @@ func _load_settings() -> void:
 	if config.load(SETTINGS_PATH) == OK:
 		fullscreen = bool(config.get_value("video", "fullscreen", false))
 		default_auto_aim = bool(config.get_value("controls", "auto_aim", true))
+		for index: int in GameAudio.SETTINGS_KEYS.size():
+			var level: float = float(config.get_value("audio", GameAudio.SETTINGS_KEYS[index], game_audio.levels[index]))
+			game_audio.set_level(index, level)
 	auto_aim = default_auto_aim
 	_apply_window_mode()
 
@@ -381,9 +395,16 @@ func _save_settings() -> void:
 	var config: ConfigFile = ConfigFile.new()
 	config.set_value("video", "fullscreen", fullscreen)
 	config.set_value("controls", "auto_aim", default_auto_aim)
+	for index: int in GameAudio.SETTINGS_KEYS.size():
+		config.set_value("audio", GameAudio.SETTINGS_KEYS[index], game_audio.levels[index])
 	var result: Error = config.save(SETTINGS_PATH)
 	if result != OK:
 		push_warning("Не удалось сохранить настройки: %s" % error_string(result))
+
+
+func _on_audio_level_changed(channel: int, volume: float) -> void:
+	game_audio.set_level(channel, volume)
+	audio_save_timer.start(0.24)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -446,6 +467,7 @@ func _pause() -> void:
 
 
 func _choose(index: int) -> void:
+	game_audio.play(GameAudio.Cue.MENU_CONFIRM)
 	if menu == Menu.RESULT:
 		_reset(index == 0)
 		return
@@ -543,6 +565,7 @@ func _choose(index: int) -> void:
 
 func _resume_play() -> void:
 	menu = Menu.NONE
+	game_audio.set_menu_music(false)
 	_update_combat_stats()
 	hud.overlay.hide()
 	_refresh_hud(true)
@@ -754,6 +777,7 @@ func _start_dash(direction: Vector2) -> void:
 
 func _fire_darts() -> void:
 	fire_cooldown = combat_stats.interval
+	game_audio.play(GameAudio.Cue.DART_SHOT)
 	_fire_thorn_volley()
 	var count: int = combat_stats.count
 	var edge_hits: Array[Enemy] = []
@@ -824,11 +848,13 @@ func _swing() -> void:
 			if enemy.hp < before:
 				var direction: Vector2 = aim if offset.is_zero_approx() else offset.normalized()
 				attack_effects.add_impact(AttackEffects.Kind.GLAIVE, enemy.pos - direction * minf(10.0, enemy.radius * 0.5), direction)
+				game_audio.play(GameAudio.Cue.GLAIVE_HIT)
 			did_hit = true
 	if not did_hit and auto_aim:
 		fire_cooldown = 0.07
 		return
 	fire_cooldown = combat_stats.interval
+	game_audio.play(GameAudio.Cue.GLAIVE_SWING)
 	_fire_thorn_volley()
 	slash_origin = player
 	slash_aim = aim
@@ -874,6 +900,7 @@ func _add_acid(position: Vector2) -> void:
 	var pool: AcidPool = AcidPool.new(position, combat_stats.radius, combat_stats.duration, combat_stats.damage)
 	pool.upgrade_power = maxf(0.0, pool.damage - base_combat_stats.damage)
 	acid_pools.append(pool)
+	game_audio.play(GameAudio.Cue.FLASK_BREAK)
 	attack_effects.add_impact(AttackEffects.Kind.ACID_SPLASH, position, Vector2.RIGHT, pool.radius)
 
 
@@ -927,6 +954,7 @@ func _update_acid(delta: float) -> void:
 				_damage_enemy(index, pool.damage, pool.damage_skill)
 			if enemy.hp < before:
 				attack_effects.add_impact(AttackEffects.Kind.ACID_TICK, enemy.pos, Vector2.RIGHT, enemy.radius)
+				game_audio.play(GameAudio.Cue.ACID_TICK)
 
 
 func _detonate_pools() -> void:
@@ -1163,15 +1191,19 @@ func _update_enemies(delta: float) -> void:
 
 
 func _start_enemy_windup(enemy: Enemy, direction: Vector2, distance: float) -> bool:
+	var cue_pitch: float = 1.0
 	if enemy.kind == Foe.SHOOTER and distance <= SHOOTER_RANGE:
 		enemy.windup = SHOOTER_WINDUP
 	elif enemy.kind == Foe.GOLEM and distance <= GOLEM_REACH:
 		enemy.windup = GOLEM_WINDUP
+		cue_pitch = 0.63
 	elif enemy.kind == Foe.ROGACH and distance <= ROGACH_RANGE:
 		enemy.windup = ROGACH_WINDUP
+		cue_pitch = 0.79
 	else:
 		return false
 	enemy.attack_direction = direction if direction != Vector2.ZERO else Vector2.DOWN
+	game_audio.play(GameAudio.Cue.DANGER_CHARGE, cue_pitch)
 	return true
 
 
@@ -1279,6 +1311,8 @@ func _update_shots(delta: float) -> void:
 					var effect: AttackEffects.Kind = AttackEffects.Kind.CRITICAL_DART if shot.critical else AttackEffects.Kind.DART
 					var contact: Vector2 = Geometry2D.get_closest_point_to_segment(enemy.pos, previous, shot.pos)
 					attack_effects.add_impact(effect, contact, shot.velocity.normalized())
+					var cue: GameAudio.Cue = GameAudio.Cue.DART_CRITICAL if shot.critical else GameAudio.Cue.DART_HIT
+					game_audio.play(cue)
 				if shot.outer_dart and shot.edge_volley.size() < 2 and enemy not in shot.edge_volley and enemy.kind not in [Foe.ROOT, Foe.BARREL, Foe.QUEEN]:
 					shot.edge_volley.append(enemy)
 					shot.outer_dart = false
@@ -1532,6 +1566,7 @@ func _can_take_damage() -> bool:
 func _hurt(damage: float, source: String = "") -> void:
 	if _can_take_damage():
 		hp = maxf(0.0, hp - maxf(1.0, damage - hero_data.armor))
+		game_audio.play(GameAudio.Cue.PLAYER_HURT)
 		if hp == 0.0:
 			defeat_cause = source
 		invulnerable = 0.65
@@ -1864,6 +1899,7 @@ func _update_beam(delta: float) -> void:
 			if beam_direction == Vector2.ZERO:
 				beam_direction = Vector2.DOWN
 			beam_charge = 1.25
+			game_audio.play(GameAudio.Cue.DANGER_CHARGE, 0.51)
 
 
 func _announce(content: String) -> void:
