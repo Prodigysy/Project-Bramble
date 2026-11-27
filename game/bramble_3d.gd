@@ -284,7 +284,7 @@ func _draw_projected_combat() -> void:
 		_ring(ALTAR, ALTAR_RADIUS, GOLD, 2.5)
 	if seal_available:
 		_ring(seal_position, 24.0, GOLD, 3.0)
-	_draw_support_links(screen_effects, true)
+	_draw_enemy_support(screen_effects, true)
 	for pool: AcidPool in acid_pools:
 		_ring(pool.pos, pool.radius, Color(MINT, 0.67), 2.0)
 		if pool.strip:

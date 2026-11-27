@@ -33,6 +33,7 @@ const CRAWLER_REACH: float = 42.0
 const CRAWLER_PACK_RADIUS: float = 76.0
 const CRAWLER_PACK_ALLIES: int = 2
 const CRAWLER_PACK_DAMAGE_FACTOR: float = 0.50
+const CRAWLER_PACK_COLOR: Color = Color("#f1ad55")
 const GOLEM_START := 115.0
 const SHOOTER_WINDUP: float = 0.32
 const SHOOTER_RANGE: float = 440.0
@@ -1948,7 +1949,7 @@ func _draw() -> void:
 			draw_line(shot.pos, shot.pos - shot.velocity.normalized() * 19, hero_data.color, 3.0, true)
 			_draw_diamond(shot.pos, 4.5, hero_data.color)
 	_draw_enemy_warnings()
-	_draw_support_links(self)
+	_draw_enemy_support(self)
 	for enemy in enemies:
 		_draw_enemy(enemy)
 	_draw_player()
@@ -2334,12 +2335,19 @@ func _draw_enemy(enemy: Enemy) -> void:
 				draw_rect(Rect2(start, Vector2(56 * enemy.hp / enemy.max_hp, 5)), GOLD)
 
 
-func _draw_support_links(canvas: Node2D, projected: bool = false) -> void:
+func _draw_enemy_support(canvas: Node2D, projected: bool = false) -> void:
 	for enemy: Enemy in enemies:
 		var protected: bool = _is_protected(enemy)
-		if not protected and enemy.kind != Foe.GUARDIAN and enemy.kind != Foe.HEALER:
+		var pack_guard: bool = enemy.kind == Foe.CRAWLER and _crawler_in_pack(enemy)
+		if not protected and not pack_guard and enemy.kind != Foe.GUARDIAN and enemy.kind != Foe.HEALER:
 			continue
 		var point: Vector2 = _warning_point(enemy.pos, projected)
+		if pack_guard:
+			var radius: float = enemy.radius + 6.0
+			if projected:
+				radius = point.distance_to(_project_position(enemy.pos + Vector2(radius, 0.0)))
+			canvas.draw_arc(point, radius, 0.0, TAU, 24, INK, 4.5, true)
+			canvas.draw_arc(point, radius, 0.0, TAU, 24, CRAWLER_PACK_COLOR, 2.0, true)
 		if protected:
 			var guardian: Vector2 = _warning_point(enemy.protected_by.pos, projected)
 			canvas.draw_line(guardian, point, Color("#29223e"), 5.0, true)
