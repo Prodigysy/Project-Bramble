@@ -1,4 +1,5 @@
-extends Node2D
+@abstract
+extends Node3D
 
 enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT, ROGACH, HEALER }
@@ -54,7 +55,6 @@ const HEALER_INTERVAL: float = 2.2
 const HEALER_HEAL_FRACTION: float = 0.018
 const HEALER_PULSE_TIME: float = 0.36
 const SLASH_DURATION: float = 0.19
-const BARREL_SPLINTER_DURATION: float = 0.32
 const RAM_IMPACT_DURATION: float = 0.25
 const HEAL_FEEDBACK_DURATION: float = 0.65
 const WAVES := [
@@ -77,7 +77,6 @@ const SETTINGS_PATH: String = "user://settings.cfg"
 const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
 const Heroes = preload("res://game/heroes.gd")
 const RunSkills = preload("res://game/run_skills.gd")
-const HeroVisual = preload("res://game/hero_visual.gd")
 const AttackEffects = preload("res://game/attack_effects.gd")
 const Mastery = Heroes.Mastery
 const PICKUP_RANGE := 92.0
@@ -119,14 +118,6 @@ class Enemy:
 		max_hp = health
 		radius = size
 		speed = pace
-
-
-class BarrelDebris:
-	var position: Vector2
-	var remaining: float = BARREL_SPLINTER_DURATION
-
-	func _init(origin: Vector2) -> void:
-		position = origin
 
 
 class RamImpact:
@@ -202,11 +193,7 @@ class AcidPool:
 
 
 @onready var hud: HUD = $Interface/HUD
-@onready var camera: Camera2D = $Camera
-@onready var grove_map: Node2D = $GroveMap
-@onready var grove_encounters: GroveEncounters = $GroveMap/Encounters
-@onready var garruk_visual: HeroVisual = $GarrukVisual
-@onready var combat_foreground: Node2D = $CombatForeground
+var grove_encounters: GroveEncounters = GroveEncounters.new()
 var rng := RandomNumberGenerator.new()
 var stage: Stage = Stage.GROVE
 var menu: Menu = Menu.HOME
@@ -214,7 +201,6 @@ var default_auto_aim: bool = true
 var fullscreen: bool = false
 var player := GroveMap.SPAWN
 var barrel_count := 0
-var broken_barrels: Array[BarrelDebris] = []
 var aim := Vector2.RIGHT
 var dash_direction := Vector2.RIGHT
 var hero: Heroes.Kind = Heroes.Kind.VESPER
@@ -260,13 +246,9 @@ var roots_pos: Vector2 = Vector2.ZERO
 var roots_left: float = 0.0
 var spore_pending: bool = false
 var spore_point: Vector2 = Vector2.ZERO
-var spore_flash: float = 0.0
 var chain_origin: Enemy
-var chain_lines: PackedVector2Array = []
-var chain_flash: float = 0.0
 var mine_pos: Vector2 = Vector2.ZERO
 var mine_left: float = 0.0
-var mine_flash: float = 0.0
 var fused := false
 var mutated := false
 var seal_available := false
@@ -293,9 +275,6 @@ var slash_radius := 0.0
 var slash_angle := 0.0
 var slash_time := 0.0
 var attack_effects: AttackEffects = AttackEffects.new()
-var burst_positions: Array[Vector2] = []
-var burst_radius := 0.0
-var burst_time := 0.0
 var queen: Enemy
 var queen_healers_spawned: bool = false
 var phase := 1
@@ -322,8 +301,6 @@ var touch_controls := false
 
 func _ready() -> void:
 	_update_combat_stats()
-	combat_foreground.draw.connect(_draw_combat_foreground)
-	garruk_visual.texture_changed.connect(_queue_combat_redraw)
 	grove_encounters.spawn_requested.connect(_spawn_district_foe)
 	grove_encounters.reward_requested.connect(_add_gem)
 	grove_encounters.notice_requested.connect(_announce)
@@ -513,8 +490,6 @@ func _choose(index: int) -> void:
 			return
 		hero = Heroes.Kind.values()[index]
 		hero_data = Heroes.profile(hero)
-		garruk_visual.position = player
-		garruk_visual.visible = hero == Heroes.Kind.GARRUK
 		max_hp = hero_data.health
 		hp = max_hp
 	elif menu == Menu.UPGRADE:
@@ -583,13 +558,10 @@ func _equip_common(skill: RunSkills.Kind, slot: int = -1) -> bool:
 			RunSkills.Kind.MINE:
 				mine_left = 0.0
 				roots_left = 0.0
-				mine_flash = 0.0
 			RunSkills.Kind.SPORES:
 				spore_pending = false
-				spore_flash = 0.0
 			RunSkills.Kind.CHAIN:
 				chain_origin = null
-				chain_flash = 0.0
 			RunSkills.Kind.FROST:
 				for enemy: Enemy in enemies:
 					enemy.frost_mark = false
@@ -610,16 +582,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		throne_time += delta
 	run_skills.tick(delta)
-	for debris: BarrelDebris in broken_barrels:
-		debris.remaining = maxf(0.0, debris.remaining - delta)
 	heal_feedback_remaining = maxf(0.0, heal_feedback_remaining - delta)
 	_update_ram_feedback(delta)
 	attack_effects.advance(delta)
 	_refresh_guardian_links()
-	var previous_position: Vector2 = player
 	_update_player(delta)
-	if hero == Heroes.Kind.GARRUK:
-		garruk_visual.update_pose(player - previous_position, delta, slash_aim, slash_time / SLASH_DURATION)
 	_update_acid(delta)
 	if stage == Stage.GROVE:
 		_update_grove(delta)
@@ -639,14 +606,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		_collect(delta)
 	banner_time = maxf(0.0, banner_time - delta)
-	garruk_visual.position = player
 	_refresh_hud()
 	_queue_combat_redraw()
 
 
-func _queue_combat_redraw() -> void:
-	queue_redraw()
-	combat_foreground.queue_redraw()
+@abstract func _queue_combat_redraw() -> void
 
 
 func _update_player(delta: float) -> void:
@@ -664,7 +628,6 @@ func _update_player(delta: float) -> void:
 	dash_time = maxf(0.0, dash_time - delta)
 	invulnerable = maxf(0.0, invulnerable - delta)
 	slash_time = maxf(0.0, slash_time - delta)
-	burst_time = maxf(0.0, burst_time - delta)
 	if (Input.is_action_just_pressed("dash") or touch_dash) and dash_cooldown <= 0.0:
 		var dash_aim: Vector2 = aim
 		if axis != Vector2.ZERO:
@@ -677,7 +640,7 @@ func _update_player(delta: float) -> void:
 	touch_dash = false
 	var gale: float = RunSkills.GALE_BONUS if run_skills.ranks[RunSkills.Kind.GALE] > 0 and run_skills.gale_left > 0.0 else 0.0
 	var speed: float = hero_data.speed * (1.0 + gale)
-	if grove_map.visible:
+	if queen == null:
 		speed *= GroveMap.movement_factor(player)
 	var movement := dash_direction * 780.0 if dash_time > 0.0 else axis * speed
 	var previous := player
@@ -725,7 +688,7 @@ func _update_player(delta: float) -> void:
 
 
 func _visible_target(max_distance: float = INF) -> Enemy:
-	var visible_area: Rect2 = get_viewport_rect()
+	var visible_area: Rect2 = get_viewport().get_visible_rect()
 	var best: float = max_distance
 	var target: Enemy
 	for enemy: Enemy in enemies:
@@ -738,12 +701,10 @@ func _visible_target(max_distance: float = INF) -> Enemy:
 	return target
 
 
-func _aim_position() -> Vector2:
-	return get_global_mouse_position()
+@abstract func _aim_position() -> Vector2
 
 
-func _project_position(point: Vector2) -> Vector2:
-	return get_global_transform_with_canvas() * point
+@abstract func _project_position(point: Vector2) -> Vector2
 
 
 func _target_distance(enemy: Enemy) -> float:
@@ -952,14 +913,13 @@ func _update_acid(delta: float) -> void:
 
 
 func _detonate_pools() -> void:
-	burst_positions.clear()
+	var burst_positions: Array[Vector2] = []
 	for pool: AcidPool in acid_pools:
 		burst_positions.append(pool.pos)
 	acid_pools.clear()
 	if burst_positions.is_empty():
 		return
-	burst_radius = combat_stats.burst_radius
-	burst_time = 0.26
+	var burst_radius: float = combat_stats.burst_radius
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy: Enemy = enemies[index]
 		for center: Vector2 in burst_positions:
@@ -1432,13 +1392,9 @@ func _push_small_foe(enemy: Enemy, motion: Vector2) -> void:
 
 
 func _update_common_effects(delta: float) -> void:
-	spore_flash = maxf(0.0, spore_flash - delta)
-	chain_flash = maxf(0.0, chain_flash - delta)
-	mine_flash = maxf(0.0, mine_flash - delta)
 	if spore_pending:
 		spore_pending = false
 		if run_skills.ranks[RunSkills.Kind.SPORES] > 0:
-			spore_flash = 0.22
 			_common_area(spore_point, RunSkills.SPORE_RADIUS[run_skills.ranks[RunSkills.Kind.SPORES]], RunSkills.SPORE_DAMAGE, RunSkills.Kind.SPORES)
 	if chain_origin != null:
 		_apply_chain()
@@ -1461,7 +1417,6 @@ func _apply_chain() -> void:
 	var visited: Array[Enemy] = [chain_origin]
 	var origin: Vector2 = chain_origin.pos
 	chain_origin = null
-	chain_lines.clear()
 	for jump in run_skills.ranks[RunSkills.Kind.CHAIN]:
 		var nearest: float = RunSkills.CHAIN_RANGE * RunSkills.CHAIN_RANGE
 		var target_index: int = -1
@@ -1477,11 +1432,8 @@ func _apply_chain() -> void:
 			break
 		var target: Enemy = enemies[target_index]
 		visited.append(target)
-		chain_lines.append(origin)
-		chain_lines.append(target.pos)
 		origin = target.pos
 		_damage_enemy(target_index, RunSkills.CHAIN_DAMAGE, RunSkills.NAMES[RunSkills.Kind.CHAIN], false)
-	chain_flash = 0.20
 
 
 func _orbit_point(index: int) -> Vector2:
@@ -1526,7 +1478,6 @@ func _update_mine(delta: float) -> void:
 	for enemy: Enemy in enemies:
 		if enemy.kind not in [Foe.BARREL, Foe.ROOT] and enemy.pos.distance_to(mine_pos) <= 32.0 + enemy.radius:
 			mine_left = 0.0
-			mine_flash = 0.25
 			if rank == 2:
 				roots_pos = mine_pos
 				roots_left = 1.6
@@ -1580,7 +1531,6 @@ func _reward(enemy: Enemy) -> void:
 		return
 	if enemy.kind == Foe.BARREL:
 		barrel_count -= 1
-		broken_barrels.append(BarrelDebris.new(enemy.pos))
 		_add_gem(enemy.pos, 6, 15.0 if enemy.healing_barrel else 0.0)
 		return
 	if enemy.district_objective:
@@ -1745,7 +1695,6 @@ func _enter_throne() -> void:
 	player = CENTER + Vector2(0, 207)
 	enemies.clear()
 	barrel_count = 0
-	broken_barrels.clear()
 	queen = _spawn(Foe.QUEEN, CENTER)
 	queen_healers_spawned = false
 	shots.clear()
@@ -1759,32 +1708,15 @@ func _enter_throne() -> void:
 	shadow_pending = false
 	roots_left = 0.0
 	spore_pending = false
-	spore_flash = 0.0
 	chain_origin = null
-	chain_lines.clear()
-	chain_flash = 0.0
 	mine_left = 0.0
-	mine_flash = 0.0
 	heal_feedback_remaining = 0.0
 	seal_available = false
 	_update_camera()
 	_announce("Сильвария")
 
 
-func _update_camera() -> void:
-	grove_map.visible = queen == null
-	var zoom: float = GROVE_ZOOM if grove_map.visible else THRONE_ZOOM
-	if not is_equal_approx(camera.zoom.x, zoom):
-		camera.zoom = Vector2.ONE * zoom
-	var half_view: Vector2 = HALF_SCREEN / zoom
-	var hud_offset: Vector2 = Vector2(0.0, HUD_MARGIN / zoom)
-	if grove_map.visible:
-		var nearest: Vector2 = GROVE.position + half_view - hud_offset
-		var farthest: Vector2 = GROVE.end - half_view
-		camera.position = player.clamp(nearest, farthest)
-	else:
-		camera.position = CENTER - hud_offset * 0.5
-	camera.force_update_scroll()
+@abstract func _update_camera() -> void
 
 
 func _update_queen(delta: float) -> void:
@@ -1952,154 +1884,28 @@ func _finish(won: bool) -> void:
 	hud.show_results(record)
 
 
-func _draw() -> void:
-	if stage == Stage.THRONE or stage == Stage.WON or (stage == Stage.LOST and queen != null):
-		draw_rect(Rect2(Vector2.ZERO, HALF_SCREEN * 2.0), Color("#0c1018"))
-		_draw_throne()
-	else:
-		_draw_grove()
-	_draw_player_effects()
-	for gem in gems:
-		_draw_diamond(gem.pos, 8.0 if gem.value < 20 else 14.0, MINT)
-		if gem.healing > 0.0:
-			draw_line(gem.pos - Vector2(4, 0), gem.pos + Vector2(4, 0), INK, 2.0, true)
-			draw_line(gem.pos - Vector2(0, 4), gem.pos + Vector2(0, 4), INK, 2.0, true)
-	if seal_available:
-		draw_arc(seal_position, 23, 0, TAU, 24, GOLD, 2.0, true)
-		_draw_diamond(seal_position, 16, GOLD)
-	for shot in shots:
-		if not shot.hostile and not shot.dart_effect:
-			draw_line(shot.pos, shot.pos - shot.velocity.normalized() * 19, hero_data.color, 3.0, true)
-			_draw_diamond(shot.pos, 4.5, hero_data.color)
-	_draw_enemy_warnings()
-	_draw_enemy_support(self)
-	for enemy in enemies:
-		_draw_enemy(enemy)
-	_draw_player()
-
-
-func _draw_combat_foreground() -> void:
-	if garruk_visual.visible and garruk_visual.texture != null:
-		var color: Color = Color("#fff7df") if invulnerable > 0.0 else hero_data.color
-		var direction: Vector2 = slash_aim if slash_time > 0.0 else aim
-		combat_foreground.draw_line(player + direction * 19.0, player + direction * 29.0, color, 4.0, true)
-		if invulnerable > 0.0:
-			combat_foreground.draw_arc(player + Vector2(0, 6), 20.0, 0, TAU, 24, color, 2.0, true)
-	_draw_ram_feedback()
-	_draw_heal_feedback()
-	_draw_common_skill_feedback()
-	_draw_attack_feedback(combat_foreground)
-	for shot in shots:
-		if shot.hostile:
-			if shot.source == SHOOTER_HIT_SOURCE:
-				var tail: Vector2 = shot.pos - shot.velocity.normalized() * 16.0
-				combat_foreground.draw_line(tail, shot.pos, INK, 6.0, true)
-				combat_foreground.draw_line(tail, shot.pos, DANGER, 3.0, true)
-			else:
-				_draw_diamond(shot.pos, 9, INK, combat_foreground)
-				_draw_diamond(shot.pos, 7, DANGER, combat_foreground)
-				combat_foreground.draw_circle(shot.pos, 2.6, Color.WHITE, true, -1.0, true)
-	if stage == Stage.THRONE and beam_flash > 0.0:
-		var endpoint := queen.pos + beam_direction * beam_length
-		combat_foreground.draw_line(queen.pos, endpoint, DANGER, 54.0, true)
-		combat_foreground.draw_line(queen.pos, endpoint, Color("#fff0f4"), 12.0, true)
-	if touch_controls or OS.has_feature("mobile"):
-		_draw_touch()
-	if stage in [Stage.GROVE, Stage.PORTAL]:
-		_draw_navigation()
-
-
-func _draw_common_skill_feedback() -> void:
-	if spore_flash > 0.0 and run_skills.ranks[RunSkills.Kind.SPORES] > 0:
-		combat_foreground.draw_arc(spore_point, RunSkills.SPORE_RADIUS[run_skills.ranks[RunSkills.Kind.SPORES]], 0.0, TAU, 24, Color(MINT, spore_flash / 0.22), 3.0)
-	if chain_flash > 0.0 and not chain_lines.is_empty():
-		combat_foreground.draw_multiline(chain_lines, Color("#92ccee"), 3.0)
-	for index in run_skills.ranks[RunSkills.Kind.ORBIT]:
-		_draw_diamond(_orbit_point(index), 7.0, GOLD, combat_foreground)
-	if combat_stats.sword_radius > 0.0:
-		for index in 2:
-			var direction: Vector2 = _sword_direction(index)
-			var center: Vector2 = player + direction * combat_stats.sword_radius
-			combat_foreground.draw_line(center - direction * 14.0, center + direction * 18.0, SWORD_EDGE, 6.0, true)
-			combat_foreground.draw_line(center - direction * 10.0 - direction.orthogonal() * 8.0, center - direction * 10.0 + direction.orthogonal() * 8.0, GOLD, 4.0, true)
-	if run_skills.ranks[RunSkills.Kind.MINE] > 0:
-		if mine_left > 0.0:
-			_draw_diamond(mine_pos, 9.0, MINT if mine_left <= 5.0 else WARD, combat_foreground)
-		if mine_flash > 0.0:
-			combat_foreground.draw_arc(mine_pos, RunSkills.MINE_RADIUS, 0.0, TAU, 28, MINT, 4.0)
-		if roots_left > 0.0:
-			combat_foreground.draw_circle(roots_pos, RunSkills.MINE_RADIUS, Color(0.28, 0.65, 0.36, 0.18))
-	if shadow_pending:
-		_draw_diamond(shadow_position, 13.0, WARD, combat_foreground)
-	for enemy: Enemy in enemies:
-		if enemy.frost_mark and run_skills.ranks[RunSkills.Kind.FROST] > 0:
-			_draw_diamond(enemy.pos - Vector2(0.0, enemy.radius + 12.0), 5.0, Color("#9ee8ff"), combat_foreground)
-
-
-func _draw_ram_feedback() -> void:
+func _draw_ram_feedback(canvas: CanvasItem) -> void:
 	for impact: RamImpact in ram_impacts:
 		var fraction: float = impact.remaining / RAM_IMPACT_DURATION
 		var distance: float = lerpf(24.0, 5.0, fraction)
 		for tilt: float in [-0.65, 0.0, 0.65]:
 			var direction: Vector2 = Vector2.from_angle(impact.angle + tilt)
 			var tip: Vector2 = impact.position + direction * distance
-			var start: Vector2 = tip - direction * 7.0
-			combat_foreground.draw_line(start, tip, Color(INK, fraction), 5.0, true)
-			combat_foreground.draw_line(start, tip, Color(GOLD, fraction), 2.5, true)
+			var screen_start: Vector2 = _project_position(tip - direction * 7.0)
+			var screen_tip: Vector2 = _project_position(tip)
+			canvas.draw_line(screen_start, screen_tip, Color(INK, fraction), 5.0, true)
+			canvas.draw_line(screen_start, screen_tip, Color(GOLD, fraction), 2.5, true)
 
 
-func _draw_heal_feedback() -> void:
+func _draw_heal_feedback(canvas: CanvasItem) -> void:
 	if heal_feedback_remaining <= 0.0:
 		return
 	var fraction: float = heal_feedback_remaining / HEAL_FEEDBACK_DURATION
-	var label_position: Vector2 = player + Vector2(21.0, -30.0 - 21.0 * (1.0 - fraction))
+	var label_position: Vector2 = _project_position(player) + Vector2(21.0, -30.0 - 21.0 * (1.0 - fraction))
 	var opacity: float = minf(1.0, fraction * 2.5)
 	var font: Font = ThemeDB.fallback_font
-	combat_foreground.draw_string_outline(font, label_position, "+HP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, 5, Color(INK, opacity))
-	combat_foreground.draw_string(font, label_position, "+HP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, Color(MINT, opacity))
-
-
-func _draw_player() -> void:
-	var color: Color = hero_data.color
-	var body := Color("#fff7df") if invulnerable > 0.0 else color
-	if dash_time > 0.0:
-		draw_line(player, player - dash_direction * 38.0, color, 7.0, true)
-	if hero == Heroes.Kind.GARRUK and garruk_visual.texture != null:
-		draw_set_transform(player + Vector2(0, 2), 0.0, Vector2(1, 0.42))
-		draw_circle(Vector2.ZERO, 17, Color(INK, 0.68), true, -1.0, true)
-		draw_set_transform(Vector2.ZERO)
-		return
-	draw_circle(player + Vector2(0, 6), 20, INK, true, -1.0, true)
-	match hero:
-		Heroes.Kind.VESPER:
-			draw_circle(player, PLAYER_RADIUS, body, true, -1.0, true)
-			draw_line(player, player + aim * 22.0, body, 4.0, true)
-		Heroes.Kind.GARRUK:
-			draw_circle(player, 16, body, true, -1.0, true)
-			draw_line(player - aim.orthogonal() * 16.0, player + aim.orthogonal() * 16.0, body, 9.0, true)
-			draw_line(player, player + aim * 25.0, body, 6.0, true)
-		Heroes.Kind.MIRA:
-			_draw_diamond(player, 17.0, body)
-			draw_circle(player - aim * 12.0, 7.0, Color("#a99be0"), true, -1.0, true)
-	draw_circle(player, 5, Color("#63476f"), true, -1.0, true)
-
-
-func _draw_player_effects() -> void:
-	for pool: AcidPool in acid_pools:
-		if pool.strip:
-			draw_line(pool.pos, pool.end, Color(0.25, 0.78, 0.60, 0.26), pool.radius * 2.0, true)
-			draw_circle(pool.pos, pool.radius, Color(0.25, 0.78, 0.60, 0.20))
-			draw_circle(pool.end, pool.radius, Color(0.25, 0.78, 0.60, 0.20))
-			continue
-		draw_circle(pool.pos, pool.radius, Color(0.19, 0.68, 0.60, 0.11), true, -1.0, true)
-		draw_arc(pool.pos, pool.radius, 0, TAU, 32, Color(0.44, 0.85, 0.73, 0.44), 2.0, true)
-	if slash_time > 0.0:
-		AttackEffects.draw_glaive(self, slash_origin, slash_aim, slash_radius, slash_angle, slash_time / SLASH_DURATION)
-	if burst_time > 0.0:
-		var color: Color = hero_data.color
-		color.a = burst_time / 0.26
-		for position in burst_positions:
-			draw_arc(position, burst_radius, 0, TAU, 32, color, 5.0, true)
+	canvas.draw_string_outline(font, label_position, "+HP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, 5, Color(INK, opacity))
+	canvas.draw_string(font, label_position, "+HP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, Color(MINT, opacity))
 
 
 func _draw_attack_feedback(canvas: CanvasItem, ground: Callable = Callable(), air: Callable = Callable()) -> void:
@@ -2109,158 +1915,30 @@ func _draw_attack_feedback(canvas: CanvasItem, ground: Callable = Callable(), ai
 	attack_effects.draw_impacts(canvas, ground, air)
 
 
-func _draw_enemy_warnings() -> void:
-	for enemy: Enemy in enemies:
-		if enemy.windup <= 0.0:
-			continue
-		if enemy.kind == Foe.SHOOTER:
-			_draw_shooter_warning(enemy)
-		elif enemy.kind == Foe.GOLEM:
-			_draw_golem_sector(self, enemy.pos, enemy.attack_direction, 0.46 + (1.0 - enemy.windup / GOLEM_WINDUP) * 0.54)
-		elif enemy.kind == Foe.ROGACH:
-			_draw_rogach_lane(self, enemy)
-	if sweep_flash > 0.0:
-		_draw_golem_sector(self, sweep_pos, sweep_direction, sweep_flash / GOLEM_IMPACT_TIME)
-
-
-func _draw_shooter_warning(enemy: Enemy) -> void:
-	var progress := 1.0 - enemy.windup / SHOOTER_WINDUP
-	var direction := enemy.attack_direction
-	var start := enemy.pos + direction * 16.0
-	var tip := enemy.pos + direction * SHOOTER_RANGE
-	var accent := Color("#ff9db1").lerp(Color("#fff0f4"), progress)
-	draw_line(start, tip, INK, 7.0, true)
-	draw_line(start, tip, DANGER, 2.5, true)
-	var wing := direction.orthogonal() * 6.0
-	for distance in range(45, int(SHOOTER_RANGE), 34):
-		var point := enemy.pos + direction * float(distance)
-		var back := point - direction * 9.0
-		var chevron := PackedVector2Array([back - wing, point, back + wing])
-		draw_polyline(chevron, INK, 5.0, true)
-		draw_polyline(chevron, accent, 2.5, true)
-
-
-func _warning_point(point: Vector2, projected: bool) -> Vector2:
-	return _project_position(point) if projected else point
-
-
-func _draw_golem_sector(canvas: Node2D, origin: Vector2, facing: Vector2, strength: float, projected: bool = false) -> void:
-	var center: Vector2 = _warning_point(origin, projected)
+func _draw_golem_sector(canvas: Node2D, origin: Vector2, facing: Vector2, strength: float) -> void:
+	var center: Vector2 = _project_position(origin)
 	var fan: PackedVector2Array = [center]
 	var angle: float = facing.angle()
 	for index: int in 25:
 		var heading: float = angle + lerpf(-GOLEM_HALF_ANGLE, GOLEM_HALF_ANGLE, float(index) / 24.0)
-		fan.append(_warning_point(origin + Vector2.from_angle(heading) * GOLEM_REACH, projected))
+		fan.append(_project_position(origin + Vector2.from_angle(heading) * GOLEM_REACH))
 	canvas.draw_colored_polygon(fan, Color(DANGER, strength * 0.18))
 	fan.append(center)
 	canvas.draw_polyline(fan, Color(INK, strength), 6.0, true)
 	canvas.draw_polyline(fan, Color(DANGER, strength), 3.0, true)
 
 
-func _draw_rogach_lane(canvas: Node2D, enemy: Enemy, projected: bool = false) -> void:
+func _draw_rogach_lane(canvas: Node2D, enemy: Enemy) -> void:
 	var edge: Vector2 = enemy.attack_direction.orthogonal() * (enemy.radius + PLAYER_RADIUS)
 	var finish: Vector2 = enemy.pos + enemy.attack_direction * ROGACH_TRAVEL
 	var path: PackedVector2Array = [
-		_warning_point(enemy.pos + edge, projected), _warning_point(finish + edge, projected),
-		_warning_point(finish - edge, projected), _warning_point(enemy.pos - edge, projected),
+		_project_position(enemy.pos + edge), _project_position(finish + edge),
+		_project_position(finish - edge), _project_position(enemy.pos - edge),
 	]
 	var progress: float = 1.0 - enemy.windup / ROGACH_WINDUP
 	canvas.draw_colored_polygon(path, Color(GOLD, 0.10 + progress * 0.21))
 	path.append(path[0])
 	canvas.draw_polyline(path, Color(GOLD, 0.55 + progress * 0.45), 2.5, true)
-
-
-func _draw_grove() -> void:
-	for debris: BarrelDebris in broken_barrels:
-		_draw_barrel_debris(debris)
-	var altar_color := GOLD if time >= 26.0 and not altar_done else Color("#64726d")
-	draw_circle(ALTAR, ALTAR_RADIUS, Color("#25383b"), true, -1.0, true)
-	draw_arc(ALTAR, ALTAR_RADIUS, 0, TAU, 64, altar_color, 2.0, true)
-	for index in 8:
-		var direction := Vector2.from_angle(index * TAU / 8.0)
-		draw_line(ALTAR + direction * 39.0, ALTAR + direction * 58.0, altar_color, 2.0, true)
-	draw_arc(ALTAR, ALTAR_RADIUS + 5.0, -PI / 2, -PI / 2 + TAU * clampf(altar_charge / 9, 0, 1), 64, GOLD, 5.0, true)
-	_draw_diamond(ALTAR, 16.0, altar_color)
-	if stage == Stage.PORTAL:
-		draw_circle(PORTAL, 35, Color("#553c78"), true, -1.0, true)
-		draw_arc(PORTAL, 35, 0, TAU, 48, Color("#c3a4ee"), 4.0, true)
-		_draw_diamond(PORTAL, 21, Color("#e6d7ff"))
-
-
-func _draw_navigation() -> void:
-	var target := ALTAR
-	var caption := "Алтарь Жатвы"
-	var accent := GOLD
-	if stage == Stage.PORTAL:
-		target = PORTAL
-		caption = "Портал"
-		accent = Color("#d1b6f8")
-	elif altar_done or time < ALTAR_START:
-		var site := grove_encounters.nearest_landmark(player)
-		if site.is_empty():
-			return
-		target = site.position
-		caption = site.name
-	var zoom: float = camera.zoom.x
-	var half_view: Vector2 = HALF_SCREEN / zoom
-	var label_width: float = ThemeDB.fallback_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-	var side_margin: float = maxf(78.0, (label_width * 0.5 + 6.0) * zoom + 6.0)
-	var top_left: Vector2 = camera.position - half_view + Vector2(side_margin, HUD_MARGIN + 42.0 * zoom) / zoom
-	var bottom_right: Vector2 = camera.position + half_view - Vector2(side_margin, 53.0) / zoom
-	var visible_area := Rect2(top_left, bottom_right - top_left)
-	if visible_area.has_point(target):
-		if stage == Stage.PORTAL or (target == ALTAR and not altar_done):
-			_draw_map_label(target - Vector2(0, 82 if target == ALTAR else 47), caption, accent)
-		return
-	var center := visible_area.get_center()
-	var offset := target - center
-	var half_area := visible_area.size / 2.0
-	var ratio := maxf(absf(offset.x) / half_area.x, absf(offset.y) / half_area.y)
-	var marker := center + offset / ratio
-	var forward := offset.normalized()
-	combat_foreground.draw_circle(marker, 16.0, INK, true, -1.0, true)
-	combat_foreground.draw_colored_polygon(PackedVector2Array([
-		marker + forward * 9.0,
-		marker - forward * 6.0 + forward.orthogonal() * 6.0,
-		marker - forward * 6.0 - forward.orthogonal() * 6.0,
-	]), accent)
-	_draw_map_label(marker - Vector2(0, 24), caption, accent)
-
-
-func _draw_map_label(point: Vector2, value: String, accent: Color) -> void:
-	var font := ThemeDB.fallback_font
-	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-	var origin := point - Vector2(width / 2.0, 0)
-	combat_foreground.draw_rect(Rect2(origin - Vector2(6, 16), Vector2(width + 12, 23)), Color(0.06, 0.08, 0.13, 0.9))
-	combat_foreground.draw_string(font, origin, value, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, accent)
-
-
-func _draw_throne() -> void:
-	draw_circle(CENTER, THRONE_RADIUS, Color("#252535"), true, -1.0, true)
-	draw_arc(CENTER, THRONE_RADIUS, 0, TAU, 96, GOLD, 3.0, true)
-	for ring in [84.0, 170.0, 232.0]:
-		draw_arc(CENTER, ring, 0, TAU, 80, Color("#3f4052"), 1.0, true)
-	for index in 12:
-		var direction := Vector2.from_angle(index * TAU / 12.0)
-		draw_line(CENTER + direction * 84.0, CENTER + direction * 281.0, Color("#3d3f54"), 1.0, true)
-	if phase == 3:
-		draw_arc(CENTER, 260, 0, TAU, 96, Color(0.58, 0.11, 0.24, 0.40), 54.0, true)
-		draw_arc(CENTER, 232, 0, TAU, 96, DANGER, 2.0, true)
-		for index in 36:
-			var angle := index * TAU / 36.0
-			draw_line(CENTER + Vector2.from_angle(angle) * 236.0, CENTER + Vector2.from_angle(angle + 0.09) * 280.0, DANGER, 2.0, true)
-	for index in pillars.size():
-		_draw_throne_pillar(pillars[index], pillar_hp[index])
-	if beam_charge > 0.0:
-		var edge := beam_direction.orthogonal() * 27.0
-		var endpoint := queen.pos + beam_direction * THRONE_RADIUS
-		draw_line(queen.pos, endpoint, Color(0.95, 0.09, 0.28, 0.18), 54.0, true)
-		for direction in [-1.0, 1.0]:
-			draw_line(queen.pos + edge * direction, endpoint + edge * direction, DANGER, 2.0, true)
-		for index in range(1, 13):
-			var spot := queen.pos + beam_direction * (index * 21.0)
-			draw_line(spot - edge, spot + edge + beam_direction * 14.0, DANGER, 1.0, true)
-	_draw_queen_health(self, Vector2(432.0, 99.0))
 
 
 func _draw_queen_health(canvas: Node2D, origin: Vector2) -> void:
@@ -2271,191 +1949,46 @@ func _draw_queen_health(canvas: Node2D, origin: Vector2) -> void:
 	canvas.draw_rect(Rect2(origin, size), DANGER.lerp(MINT, pulse))
 
 
-func _draw_throne_pillar(spot: Vector2, health: int) -> void:
-	draw_circle(spot, 23.0, INK, true, -1.0, true)
-	if health == 0:
-		for offset: Vector2 in [Vector2(-13, 4), Vector2(2, 9), Vector2(12, -6)]:
-			var stone := spot + offset
-			draw_colored_polygon(PackedVector2Array([
-				stone + Vector2(-5, -3), stone + Vector2(1, -6),
-				stone + Vector2(6, 0), stone + Vector2(2, 4),
-			]), Color("#70677a"))
-		return
-
-	draw_rect(Rect2(spot + Vector2(-15, -27), Vector2(30, 39)), Color("#5b5568"))
-	draw_rect(Rect2(spot + Vector2(-12, -25), Vector2(23, 35)), Color("#84798a"))
-	draw_rect(Rect2(spot + Vector2(-18, 9), Vector2(36, 7)), Color("#a3969c"))
-	draw_rect(Rect2(spot + Vector2(-18, -33), Vector2(36, 8)), Color("#af9375"))
-	draw_line(spot + Vector2(-17, -32), spot + Vector2(17, -32), Color("#d6b697"), 2.0, true)
-	for notch in health:
-		var x := -8.0 + notch * 8.0
-		draw_line(spot + Vector2(x, 10), spot + Vector2(x, 15), INK, 2.0, true)
-	if health <= 2:
-		draw_polyline(PackedVector2Array([
-			spot + Vector2(-15, -24), spot + Vector2(-5, -17), spot + Vector2(-11, -10),
-			spot + Vector2(3, -7), spot + Vector2(0, 1),
-		]), INK, 3.0, true)
-	if health == 1:
-		draw_colored_polygon(PackedVector2Array([
-			spot + Vector2(5, -33), spot + Vector2(19, -33), spot + Vector2(19, -11),
-			spot + Vector2(7, -15), spot + Vector2(11, -24),
-		]), Color("#322738"))
-		draw_polyline(PackedVector2Array([
-			spot + Vector2(4, -12), spot + Vector2(10, -20), spot + Vector2(16, -18),
-		]), Color("#ba6980"), 3.0, true)
-
-
-func _draw_enemy(enemy: Enemy) -> void:
-	var tint := Color("#94668e")
-	match enemy.kind:
-		Foe.CRAWLER:
-			_draw_diamond(enemy.pos, enemy.radius + 3, INK)
-			_draw_diamond(enemy.pos, enemy.radius, Color.WHITE if enemy.flash > 0.0 else tint)
-		Foe.SHOOTER:
-			_draw_diamond(enemy.pos, enemy.radius + 4, INK)
-			draw_circle(enemy.pos, 13, Color.WHITE if enemy.flash > 0.0 else Color("#ae8b76"), true, -1.0, true)
-			draw_circle(enemy.pos, 5, INK, true, -1.0, true)
-		Foe.GUARDIAN:
-			_draw_diamond(enemy.pos, enemy.radius + 4.0, INK)
-			draw_circle(enemy.pos, 18, Color("#534775"), true, -1.0, true)
-			for angle in [-2.25, -PI / 2.0, -0.89]:
-				var tip := enemy.pos + Vector2.from_angle(angle) * 25.0
-				draw_line(enemy.pos + Vector2(0, 11), tip, WARD, 4.0, true)
-				_draw_diamond(tip, 5.0, WARD)
-			_draw_diamond(enemy.pos, 8.0, Color.WHITE if enemy.flash > 0.0 else WARD)
-		Foe.BARREL:
-			_draw_barrel(enemy)
-		Foe.ROGACH:
-			var tone: Color = Color.WHITE if enemy.flash > 0.0 else Color("#e9a16b")
-			_draw_diamond(enemy.pos, enemy.radius + 3.0, INK)
-			_draw_diamond(enemy.pos, enemy.radius, tone)
-			var left: Vector2 = enemy.attack_direction.orthogonal() * 11.0
-			for side: float in [-1.0, 1.0]:
-				var root: Vector2 = enemy.pos + left * side
-				draw_line(root, root + enemy.attack_direction * 23.0, INK, 4.0, true)
-		Foe.HEALER:
-			var tone: Color = Color.WHITE if enemy.flash > 0.0 else MINT
-			_draw_diamond(enemy.pos, enemy.radius + 3.0, INK)
-			_draw_diamond(enemy.pos, enemy.radius, Color("#3e8574"))
-			draw_line(enemy.pos - Vector2(8.0, 0.0), enemy.pos + Vector2(8.0, 0.0), tone, 4.0, true)
-			draw_line(enemy.pos - Vector2(0.0, 8.0), enemy.pos + Vector2(0.0, 8.0), tone, 4.0, true)
-		Foe.ROOT:
-			var root_color := Color("#e4aacb")
-			draw_circle(enemy.pos, enemy.radius + 5, INK, true, -1.0, true)
-			for index in 5:
-				var tip := enemy.pos + Vector2.from_angle(index * TAU / 5.0) * 27.0
-				draw_line(enemy.pos, tip, Color("#805d76"), 7.0, true)
-			_draw_diamond(enemy.pos, 13.0, Color.WHITE if enemy.flash > 0 else root_color)
-			var origin := enemy.pos + Vector2(-20, -34)
-			draw_rect(Rect2(origin, Vector2(40, 4)), INK)
-			draw_rect(Rect2(origin, Vector2(40 * (enemy.hp / enemy.max_hp), 4)), root_color)
-		_:
-			tint = Color("#ca9f65") if enemy.kind == Foe.GOLEM else Color("#c680be")
-			if enemy.kind == Foe.QUEEN and intermission > 0.0:
-				tint = Color("#797b97")
-			draw_circle(enemy.pos, enemy.radius + 5.0, INK, true, -1.0, true)
-			for index in 8:
-				var direction := Vector2.from_angle(index * TAU / 8.0)
-				draw_line(enemy.pos, enemy.pos + direction * (enemy.radius + 7.0), tint, 7.0, true)
-			_draw_diamond(enemy.pos, enemy.radius, Color.WHITE if enemy.flash > 0.0 else tint)
-			_draw_diamond(enemy.pos, enemy.radius * 0.35, INK)
-			if enemy.kind == Foe.GOLEM:
-				var start := enemy.pos + Vector2(-28, -54)
-				draw_rect(Rect2(start, Vector2(56, 5)), INK)
-				draw_rect(Rect2(start, Vector2(56 * enemy.hp / enemy.max_hp, 5)), GOLD)
-
-
-func _draw_enemy_support(canvas: Node2D, projected: bool = false) -> void:
+func _draw_enemy_support(canvas: Node2D) -> void:
 	for enemy: Enemy in enemies:
 		var protected: bool = _is_protected(enemy)
 		var pack_guard: bool = enemy.kind == Foe.CRAWLER and _crawler_in_pack(enemy)
 		if not protected and not pack_guard and enemy.kind != Foe.GUARDIAN and enemy.kind != Foe.HEALER:
 			continue
-		var point: Vector2 = _warning_point(enemy.pos, projected)
+		var point: Vector2 = _project_position(enemy.pos)
 		if pack_guard:
-			var radius: float = enemy.radius + 6.0
-			if projected:
-				radius = point.distance_to(_project_position(enemy.pos + Vector2(radius, 0.0)))
+			var radius: float = point.distance_to(_project_position(enemy.pos + Vector2(enemy.radius + 6.0, 0.0)))
 			canvas.draw_arc(point, radius, 0.0, TAU, 24, INK, 4.5, true)
 			canvas.draw_arc(point, radius, 0.0, TAU, 24, CRAWLER_PACK_COLOR, 2.0, true)
 		if protected:
-			var guardian: Vector2 = _warning_point(enemy.protected_by.pos, projected)
+			var guardian: Vector2 = _project_position(enemy.protected_by.pos)
 			canvas.draw_line(guardian, point, Color("#29223e"), 5.0, true)
 			canvas.draw_dashed_line(guardian, point, WARD, 2.0, 8.0, true, true)
 		if enemy.kind == Foe.GUARDIAN:
-			var radius: float = 14.0 if projected else enemy.radius + 8.0
-			canvas.draw_arc(point, radius, 0.0, TAU, 24, WARD, 2.0, true)
+			canvas.draw_arc(point, 14.0, 0.0, TAU, 24, WARD, 2.0, true)
 			if enemy.guard_source_left > 0.0:
-				var source: Vector2 = _warning_point(enemy.guard_source_position, projected)
+				var source: Vector2 = _project_position(enemy.guard_source_position)
 				var progress: float = 1.0 - enemy.guard_source_left / GUARDIAN_PULSE_TIME
 				canvas.draw_line(source, point, Color(WARD, 0.6 * (1.0 - progress)), 2.0, true)
 				canvas.draw_circle(source.lerp(point, progress), 5.0, Color("#f2e6ff"), true, -1.0, true)
 		elif enemy.kind == Foe.HEALER and queen != null:
-			var destination: Vector2 = _warning_point(queen.pos, projected)
+			var destination: Vector2 = _project_position(queen.pos)
 			canvas.draw_line(point, destination, Color(MINT, 0.35), 2.0, true)
 			if enemy.heal_pulse_left > 0.0:
 				var progress: float = 1.0 - enemy.heal_pulse_left / HEALER_PULSE_TIME
 				canvas.draw_circle(point.lerp(destination, progress), 5.0, MINT, true, -1.0, true)
 
 
-func _draw_barrel(enemy: Enemy) -> void:
-	var width: float = 30.0 if enemy.healing_barrel else 26.0
-	var body: Rect2 = Rect2(enemy.pos - Vector2(width * 0.5, 17.0), Vector2(width, 34.0))
-	var stave: Color = Color("#827154") if enemy.healing_barrel else Color("#a27851")
-	var band: Color = Color("#44736b") if enemy.healing_barrel else Color("#363943")
-	draw_rect(body, Color("#563a2e"))
-	draw_rect(body.grow_individual(-3.0, 0.0, -3.0, 0.0), stave)
-	for y: float in [6.0, 25.0]:
-		draw_rect(Rect2(body.position + Vector2(0.0, y), Vector2(width, 4.0)), band)
-	if enemy.healing_barrel:
-		draw_circle(enemy.pos, 10.0, INK, true, -1.0, true)
-		draw_line(enemy.pos - Vector2(5.5, 0.0), enemy.pos + Vector2(5.5, 0.0), MINT, 3.0, true)
-		draw_line(enemy.pos - Vector2(0.0, 5.5), enemy.pos + Vector2(0.0, 5.5), MINT, 3.0, true)
-	if enemy.flash > 0.0:
-		draw_rect(body, Color("#ecd1a1"), false, 2.0)
-
-
-func _draw_barrel_debris(debris: BarrelDebris) -> void:
-	var origin: Vector2 = debris.position
-	var plank: Color = Color("#604f3b")
-	draw_line(origin + Vector2(-12, -5), origin + Vector2(10, 6), plank, 5.0, true)
-	draw_line(origin + Vector2(-10, 6), origin + Vector2(10, -6), plank, 3.0, true)
-	if debris.remaining <= 0.0:
-		return
-
-	var fraction: float = debris.remaining / BARREL_SPLINTER_DURATION
-	var progress: float = 1.0 - fraction
-	for index in 7:
-		var direction: Vector2 = Vector2.from_angle(0.3 + TAU * index / 7.0)
-		var distance: float = lerpf(9.0, 39.0 + 4.0 * (index % 3), 1.0 - fraction * fraction)
-		var point: Vector2 = origin + direction * distance - Vector2(0, 44.0 * progress * fraction)
-		var chip: Vector2 = direction.rotated(2.2 * progress) * (3.0 + index % 3)
-		var color: Color = Color(Color("#b99060") if index % 2 == 0 else Color("#79563c"), fraction)
-		draw_line(point - chip, point + chip, Color(INK, fraction), 5.0, true)
-		draw_line(point - chip, point + chip, color, 2.5, true)
-
-
-func _draw_diamond(origin: Vector2, radius: float, color: Color, canvas: CanvasItem = null) -> void:
-	var target := self if canvas == null else canvas
-	target.draw_colored_polygon(PackedVector2Array([
-		origin + Vector2(0, -radius), origin + Vector2(radius, 0),
-		origin + Vector2(0, radius), origin + Vector2(-radius, 0),
-	]), color)
-
-
-func _draw_touch() -> void:
-	var inverse_zoom: Vector2 = Vector2.ONE / camera.zoom
-	combat_foreground.draw_set_transform(camera.position - HALF_SCREEN * inverse_zoom, 0.0, inverse_zoom)
+func _draw_touch(canvas: CanvasItem) -> void:
 	if move_finger >= 0:
-		combat_foreground.draw_arc(touch_origin, 62, 0, TAU, 32, GOLD, 2.0, true)
-		combat_foreground.draw_circle(touch_origin + touch_axis * 48.0, 12, GOLD, true, -1.0, true)
+		canvas.draw_arc(touch_origin, 62, 0, TAU, 32, GOLD, 2.0, true)
+		canvas.draw_circle(touch_origin + touch_axis * 48.0, 12, GOLD, true, -1.0, true)
 	var dash_center: Vector2 = Vector2(1165, 613)
-	var color := GOLD if dash_cooldown <= 0.0 else Color("#797b97")
-	combat_foreground.draw_circle(dash_center, 48, INK, true, -1.0, true)
-	combat_foreground.draw_arc(dash_center, 48, 0, TAU, 36, color, 2.0, true)
-	combat_foreground.draw_string(ThemeDB.fallback_font, dash_center + Vector2(-29, 7), "Рывок", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, color)
+	var color: Color = GOLD if dash_cooldown <= 0.0 else Color("#797b97")
+	canvas.draw_circle(dash_center, 48, INK, true, -1.0, true)
+	canvas.draw_arc(dash_center, 48, 0, TAU, 36, color, 2.0, true)
+	canvas.draw_string(ThemeDB.fallback_font, dash_center + Vector2(-29, 7), "Рывок", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, color)
 	var pause_center: Vector2 = Vector2(1207, 137)
-	combat_foreground.draw_circle(pause_center, 25, INK, true, -1.0, true)
-	for offset in [-4, 4]:
-		combat_foreground.draw_line(pause_center + Vector2(offset, -8), pause_center + Vector2(offset, 8), GOLD, 3, true)
-	combat_foreground.draw_set_transform(Vector2.ZERO)
+	canvas.draw_circle(pause_center, 25, INK, true, -1.0, true)
+	for offset: int in [-4, 4]:
+		canvas.draw_line(pause_center + Vector2(offset, -8), pause_center + Vector2(offset, 8), GOLD, 3, true)

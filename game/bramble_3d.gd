@@ -34,8 +34,6 @@ var metrics_left: float = 0.0
 
 
 func _ready() -> void:
-	grove_map.modulate.a = 0.0
-	garruk_visual.modulate.a = 0.0
 	get_window().title = "Project Bramble — 3D-прототип"
 	_setup_world()
 	var interface: Node = hud.get_parent()
@@ -119,7 +117,6 @@ func _spawn_stress_wave() -> void:
 
 
 func _update_camera() -> void:
-	super()
 	var zoom: float = GROVE_ZOOM if queen == null else THRONE_ZOOM
 	var angle_factor: float = camera_offset.y / CAMERA_DISTANCE
 	var visible_half: Vector2 = Vector2(HALF_SCREEN.x / zoom, HALF_SCREEN.y / (zoom * angle_factor))
@@ -158,13 +155,8 @@ func _throw_flask(target: Vector2) -> void:
 	ranged_attack_started = true
 
 
-func _draw() -> void:
-	pass
-
-
-func _draw_combat_foreground() -> void:
-	if touch_controls or OS.has_feature("mobile"):
-		_draw_touch()
+func _queue_combat_redraw() -> void:
+	screen_effects.queue_redraw()
 
 
 func _sync_presentation() -> void:
@@ -289,30 +281,39 @@ func _draw_projected_combat() -> void:
 		_ring(PORTAL, 40.0, WARD, 2.5)
 	elif stage == Stage.GROVE and time >= ALTAR_START and not altar_done:
 		_ring(ALTAR, ALTAR_RADIUS, GOLD, 2.5)
+	if stage == Stage.GROVE:
+		_draw_district_progress()
 	if seal_available:
 		_ring(seal_position, 24.0, GOLD, 3.0)
 	if slash_time > 0.0:
 		AttackEffects.draw_glaive(screen_effects, slash_origin, slash_aim, slash_radius, slash_angle, slash_time / SLASH_DURATION, _project_position)
 	_draw_attack_feedback(screen_effects, _project_position, _project_dart)
-	_draw_enemy_support(screen_effects, true)
+	_draw_enemy_support(screen_effects)
+	_draw_ram_feedback(screen_effects)
+	_draw_heal_feedback(screen_effects)
 	for pool: AcidPool in acid_pools:
 		_ring(pool.pos, pool.radius, Color(MINT, 0.67), 2.0)
 		if pool.strip:
 			screen_effects.draw_line(_project_position(pool.pos), _project_position(pool.end), Color(MINT, 0.52), 15.0, true)
 	for enemy: Enemy in enemies:
+		if enemy.healing_barrel:
+			var marker: Vector2 = _project_position(enemy.pos) - Vector2(0.0, 23.0)
+			screen_effects.draw_circle(marker, 9.0, INK, true, -1.0, true)
+			screen_effects.draw_line(marker - Vector2(5, 0), marker + Vector2(5, 0), MINT, 3.0, true)
+			screen_effects.draw_line(marker - Vector2(0, 5), marker + Vector2(0, 5), MINT, 3.0, true)
 		if enemy.windup <= 0.0:
 			continue
 		if enemy.kind == Foe.GOLEM:
 			var strength: float = 1.0 - enemy.windup / GOLEM_WINDUP
-			_draw_golem_sector(screen_effects, enemy.pos, enemy.attack_direction, 0.46 + strength * 0.54, true)
+			_draw_golem_sector(screen_effects, enemy.pos, enemy.attack_direction, 0.46 + strength * 0.54)
 		elif enemy.kind == Foe.SHOOTER:
 			var strength: float = 1.0 - enemy.windup / SHOOTER_WINDUP
 			var endpoint: Vector2 = enemy.pos + enemy.attack_direction * SHOOTER_RANGE
 			screen_effects.draw_line(_project_position(enemy.pos), _project_position(endpoint), Color(DANGER, 0.54 + strength * 0.38), 1.5 + strength * 2.0, true)
 		elif enemy.kind == Foe.ROGACH:
-			_draw_rogach_lane(screen_effects, enemy, true)
+			_draw_rogach_lane(screen_effects, enemy)
 	if sweep_flash > 0.0:
-		_draw_golem_sector(screen_effects, sweep_pos, sweep_direction, sweep_flash / GOLEM_IMPACT_TIME, true)
+		_draw_golem_sector(screen_effects, sweep_pos, sweep_direction, sweep_flash / GOLEM_IMPACT_TIME)
 	for index: int in run_skills.ranks[RunSkills.Kind.ORBIT]:
 		screen_effects.draw_circle(_project_position(_orbit_point(index)), 4.0, GOLD)
 	if combat_stats.sword_radius > 0.0:
@@ -331,6 +332,46 @@ func _draw_projected_combat() -> void:
 			var length: float = beam_length if beam_flash > 0.0 else THRONE_RADIUS
 			var endpoint: Vector2 = queen.pos + beam_direction * length
 			screen_effects.draw_line(_project_position(queen.pos), _project_position(endpoint), Color(DANGER, 0.85), 12.0 if beam_flash > 0.0 else 3.0, true)
+	if touch_controls or OS.has_feature("mobile"):
+		_draw_touch(screen_effects)
+
+
+func _draw_district_progress() -> void:
+	var roots_remaining: int = grove_encounters.remaining[GroveEncounters.District.ROOTS]
+	if roots_remaining != 0:
+		var center: Vector2 = GroveMap.NESTS[GroveEncounters.District.ROOTS].position
+		var total: int = GroveEncounters.ROOT_NODES.size()
+		_draw_progress_label(center, "Узлы: %d / %d" % [total - maxi(0, roots_remaining), total])
+		for root: Vector2 in GroveEncounters.ROOT_NODES:
+			if not grove_encounters.pending_roots.has(root):
+				var marker: Vector2 = _project_position(root) - Vector2(0.0, 24.0)
+				screen_effects.draw_circle(marker, 10.0, INK, true, -1.0, true)
+				screen_effects.draw_polyline(PackedVector2Array([
+					marker + Vector2(-5, 0), marker + Vector2(-2, 4), marker + Vector2(5, -4),
+				]), MINT, 2.5, true)
+	if grove_encounters.remaining[GroveEncounters.District.GARDEN] <= 0:
+		return
+	var garden: Vector2 = GroveMap.NESTS[GroveEncounters.District.GARDEN].position
+	var progress: float = grove_encounters.garden_hold / GroveEncounters.GARDEN_DURATION
+	_ring(garden, GroveEncounters.RADIUS, INK, 10.0)
+	_ring(garden, GroveEncounters.RADIUS, Color("#a585a5"), 3.0)
+	if progress > 0.0:
+		_ring(garden, GroveEncounters.RADIUS, MINT, 6.0, -PI / 2.0, TAU * progress)
+	if grove_encounters.pulse_timer <= GroveEncounters.PULSE_WARNING:
+		var spore: Vector2 = garden + GroveEncounters.PULSE_OFFSETS[grove_encounters.pulse_index]
+		_ring(spore, GroveEncounters.PULSE_RADIUS, INK, 7.0)
+		_ring(spore, GroveEncounters.PULSE_RADIUS, DANGER, 3.0)
+	if grove_encounters.flash_left > 0.0:
+		_ring(grove_encounters.flash_position, GroveEncounters.PULSE_RADIUS, Color(DANGER, grove_encounters.flash_left / GroveEncounters.PULSE_FLASH), 7.0)
+	_draw_progress_label(garden, "%.1f / %d с" % [grove_encounters.garden_hold, int(GroveEncounters.GARDEN_DURATION)])
+
+
+func _draw_progress_label(point: Vector2, label: String) -> void:
+	var font: Font = ThemeDB.fallback_font
+	var width: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16).x
+	var origin: Vector2 = _project_position(point) - Vector2(width * 0.5, 34.0)
+	screen_effects.draw_string_outline(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, 5, INK)
+	screen_effects.draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, MINT)
 
 
 func _ring(origin: Vector2, radius: float, color: Color, width: float, start: float = 0.0, sweep: float = TAU) -> void:
