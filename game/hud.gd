@@ -9,7 +9,10 @@ const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
 const HOME_ART: String = "res://art/ui/main-menu/throne-hall.png"
+const HOME_WIND: Shader = preload("res://game/throne_wind.gdshader")
 const SUBMENU_ART: String = "res://art/ui/main-menu/throne-hall-interior.png"
+const CODEX_ART: String = "res://art/ui/glossary/codex-panel.png"
+const FOE_ATLAS: String = "res://art/ui/glossary/enemy-portraits.png"
 const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
 const HOME_ACTION_RECTS: Array[Rect2] = [
 	Rect2(600.0, 616.0, 472.0, 77.0),
@@ -122,6 +125,8 @@ var home_actions: Control = Control.new()
 var play_glow: Polygon2D = Polygon2D.new()
 var submenu_art: TextureRect = TextureRect.new()
 var throne_font: SystemFont = SystemFont.new()
+var codex_frame: StyleBox
+var foe_atlas: Texture2D
 var menu := VBoxContainer.new()
 var title := Label.new()
 var subtitle := Label.new()
@@ -389,6 +394,9 @@ func _setup_home_screen() -> void:
 	if texture != null:
 		var image: TextureRect = TextureRect.new()
 		image.texture = texture
+		var wind: ShaderMaterial = ShaderMaterial.new()
+		wind.shader = HOME_WIND
+		image.material = wind
 		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		home_actions.add_child(image)
@@ -442,6 +450,8 @@ func _show_throne_submenu() -> void:
 func show_glossary(section: int, queen_health: float) -> void:
 	_clear_options()
 	_show_throne_submenu()
+	if codex_frame == null:
+		_setup_codex_art()
 	title.text = "Глоссарий"
 	subtitle.hide()
 	options_row.show()
@@ -452,7 +462,7 @@ func show_glossary(section: int, queen_health: float) -> void:
 			tab.add_theme_stylebox_override("normal", _throne_frame(Color("#50272ff7"), THRONE_TRIM, 1))
 		options_row.add_child(tab)
 	var entries: Array[Glossary.Entry] = Glossary.entries(section, queen_health)
-	details_scroll.custom_minimum_size = Vector2(800, 420)
+	details_scroll.custom_minimum_size = Vector2(886, 420)
 	var group: String = ""
 	for entry: Glossary.Entry in entries:
 		if entry.group != group:
@@ -465,9 +475,39 @@ func show_glossary(section: int, queen_health: float) -> void:
 	buttons[section].grab_focus()
 
 
+func _setup_codex_art() -> void:
+	foe_atlas = _load_ui_texture(FOE_ATLAS)
+	var surface: Texture2D = _load_ui_texture(CODEX_ART)
+	if surface == null:
+		codex_frame = _throne_frame(THRONE_INK, THRONE_TRIM.darkened(0.45), 1)
+		return
+	var frame: StyleBoxTexture = StyleBoxTexture.new()
+	frame.texture = surface
+	frame.texture_margin_left = 44.0
+	frame.texture_margin_right = 44.0
+	frame.texture_margin_top = 24.0
+	frame.texture_margin_bottom = 24.0
+	frame.content_margin_left = 20.0
+	frame.content_margin_right = 20.0
+	frame.content_margin_top = 14.0
+	frame.content_margin_bottom = 14.0
+	codex_frame = frame
+
+
+func _foe_portrait(portrait: Glossary.FoePortrait) -> AtlasTexture:
+	if foe_atlas == null:
+		return null
+	var cell: Vector2 = foe_atlas.get_size() / Vector2(4.0, 2.0)
+	var tile: AtlasTexture = AtlasTexture.new()
+	tile.atlas = foe_atlas
+	tile.region = Rect2(Vector2(int(portrait) % 4, floori(float(portrait) / 4.0)) * cell, cell).grow(-5.0)
+	tile.filter_clip = true
+	return tile
+
+
 func _add_detail_card(entry: Glossary.Entry) -> void:
 	var panel: PanelContainer = PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _throne_frame(THRONE_INK, THRONE_TRIM.darkened(0.45), 1))
+	panel.add_theme_stylebox_override("panel", codex_frame)
 	details_list.add_child(panel)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
@@ -476,22 +516,35 @@ func _add_detail_card(entry: Glossary.Entry) -> void:
 	var icon_size: float = 52.0
 	if entry.portrait != null:
 		texture = _hero_portrait(entry.portrait, true)
-		icon_size = 74.0
+		icon_size = 86.0
+	elif entry.foe_portrait != Glossary.FoePortrait.NONE:
+		texture = _foe_portrait(entry.foe_portrait)
+		icon_size = 104.0 if entry.foe_portrait >= Glossary.FoePortrait.GOLEM else 86.0
 	elif entry.icon >= 0:
 		texture = _skill_icon(entry.icon)
 	if texture != null:
+		var icon_frame: PanelContainer = PanelContainer.new()
+		var rim: StyleBoxFlat = _throne_frame(Color("#1b0e12"), Color("#a66d4c"), 1)
+		rim.content_margin_left = 2.0
+		rim.content_margin_right = 2.0
+		rim.content_margin_top = 2.0
+		rim.content_margin_bottom = 2.0
+		icon_frame.add_theme_stylebox_override("panel", rim)
+		icon_frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(icon_frame)
 		var preview: TextureRect = TextureRect.new()
 		preview.texture = texture
 		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		preview.custom_minimum_size = Vector2.ONE * icon_size
-		preview.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		row.add_child(preview)
+		icon_frame.add_child(preview)
 	var labels: VBoxContainer = VBoxContainer.new()
 	labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(labels)
-	_card_label(labels, entry.title, 19, PAPER)
-	_card_label(labels, entry.description, 16, MUTED, true)
+	labels.add_theme_constant_override("separation", 5)
+	var heading: Label = _card_label(labels, entry.title, 21, Color("#f9dfb9"))
+	heading.add_theme_font_override("font", throne_font)
+	_card_label(labels, entry.description, 16, Color("#deccc1"), true)
 
 
 func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
