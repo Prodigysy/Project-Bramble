@@ -877,7 +877,7 @@ func show_settings(window_mode: String, aim_mode: String, levels: PackedFloat32A
 	volume_panel.add_child(controls)
 	var heading: Label = _card_label(controls, "Звук", 22, PAPER)
 	heading.add_theme_font_override("font", throne_font)
-	var captions: Array[String] = ["Общая громкость", "Музыка", "Эффекты"]
+	var captions: Array[String] = ["Общая громкость", "Музыка"]
 	for channel: int in captions.size():
 		var row: HBoxContainer = HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
