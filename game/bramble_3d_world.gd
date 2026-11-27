@@ -86,11 +86,12 @@ func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: 
 	var diameter: float = radius * WORLD_SCALE * 2.0
 	var plinth_diameter: float = (radius + 45.0) * WORLD_SCALE * 2.0
 	add_prop(throne_3d, floor_mesh, ground_point(center, -0.34), Vector3(plinth_diameter, 0.36, plinth_diameter), Color("#252a34"))
-	add_prop(throne_3d, floor_mesh, ground_point(center, -0.19), Vector3(diameter, 0.34, diameter), Color("#16222a"))
+	add_prop(throne_3d, floor_mesh, ground_point(center, -0.19), Vector3(diameter, 0.34, diameter), Color("#28262b"))
 	_add_throne_band(center, radius - 11.0, radius, 0.025, THRONE_STONE)
 	_add_throne_band(center, radius - 7.0, radius - 5.0, 0.027, Color("#5a514a"))
 	_detail_throne_floor(center, radius, pillars)
 	_build_throne_perimeter(center, radius)
+	_build_royal_dais(center + Vector2.UP * (radius + 41.0))
 
 	var shaft: CylinderMesh = CylinderMesh.new()
 	shaft.top_radius = 0.43
@@ -103,7 +104,7 @@ func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: 
 
 
 func _detail_throne_floor(center: Vector2, radius: float, pillars: Array[Vector2]) -> void:
-	var slate: Color = Color("#2b353e")
+	var slate: Color = Color("#353038")
 	_add_throne_band(center, 63.0, 68.0, -0.006, Color("#49433f"))
 	_add_throne_band(center, 91.0, 93.0, -0.008, slate)
 	_add_throne_band(center, radius - 39.0, radius - 37.0, -0.008, slate)
@@ -133,12 +134,15 @@ func _detail_throne_floor(center: Vector2, radius: float, pillars: Array[Vector2
 		var wing: MeshInstance3D = add_prop(throne_3d, box_mesh, ground_point(crest + Vector2(side * 12.0, 2.0), 0.003), Vector3(0.09, 0.008, 0.49), brass)
 		wing.rotation.y = side * 0.75
 	add_prop(throne_3d, box_mesh, ground_point(crest + Vector2(0.0, 6.0), 0.004), Vector3(0.10, 0.009, 0.66), brass)
+	for side: float in [-1.0, 1.0]:
+		var aisle: Vector2 = center + Vector2(side * 43.0, -radius * 0.5)
+		add_prop(throne_3d, box_mesh, ground_point(aisle, -0.010), Vector3(0.065, 0.006, (radius - 25.0) * WORLD_SCALE), Color("#50373c"))
 
 
 func _build_throne_perimeter(center: Vector2, radius: float) -> void:
-	for degrees: float in [-137.0, -90.0, -43.0]:
+	for degrees: float in [-137.0, -43.0]:
 		var radial: Vector2 = Vector2.from_angle(deg_to_rad(degrees))
-		_build_throne_arch(center + radial * (radius + 25.0), radial.orthogonal(), degrees == -90.0)
+		_build_throne_arch(center + radial * (radius + 25.0), radial.orthogonal(), false)
 
 	var roots: Color = Color("#504247")
 	for side: float in [-1.0, 1.0]:
@@ -149,6 +153,55 @@ func _build_throne_perimeter(center: Vector2, radius: float) -> void:
 		_add_beam(branch_mesh, ground_point(foot + Vector2(side * 4.0, -32.0), -0.10), joint, 0.28, roots, throne_3d)
 		_add_beam(branch_mesh, joint, ground_point(foot + Vector2(side * 4.0, 62.0), -0.12), 0.19, roots, throne_3d)
 		_add_beam(branch_mesh, joint, ground_point(foot + Vector2(-side * 9.0, 39.0), -0.10), 0.13, roots, throne_3d)
+
+
+func _build_royal_dais(point: Vector2) -> void:
+	var stone: Color = Color("#493e42")
+	var seat_stone: Color = Color("#32292d")
+	var velvet: Color = Color("#6c313d")
+	var bark: Color = Color("#492c34")
+	var window: Vector2 = point + Vector2.UP * 28.0
+	add_prop(throne_3d, box_mesh, ground_point(window + Vector2.DOWN * 16.0, -0.29), Vector3(4.60, 0.28, 2.85), seat_stone)
+	_build_throne_arch(window, Vector2.RIGHT, true)
+	for lane: int in range(-1, 2):
+		var pane: Vector2 = window + Vector2(float(lane) * 19.0, -3.0)
+		var glass_height: float = 2.40 - absf(float(lane)) * 0.55
+		add_prop(throne_3d, box_mesh, ground_point(pane, glass_height * 0.39), Vector3(0.35, glass_height * 0.78, 0.08), Color("#8b5f70"))
+		add_prop(throne_3d, gem_mesh, ground_point(pane, glass_height * 0.83), Vector3(0.35, glass_height * 0.24, 0.08), Color("#a17481"))
+
+	for step: int in 4:
+		var stair: Vector2 = point + Vector2.DOWN * (35.0 - float(step) * 8.0)
+		var height: float = 0.125 + float(step) * 0.11
+		add_prop(throne_3d, box_mesh, ground_point(stair, -0.15 + height * 0.5), Vector3(3.18 - float(step) * 0.18, height, 0.38), stone)
+	add_prop(throne_3d, box_mesh, ground_point(point, 0.095), Vector3(2.64, 0.49, 0.87), stone)
+	add_prop(throne_3d, box_mesh, ground_point(point, 0.48), Vector3(1.08, 0.28, 0.71), seat_stone)
+	add_prop(throne_3d, box_mesh, ground_point(point + Vector2.DOWN * 3.0, 0.64), Vector3(0.78, 0.07, 0.53), velvet)
+	var back: Vector2 = point + Vector2.UP * 5.0
+	add_prop(throne_3d, box_mesh, ground_point(back, 1.17), Vector3(0.95, 1.34, 0.24), seat_stone)
+	add_prop(throne_3d, gem_mesh, ground_point(back, 1.88), Vector3(0.95, 0.40, 0.28), seat_stone)
+	add_prop(throne_3d, box_mesh, ground_point(back + Vector2.DOWN * 7.0, 1.21), Vector3(0.55, 1.08, 0.046), velvet)
+	for side: float in [-1.0, 1.0]:
+		var arm: Vector2 = point + Vector2(side * 24.0, 3.0)
+		add_prop(throne_3d, box_mesh, ground_point(arm, 0.58), Vector3(0.22, 0.51, 0.52), seat_stone)
+		add_prop(throne_3d, box_mesh, ground_point(arm, 0.85), Vector3(0.25, 0.06, 0.56), THRONE_BRONZE)
+		var root: Vector3 = ground_point(back + Vector2(side * 52.0, 9.0), 0.38)
+		var joint: Vector3 = ground_point(back + Vector2(side * 33.0, 0.0), 1.28)
+		var prong: Vector3 = ground_point(back + Vector2(side * 29.0, 4.0), 2.04)
+		_add_beam(branch_mesh, root, joint, 0.34, bark, throne_3d)
+		_add_beam(branch_mesh, joint, prong, 0.24, bark, throne_3d)
+		_add_beam(branch_mesh, joint, ground_point(back + Vector2(side * 56.0, 8.0), 1.68), 0.13, bark, throne_3d)
+		var standard: Vector2 = window + Vector2(side * 92.0, 16.0)
+		add_prop(throne_3d, box_mesh, ground_point(standard, 0.88), Vector3(0.47, 2.04, 0.48), stone)
+		var banner: Vector2 = standard + Vector2.DOWN * 13.0
+		add_prop(throne_3d, box_mesh, ground_point(banner, 1.43), Vector3(0.44, 0.76, 0.045), velvet)
+		add_prop(throne_3d, box_mesh, ground_point(banner, 1.82), Vector3(0.50, 0.05, 0.07), THRONE_BRONZE)
+		var shelf: Vector2 = point + Vector2(side * 59.0, 26.0)
+		add_prop(throne_3d, box_mesh, ground_point(shelf, 0.025), Vector3(0.50, 0.35, 0.32), stone)
+		for index: int in 3:
+			var candle: Vector2 = point + Vector2(side * (51.0 + float(index) * 8.0), 24.0 + float(index % 2) * 6.0)
+			var height: float = 0.10 + float(index) * 0.035
+			add_prop(throne_3d, disc_mesh, ground_point(candle, 0.20 + height * 0.5), Vector3(0.075, height, 0.075), Color("#a98b71"))
+			add_prop(throne_3d, gem_mesh, ground_point(candle, 0.22 + height), Vector3(0.051, 0.071, 0.047), Color("#c69768"))
 
 
 func _build_throne_arch(point: Vector2, tangent: Vector2, central: bool) -> void:

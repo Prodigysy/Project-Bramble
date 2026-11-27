@@ -4,6 +4,7 @@ const PrototypeWorld = preload("res://game/bramble_3d_world.gd")
 const WORLD_SCALE: float = PrototypeWorld.WORLD_SCALE
 const CAMERA_PITCH_DEGREES: float = 50.0
 const CAMERA_DISTANCE: float = 21.63
+const THRONE_CAMERA_LEAD: float = 64.0
 const STRESS_FOES: int = 65
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
@@ -121,7 +122,7 @@ func _update_camera() -> void:
 	var angle_factor: float = camera_offset.y / CAMERA_DISTANCE
 	var visible_half: Vector2 = Vector2(HALF_SCREEN.x / zoom, HALF_SCREEN.y / (zoom * angle_factor))
 	var hud_offset: Vector2 = Vector2(0.0, HUD_MARGIN / (zoom * angle_factor))
-	var focus: Vector2 = CENTER - hud_offset * 0.5
+	var focus: Vector2 = CENTER - hud_offset * 0.5 + Vector2.UP * THRONE_CAMERA_LEAD
 	if queen == null:
 		focus = player.clamp(GROVE.position + visible_half - hud_offset, GROVE.end - visible_half)
 	camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / zoom
@@ -334,7 +335,7 @@ func _draw_projected_combat() -> void:
 		_ring(mine_pos, 27.0, MINT, 2.5)
 	if stage == Stage.THRONE:
 		if queen != null:
-			_draw_queen_health(screen_effects, Vector2(432.0, 104.0))
+			_draw_queen_health(screen_effects, Vector2(432.0, 96.0))
 		if phase == 3:
 			_ring(CENTER, THRONE_SAFE_RADIUS, DANGER, 3.0, 0.0, TAU, PrototypeWorld.THRONE_CIRCLE_SEGMENTS)
 		if queen != null and (beam_charge > 0.0 or beam_flash > 0.0):
