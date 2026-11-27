@@ -3,6 +3,8 @@ extends RefCounted
 enum Kind { VESPER, GARRUK, MIRA }
 enum Mastery { NONE, WEAPON, SPECIALTY }
 
+const BASIC_ATTACK_DAMAGE_FACTOR: float = 1.0 / 3.0
+
 class Profile:
 	var name: String
 	var role: String
@@ -170,7 +172,7 @@ static func upgrade_preview(kind: Kind, weapon: bool, before: Stats, after: Stat
 				_add_change(changes, "Дротики", before.count, after.count)
 				_add_change(changes, "Шаг веера", rad_to_deg(before.spread), rad_to_deg(after.spread), "°")
 			else:
-				_add_change(changes, "Урон дротика", before.damage, after.damage)
+				_add_change(changes, "Урон дротика", before.damage * BASIC_ATTACK_DAMAGE_FACTOR, after.damage * BASIC_ATTACK_DAMAGE_FACTOR)
 				_add_change(changes, "Шанс крита", before.crit, after.crit, "%")
 				_add_change(changes, "Множитель крита", before.crit_multiplier, after.crit_multiplier, "×")
 		Kind.GARRUK:
@@ -178,7 +180,7 @@ static func upgrade_preview(kind: Kind, weapon: bool, before: Stats, after: Stat
 				_add_change(changes, "Дальность", before.radius, after.radius)
 				_add_change(changes, "Между ударами", before.interval, after.interval, " с")
 				_add_change(changes, "Угол", before.angle, after.angle, "°")
-				_add_change(changes, "Урон", before.damage, after.damage)
+				_add_change(changes, "Урон", before.damage * BASIC_ATTACK_DAMAGE_FACTOR, after.damage * BASIC_ATTACK_DAMAGE_FACTOR)
 			else:
 				_add_change(changes, "Радиус вращения", before.sword_radius, after.sword_radius)
 				_add_change(changes, "Скорость вращения", before.sword_speed, after.sword_speed, " рад/с")
@@ -188,7 +190,7 @@ static func upgrade_preview(kind: Kind, weapon: bool, before: Stats, after: Stat
 				_add_change(changes, "Время лужи", before.duration, after.duration, " с")
 				_add_change(changes, "Между бросками", before.interval, after.interval, " с")
 				_add_change(changes, "Замедление", before.slow, after.slow, "%")
-				_add_change(changes, "Урон за тик", before.damage, after.damage)
+				_add_change(changes, "Урон за тик", before.damage * BASIC_ATTACK_DAMAGE_FACTOR, after.damage * BASIC_ATTACK_DAMAGE_FACTOR)
 			else:
 				_add_change(changes, "Время полосы", before.strip_duration, after.strip_duration, " с")
 	var lines: PackedStringArray = []

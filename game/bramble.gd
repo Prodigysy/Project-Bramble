@@ -782,13 +782,14 @@ func _fire_darts() -> void:
 		var crit_roll: float = rng.randf() * 100.0
 		if crit_roll < float(combat_stats.crit):
 			damage *= combat_stats.crit_multiplier
-		var shot: Shot = Shot.new(player, aim.rotated(deviation) * 650.0, 1.35, damage, false)
+		var attack_damage: float = damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
+		var shot: Shot = Shot.new(player, aim.rotated(deviation) * 650.0, 1.35, attack_damage, false)
 		shot.damage_skill = hero_data.attack if center else hero_data.weapon
 		if center:
 			var base_power: float = base_combat_stats.damage
 			if crit_roll < float(base_combat_stats.crit):
 				base_power *= base_combat_stats.crit_multiplier
-			shot.upgrade_power = maxf(0.0, damage - base_power)
+			shot.upgrade_power = maxf(0.0, damage - base_power) * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
 		shot.outer_dart = mastery == Mastery.WEAPON and (index == 0 or index == count - 1)
 		shot.edge_volley = edge_hits
 		shot.returns = mutated
@@ -820,7 +821,8 @@ func _fire_thorn_volley() -> void:
 func _swing() -> void:
 	var reach: float = combat_stats.radius
 	var half_angle := deg_to_rad(float(combat_stats.angle) / 2.0)
-	var power: float = combat_stats.damage
+	var power: float = combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
+	var upgrade_power: float = (combat_stats.damage - base_combat_stats.damage) * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
 	var did_hit := false
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy := enemies[index]
@@ -829,7 +831,7 @@ func _swing() -> void:
 			if mastery == Mastery.WEAPON and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER] and offset.length() >= reach * 0.67:
 				var arc_center: Vector2 = player + aim * reach * 0.67
 				_push_small_foe(enemy, (arc_center - enemy.pos).limit_length(72.0))
-			_damage_enemy(index, power, hero_data.attack, true, power - base_combat_stats.damage, hero_data.weapon)
+			_damage_enemy(index, power, hero_data.attack, true, upgrade_power, hero_data.weapon)
 			did_hit = true
 	if not did_hit and auto_aim:
 		fire_cooldown = 0.07
@@ -842,7 +844,7 @@ func _swing() -> void:
 	slash_angle = half_angle
 	slash_time = SLASH_DURATION
 	if mutated:
-		var wave := Shot.new(player + aim * reach, aim * 375.0, 0.45, power * 0.45, false)
+		var wave: Shot = Shot.new(player + aim * reach, aim * 375.0, 0.45, combat_stats.damage * 0.45, false)
 		wave.pierces = true
 		wave.damage_skill = "Печать Возвышения"
 		shots.append(wave)
@@ -924,7 +926,9 @@ func _update_acid(delta: float) -> void:
 			if pool.strip and mastery == Mastery.SPECIALTY:
 				enemy.frost_slow = maxf(enemy.frost_slow, 0.48)
 			if pool.damage_skill.is_empty():
-				_damage_enemy(index, pool.damage, hero_data.attack, true, pool.upgrade_power, hero_data.weapon)
+				var attack_damage: float = pool.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
+				var upgrade_power: float = pool.upgrade_power * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
+				_damage_enemy(index, attack_damage, hero_data.attack, true, upgrade_power, hero_data.weapon)
 			else:
 				_damage_enemy(index, pool.damage, pool.damage_skill)
 
