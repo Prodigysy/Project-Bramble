@@ -1,21 +1,49 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform sampler2D layer_atlas : source_color, filter_linear, repeat_disable;
-uniform vec4 atlas_region;
-uniform vec2 padding;
-uniform float phase_offset;
+uniform sampler2D original_art : source_color, filter_linear, repeat_disable;
+uniform sampler2D clean_floor : source_color, filter_linear, repeat_disable;
+uniform vec4 patch_rect;
+uniform bool foreground = false;
+
+const vec2 ART_SIZE = vec2(1672.0, 941.0);
+
+float floor_weight(vec2 pixel) {
+	float edge = min(pixel.x, ART_SIZE.x - pixel.x);
+	return smoothstep(697.0, 741.0, pixel.y) * (1.0 - smoothstep(528.0, 610.0, edge));
+}
+
+float tip_weight(vec2 pixel, vec2 tip, vec2 radius) {
+	return 1.0 - smoothstep(0.28, 1.0, length((pixel - tip) / radius));
+}
+
+vec4 extract_vines(vec2 pixel) {
+	vec2 point = pixel / ART_SIZE;
+	vec3 original = texture(original_art, point).rgb;
+	vec3 cleaned = texture(clean_floor, point).rgb;
+	vec3 backdrop = mix(original, cleaned, floor_weight(pixel));
+	vec3 difference = original - backdrop;
+	// Find an opacity that can reproduce the original artwork over the reconstructed floor.
+	vec3 opacity_needed = max(difference / max(vec3(1.0) - backdrop, vec3(0.0001)),
+			-difference / max(backdrop, vec3(0.0001)));
+	float opacity = min(max(max(opacity_needed.r, opacity_needed.g), opacity_needed.b), 1.0);
+	vec3 paint = backdrop + difference / max(opacity, 0.0001);
+	return vec4(clamp(paint, vec3(0.0), vec3(1.0)), opacity);
+}
 
 void fragment() {
-	vec2 point = (UV - padding) / (vec2(1.0) - padding * 2.0);
-	float freedom = smoothstep(0.43, 0.93, 1.0 - point.y);
-	float sway = TIME * 1.05 + point.x * 2.8 + phase_offset;
-	point.x -= sin(sway) * 0.014 * freedom;
-	point.y -= (cos(sway) * 0.022 + sin(sway * 1.63) * 0.007) * freedom;
-	vec4 leaf_color = vec4(0.0);
-	if (all(greaterThanEqual(point, vec2(0.0))) && all(lessThanEqual(point, vec2(1.0)))) {
-		leaf_color = texture(layer_atlas, atlas_region.xy + point * atlas_region.zw);
-		leaf_color.a = clamp((leaf_color.a - 0.004) / 0.996, 0.0, 1.0);
+	vec2 pixel = patch_rect.xy + UV * patch_rect.zw;
+	if (foreground) {
+		float tip = max(
+			tip_weight(pixel, vec2(508.0, 810.0), vec2(75.0, 39.0)),
+			tip_weight(pixel, vec2(387.0, 812.0), vec2(55.0, 27.0))
+		);
+		tip = max(tip, tip_weight(pixel, vec2(1144.0, 845.0), vec2(69.0, 48.0)));
+		tip = max(tip, tip_weight(pixel, vec2(1271.0, 862.0), vec2(75.0, 40.0)));
+		float sway = TIME * 1.3 + pixel.x * 0.007;
+		vec2 movement = vec2(sin(sway) * 3.6, cos(sway) * 2.8) * tip;
+		COLOR = extract_vines(pixel - movement);
+	} else {
+		COLOR = vec4(texture(clean_floor, pixel / ART_SIZE).rgb, floor_weight(pixel));
 	}
-	COLOR = leaf_color;
 }

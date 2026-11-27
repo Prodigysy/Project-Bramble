@@ -8,10 +8,10 @@ const GrovePauseMap = preload("res://game/grove_pause_map.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
-const HOME_ART: String = "res://art/ui/main-menu/throne-hall-clean.png"
+const HOME_ART: String = "res://art/ui/main-menu/throne-hall-with-vines.png"
 const HOME_BANNER_ART: String = "res://art/ui/main-menu/throne-banners.png"
 const HOME_BANNER_WIND: Shader = preload("res://game/throne_banner.gdshader")
-const HOME_VINE_ART: String = "res://art/ui/main-menu/throne-vines.png"
+const HOME_CLEAN_FLOOR: String = "res://art/ui/main-menu/throne-hall-clean.png"
 const HOME_VINE_WIND: Shader = preload("res://game/throne_vine.gdshader")
 const SUBMENU_ART: String = "res://art/ui/main-menu/throne-hall-interior.png"
 const CODEX_ART: String = "res://art/ui/glossary/codex-panel.png"
@@ -21,9 +21,7 @@ const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
 const HOME_BANNER_RECTS: Array[Rect2] = [Rect2(212, 107, 92, 338), Rect2(1380, 107, 91, 338)]
 const HOME_BANNER_REGIONS: Array[Rect2] = [Rect2(249, 14, 248, 993), Rect2(1034, 16, 252, 991)]
 const HOME_BANNER_PADDING: Vector2 = Vector2(17.0, 12.0)
-const HOME_VINE_RECTS: Array[Rect2] = [Rect2(-20, 696, 420, 257), Rect2(1272, 724, 416, 232)]
-const HOME_VINE_REGIONS: Array[Rect2] = [Rect2(7, 100, 876, 613), Rect2(1290, 163, 878, 550)]
-const HOME_VINE_PADDING: Vector2 = Vector2(12.0, 12.0)
+const HOME_VINE_RECTS: Array[Rect2] = [Rect2(0, 692, 620, 249), Rect2(1052, 692, 620, 249)]
 const HOME_ACTION_RECTS: Array[Rect2] = [
 	Rect2(600.0, 616.0, 472.0, 77.0),
 	Rect2(658.0, 696.0, 356.0, 58.0),
@@ -407,8 +405,8 @@ func _setup_home_screen() -> void:
 		image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		home_actions.add_child(image)
 		image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_add_home_layers(HOME_BANNER_ART, HOME_BANNER_WIND, HOME_BANNER_RECTS, HOME_BANNER_REGIONS, HOME_BANNER_PADDING)
-		_add_home_layers(HOME_VINE_ART, HOME_VINE_WIND, HOME_VINE_RECTS, HOME_VINE_REGIONS, HOME_VINE_PADDING)
+		_add_home_vines(texture)
+		_add_home_banners()
 		play_glow.texture = texture
 		play_glow.polygon = PackedVector2Array([
 			Vector2(600, 654), Vector2(637, 649), Vector2(650, 633), Vector2(657, 616),
@@ -449,28 +447,47 @@ func _anchor_home_art(control: Control, bounds: Rect2) -> void:
 	control.set_anchor_and_offset(SIDE_TOP, bounds.position.y / HOME_ART_SIZE.y, 0.0, false)
 
 
-func _add_home_layers(path: String, shader: Shader, targets: Array[Rect2], regions: Array[Rect2], padding: Vector2) -> void:
-	var atlas: Texture2D = _load_ui_texture(path)
+func _add_home_banners() -> void:
+	var atlas: Texture2D = _load_ui_texture(HOME_BANNER_ART)
 	if atlas == null:
 		return
 	var atlas_size: Vector2 = atlas.get_size()
-	for index: int in targets.size():
-		var target: Rect2 = targets[index]
-		var bounds: Rect2 = Rect2(target.position - padding, target.size + padding * 2.0)
-		var region: Rect2 = regions[index]
+	for index: int in HOME_BANNER_RECTS.size():
+		var target: Rect2 = HOME_BANNER_RECTS[index]
+		var bounds: Rect2 = Rect2(target.position - HOME_BANNER_PADDING, target.size + HOME_BANNER_PADDING * 2.0)
+		var region: Rect2 = HOME_BANNER_REGIONS[index]
 		var start: Vector2 = region.position / atlas_size
 		var extent: Vector2 = region.size / atlas_size
 		var wind: ShaderMaterial = ShaderMaterial.new()
-		wind.shader = shader
+		wind.shader = HOME_BANNER_WIND
 		wind.set_shader_parameter("layer_atlas", atlas)
 		wind.set_shader_parameter("atlas_region", Vector4(start.x, start.y, extent.x, extent.y))
-		wind.set_shader_parameter("padding", padding / bounds.size)
+		wind.set_shader_parameter("padding", HOME_BANNER_PADDING / bounds.size)
 		wind.set_shader_parameter("phase_offset", float(index) * 2.1)
 		var layer: ColorRect = ColorRect.new()
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.material = wind
 		home_actions.add_child(layer)
 		_anchor_home_art(layer, bounds)
+
+
+func _add_home_vines(artwork: Texture2D) -> void:
+	var clean_floor: Texture2D = _load_ui_texture(HOME_CLEAN_FLOOR)
+	if clean_floor == null:
+		return
+	for bounds: Rect2 in HOME_VINE_RECTS:
+		for foreground: bool in [false, true]:
+			var material: ShaderMaterial = ShaderMaterial.new()
+			material.shader = HOME_VINE_WIND
+			material.set_shader_parameter("original_art", artwork)
+			material.set_shader_parameter("clean_floor", clean_floor)
+			material.set_shader_parameter("patch_rect", Vector4(bounds.position.x, bounds.position.y, bounds.size.x, bounds.size.y))
+			material.set_shader_parameter("foreground", foreground)
+			var layer: ColorRect = ColorRect.new()
+			layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			layer.material = material
+			home_actions.add_child(layer)
+			_anchor_home_art(layer, bounds)
 
 
 func _resize_play_glow() -> void:
