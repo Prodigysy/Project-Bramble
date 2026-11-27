@@ -370,7 +370,7 @@ func _show_settings() -> void:
 	var aim_mode: String = "Автоприцел" if default_auto_aim else "Прицел мышью"
 	hud.show_menu("Настройки", "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел", [
 		"Режим экрана · " + window_mode, "Прицел в начале забега · " + aim_mode, "Назад",
-	])
+	], [], true)
 
 
 func _load_settings() -> void:

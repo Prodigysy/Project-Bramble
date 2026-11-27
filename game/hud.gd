@@ -9,13 +9,16 @@ const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
 const HOME_ART: String = "res://art/ui/main-menu/throne-hall.png"
+const SUBMENU_ART: String = "res://art/ui/main-menu/throne-hall-interior.png"
 const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
 const HOME_ACTION_RECTS: Array[Rect2] = [
-	Rect2(656.0, 619.0, 360.0, 71.0),
+	Rect2(600.0, 616.0, 472.0, 77.0),
 	Rect2(658.0, 696.0, 356.0, 58.0),
 	Rect2(658.0, 758.0, 356.0, 58.0),
 	Rect2(658.0, 820.0, 356.0, 58.0),
 ]
+const THRONE_TRIM: Color = Color("#ac6971")
+const THRONE_INK: Color = Color("#201619f4")
 const GOLD := Color("#e8c48b")
 const PAPER := Color("#f4e8d8")
 const MUTED := Color("#b8b2c3")
@@ -116,6 +119,9 @@ var last_level := 0
 var overlay := ColorRect.new()
 var home_screen: ColorRect = ColorRect.new()
 var home_actions: Control = Control.new()
+var play_glow: Polygon2D = Polygon2D.new()
+var submenu_art: TextureRect = TextureRect.new()
+var throne_font: SystemFont = SystemFont.new()
 var menu := VBoxContainer.new()
 var title := Label.new()
 var subtitle := Label.new()
@@ -160,6 +166,14 @@ func _ready() -> void:
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.color = Color(0.036, 0.038, 0.063, 0.94)
+	submenu_art.texture = _load_ui_texture(SUBMENU_ART)
+	submenu_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	submenu_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	submenu_art.self_modulate = Color("#61494c")
+	submenu_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(submenu_art)
+	submenu_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	submenu_art.hide()
 	var center := CenterContainer.new()
 	overlay.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -325,24 +339,32 @@ func show_home() -> void:
 		button.custom_minimum_size = Vector2.ZERO
 		button.add_theme_font_size_override("font_size", 36 if primary else 24)
 		button.add_theme_color_override("font_color", PAPER if primary else Color("#dcccbe"))
-		button.add_theme_color_override("font_focus_color", Color("#fff2df"))
+		button.add_theme_color_override("font_focus_color", Color("#ffdfb7"))
 		button.add_theme_color_override("font_hover_color", Color("#fff5e9"))
 		button.add_theme_color_override("font_pressed_color", Color("#e9b8b5"))
 		button.add_theme_color_override("font_outline_color", Color("#150e12"))
 		button.add_theme_constant_override("outline_size", 2)
-		button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-		var hover: StyleBoxFlat = StyleBoxFlat.new()
-		hover.bg_color = Color("#a74b571f")
-		hover.set_corner_radius_all(6)
-		button.add_theme_stylebox_override("hover", hover)
-		var pressed: StyleBoxFlat = hover.duplicate() as StyleBoxFlat
-		pressed.bg_color = Color("#180a0d66")
-		button.add_theme_stylebox_override("pressed", pressed)
-		var focus: StyleBoxFlat = hover.duplicate() as StyleBoxFlat
-		focus.draw_center = false
-		focus.border_color = Color(accent, 0.72)
-		focus.set_border_width(SIDE_BOTTOM, 1)
-		button.add_theme_stylebox_override("focus", focus)
+		var empty: StyleBoxEmpty = StyleBoxEmpty.new()
+		button.add_theme_stylebox_override("normal", empty)
+		if primary:
+			button.add_theme_stylebox_override("hover", empty)
+			button.add_theme_stylebox_override("pressed", empty)
+			button.add_theme_stylebox_override("focus", empty)
+			button.mouse_entered.connect(play_glow.show)
+			button.mouse_exited.connect(play_glow.hide)
+		else:
+			var hover: StyleBoxFlat = StyleBoxFlat.new()
+			hover.bg_color = Color("#a74b571f")
+			hover.set_corner_radius_all(6)
+			button.add_theme_stylebox_override("hover", hover)
+			var pressed: StyleBoxFlat = hover.duplicate() as StyleBoxFlat
+			pressed.bg_color = Color("#180a0d66")
+			button.add_theme_stylebox_override("pressed", pressed)
+			var focus: StyleBoxFlat = hover.duplicate() as StyleBoxFlat
+			focus.draw_center = false
+			focus.border_color = Color(accent, 0.72)
+			focus.set_border_width(SIDE_BOTTOM, 1)
+			button.add_theme_stylebox_override("focus", focus)
 		home_actions.add_child(button)
 		var bounds: Rect2 = HOME_ACTION_RECTS[index]
 		button.set_anchor_and_offset(SIDE_RIGHT, bounds.end.x / HOME_ART_SIZE.x, 0.0, false)
@@ -371,6 +393,17 @@ func _setup_home_screen() -> void:
 		image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		home_actions.add_child(image)
 		image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		play_glow.texture = texture
+		play_glow.polygon = PackedVector2Array([
+			Vector2(600, 654), Vector2(637, 649), Vector2(650, 633), Vector2(657, 616),
+			Vector2(1015, 616), Vector2(1022, 633), Vector2(1035, 649), Vector2(1072, 654),
+			Vector2(1035, 659), Vector2(1022, 676), Vector2(1015, 693), Vector2(657, 693),
+			Vector2(650, 676), Vector2(637, 659),
+		])
+		play_glow.color = Color(1.0, 0.72, 0.76, 0.75)
+		var glow_material: CanvasItemMaterial = CanvasItemMaterial.new()
+		glow_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		play_glow.material = glow_material
 	else:
 		var heading: Label = Label.new()
 		heading.text = "Project Bramble"
@@ -382,16 +415,33 @@ func _setup_home_screen() -> void:
 		heading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		heading.anchor_bottom = 0.4
 
-	var font: SystemFont = SystemFont.new()
-	font.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif"])
+	home_actions.add_child(play_glow)
+	play_glow.hide()
+	home_actions.resized.connect(_resize_play_glow)
+	_resize_play_glow()
+	throne_font.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif"])
 	var home_theme: Theme = Theme.new()
-	home_theme.default_font = font
+	home_theme.default_font = throne_font
 	home_actions.theme = home_theme
 	home_screen.hide()
 
 
+func _resize_play_glow() -> void:
+	if home_actions.size.x > 0.0 and home_actions.size.y > 0.0:
+		play_glow.scale = home_actions.size / HOME_ART_SIZE
+
+
+func _show_throne_submenu() -> void:
+	submenu_art.show()
+	title.add_theme_font_override("font", throne_font)
+	title.add_theme_color_override("font_color", PAPER)
+	title.add_theme_color_override("font_outline_color", Color("#190e12"))
+	title.add_theme_constant_override("outline_size", 5)
+
+
 func show_glossary(section: int, queen_health: float) -> void:
 	_clear_options()
+	_show_throne_submenu()
 	title.text = "Глоссарий"
 	subtitle.hide()
 	options_row.show()
@@ -399,7 +449,7 @@ func show_glossary(section: int, queen_health: float) -> void:
 		var accent: Color = GOLD if index == section else MUTED
 		var tab: Button = _new_button(index, Glossary.SECTIONS[index], accent)
 		if index == section:
-			tab.add_theme_stylebox_override("normal", _button_style(Color("#382c27"), GOLD, 1))
+			tab.add_theme_stylebox_override("normal", _throne_frame(Color("#50272ff7"), THRONE_TRIM, 1))
 		options_row.add_child(tab)
 	var entries: Array[Glossary.Entry] = Glossary.entries(section, queen_health)
 	details_scroll.custom_minimum_size = Vector2(800, 420)
@@ -417,7 +467,7 @@ func show_glossary(section: int, queen_health: float) -> void:
 
 func _add_detail_card(caption: String, description: String, icon: int) -> void:
 	var panel: PanelContainer = PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _button_style(Color("#191b29"), GOLD.darkened(0.7), 1))
+	panel.add_theme_stylebox_override("panel", _throne_frame(THRONE_INK, THRONE_TRIM.darkened(0.45), 1))
 	details_list.add_child(panel)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
@@ -439,6 +489,7 @@ func _add_detail_card(caption: String, description: String, icon: int) -> void:
 
 func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
 	_clear_options()
+	_show_throne_submenu()
 	title.text = "Выбор героя"
 	subtitle.hide()
 	options_row.show()
@@ -557,7 +608,7 @@ func _add_hero_branch(branches: HBoxContainer, caption: String, description: Str
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.custom_minimum_size.y = 72.0
-	var frame: StyleBoxFlat = _button_style(Color("#121420"), Color(accent, 0.28), 1)
+	var frame: StyleBoxFlat = _throne_frame(Color("#311c21"), THRONE_TRIM.lerp(accent, 0.22).darkened(0.40), 1)
 	frame.content_margin_left = 9.0
 	frame.content_margin_right = 9.0
 	frame.content_margin_top = 5.0
@@ -579,11 +630,16 @@ func show_history(runs: Array[RunHistory.Record]) -> void:
 		options.append("%s · %s · %s\n%s" % [run.hero, "Победа" if run.won else "Поражение", _format_time(run.elapsed), date])
 	options.append("Назад")
 	var message_text: String = "Здесь появятся завершённые забеги." if runs.is_empty() else "Выбери забег, чтобы открыть билд и урон"
-	show_menu("История забегов", message_text, options)
+	show_menu("История забегов", message_text, options, [], true)
 
 
 func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
 	_clear_options()
+	if from_history:
+		_show_throne_submenu()
+		results_panel.add_theme_stylebox_override("panel", _throne_frame(THRONE_INK, THRONE_TRIM, 1))
+	else:
+		results_panel.add_theme_stylebox_override("panel", _button_style(Color("#191b29"), GOLD.darkened(0.58), 1))
 	options_row.hide()
 	title.text = "Победа" if run.won else "Поражение"
 	title.add_theme_color_override("font_color", GOLD if run.won else HEALTH)
@@ -639,8 +695,10 @@ func _format_time(seconds: int) -> String:
 	return "%02d:%02d" % [int(seconds / 60.0), seconds % 60]
 
 
-func show_menu(caption: String, description: String, options: Array[String], icons: Array[int] = []) -> void:
+func show_menu(caption: String, description: String, options: Array[String], icons: Array[int] = [], throne_theme: bool = false) -> void:
 	_clear_options()
+	if throne_theme:
+		_show_throne_submenu()
 	title.text = caption
 	subtitle.text = description
 	options_row.hide()
@@ -702,6 +760,8 @@ func _card_label(parent: BoxContainer, value: String, font_size: int, color: Col
 
 func _clear_options() -> void:
 	home_screen.hide()
+	play_glow.hide()
+	submenu_art.hide()
 	menu.show()
 	results_panel.hide()
 	map_overlay.hide()
@@ -712,6 +772,9 @@ func _clear_options() -> void:
 		child.queue_free()
 	overlay.color.a = 0.94
 	subtitle.show()
+	title.remove_theme_font_override("font")
+	title.remove_theme_color_override("font_outline_color")
+	title.remove_theme_constant_override("outline_size")
 	title.add_theme_font_size_override("font_size", 43)
 	title.add_theme_color_override("font_color", GOLD)
 	for button in buttons:
@@ -727,15 +790,30 @@ func _new_button(index: int, caption: String, accent: Color) -> Button:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.add_theme_color_override("font_color", PAPER)
 	button.add_theme_font_size_override("font_size", 18)
-	button.add_theme_stylebox_override("normal", _button_style(Color("#191b29"), accent.darkened(0.58), 1))
-	button.add_theme_stylebox_override("hover", _button_style(Color("#252637"), accent, 2))
-	button.add_theme_stylebox_override("pressed", _button_style(Color("#13141e"), accent, 2))
-	var focus := _button_style(Color.TRANSPARENT, accent, 2)
+	var focus: StyleBoxFlat
+	if submenu_art.visible:
+		var edge: Color = THRONE_TRIM.lerp(accent, 0.20)
+		button.add_theme_font_override("font", throne_font)
+		button.add_theme_stylebox_override("normal", _throne_frame(THRONE_INK, edge.darkened(0.32), 1))
+		button.add_theme_stylebox_override("hover", _throne_frame(Color("#49262ef5"), edge.lightened(0.18), 1))
+		button.add_theme_stylebox_override("pressed", _throne_frame(Color("#2b1218"), edge, 1))
+		focus = _throne_frame(Color.TRANSPARENT, edge.lightened(0.32), 2)
+	else:
+		button.add_theme_stylebox_override("normal", _button_style(Color("#191b29"), accent.darkened(0.58), 1))
+		button.add_theme_stylebox_override("hover", _button_style(Color("#252637"), accent, 2))
+		button.add_theme_stylebox_override("pressed", _button_style(Color("#13141e"), accent, 2))
+		focus = _button_style(Color.TRANSPARENT, accent, 2)
 	focus.draw_center = false
 	button.add_theme_stylebox_override("focus", focus)
 	button.pressed.connect(choice_selected.emit.bind(index))
 	buttons.append(button)
 	return button
+
+
+func _throne_frame(background: Color, border: Color, width: int) -> StyleBoxFlat:
+	var frame: StyleBoxFlat = _button_style(background, border, width)
+	frame.set_corner_radius_all(3)
+	return frame
 
 
 func _button_style(background: Color, border: Color, width: int) -> StyleBoxFlat:
