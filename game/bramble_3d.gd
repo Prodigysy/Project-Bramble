@@ -3,8 +3,11 @@ extends "res://game/bramble.gd"
 const PrototypeWorld = preload("res://game/bramble_3d_world.gd")
 const WORLD_SCALE: float = PrototypeWorld.WORLD_SCALE
 const CAMERA_PITCH_DEGREES: float = 50.0
+const THRONE_CAMERA_PITCH_DEGREES: float = 44.0
 const CAMERA_DISTANCE: float = 21.63
 const THRONE_CAMERA_LEAD: float = 36.0
+const THRONE_INTRO_CAMERA_LEAD: float = 52.0
+const THRONE_PORTAL_FADE: float = 1.05
 const STRESS_FOES: int = 65
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
@@ -18,7 +21,6 @@ const FOE_COLORS: Array[Color] = [
 
 var world: PrototypeWorld = PrototypeWorld.new()
 var camera_3d: Camera3D = Camera3D.new()
-var camera_offset: Vector3 = Vector3(0.0, sin(deg_to_rad(CAMERA_PITCH_DEGREES)), cos(deg_to_rad(CAMERA_PITCH_DEGREES))) * CAMERA_DISTANCE
 var actor: Node3D = Node3D.new()
 var placeholder_actor: Node3D = Node3D.new()
 var garruk_actor: Garruk3DVisual = Garruk3DVisual.new()
@@ -118,12 +120,20 @@ func _spawn_stress_wave() -> void:
 
 
 func _update_camera() -> void:
-	var zoom: float = GROVE_ZOOM if queen == null else THRONE_ZOOM
-	var angle_factor: float = camera_offset.y / CAMERA_DISTANCE
+	var in_throne: bool = queen != null
+	var zoom: float = THRONE_ZOOM if in_throne else GROVE_ZOOM
+	var pitch: float = deg_to_rad(THRONE_CAMERA_PITCH_DEGREES if in_throne else CAMERA_PITCH_DEGREES)
+	var angle_factor: float = sin(pitch)
+	var camera_offset: Vector3 = Vector3(0.0, angle_factor, cos(pitch)) * CAMERA_DISTANCE
 	var visible_half: Vector2 = Vector2(HALF_SCREEN.x / zoom, HALF_SCREEN.y / (zoom * angle_factor))
 	var hud_offset: Vector2 = Vector2(0.0, HUD_MARGIN / (zoom * angle_factor))
-	var focus: Vector2 = CENTER - hud_offset * 0.5 + Vector2.UP * THRONE_CAMERA_LEAD
-	if queen == null:
+	var focus: Vector2
+	if in_throne:
+		var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
+		var intro_focus: float = 1.0 - smoothstep(QUEEN_RISE_START, QUEEN_INTRO_DURATION - 0.35, elapsed)
+		var lead: float = THRONE_CAMERA_LEAD + THRONE_INTRO_CAMERA_LEAD * intro_focus
+		focus = CENTER - hud_offset * 0.5 + Vector2.UP * lead
+	else:
 		focus = player.clamp(GROVE.position + visible_half - hud_offset, GROVE.end - visible_half)
 	camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / zoom
 	camera_3d.position = PrototypeWorld.ground_point(focus) + camera_offset
@@ -293,6 +303,8 @@ func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
 func _draw_projected_combat() -> void:
 	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.GLOSSARY, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT]:
 		return
+	if stage == Stage.THRONE and queen_intro_left > 0.0:
+		_draw_throne_arrival(QUEEN_INTRO_DURATION - queen_intro_left)
 	if stage == Stage.PORTAL:
 		_ring(PORTAL, 40.0, WARD, 2.5)
 	elif stage == Stage.GROVE and time >= ALTAR_START and not altar_done:
@@ -343,10 +355,7 @@ func _draw_projected_combat() -> void:
 	if mine_left > 0.0:
 		_ring(mine_pos, 27.0, MINT, 2.5)
 	if stage == Stage.THRONE:
-		if queen_intro_left > 0.0:
-			var entry_fade: float = clampf(queen_intro_left / 0.95, 0.0, 1.0)
-			_ring(THRONE_ENTRY, 31.0, Color(WARD, entry_fade * 0.75), 3.0)
-		elif queen != null:
+		if queen != null and queen_intro_left <= 0.0:
 			_draw_queen_health(screen_effects, Vector2(432.0, 96.0))
 		if queen_opening_left > 0.0:
 			var strength: float = 1.0 - queen_opening_left / QUEEN_OPENING_WINDUP
@@ -363,6 +372,25 @@ func _draw_projected_combat() -> void:
 			screen_effects.draw_line(_project_position(queen.pos), _project_position(endpoint), Color(DANGER, 0.85), 12.0 if beam_flash > 0.0 else 3.0, true)
 	if touch_controls or OS.has_feature("mobile"):
 		_draw_touch(screen_effects)
+
+
+func _draw_throne_arrival(elapsed: float) -> void:
+	if elapsed >= THRONE_PORTAL_FADE:
+		return
+	var progress: float = elapsed / THRONE_PORTAL_FADE
+	var fade: float = 1.0 - smoothstep(0.04, 1.0, progress)
+	var radius: float = lerpf(21.0, 75.0, smoothstep(0.0, 1.0, progress))
+	var wash: float = 0.34 * (1.0 - smoothstep(0.0, 0.33, elapsed))
+	if wash > 0.0:
+		screen_effects.draw_rect(get_viewport().get_visible_rect(), Color(0.08, 0.04, 0.14, wash))
+	_ring(THRONE_ENTRY, radius, Color(WARD, 0.72 * fade), 2.5)
+	_ring(THRONE_ENTRY, radius * 0.64, Color(WARD, 0.38 * fade), 1.6)
+	for index: int in 9:
+		var direction: Vector2 = Vector2.from_angle((float(index) + 0.3) * TAU / 9.0 + 0.52 * progress)
+		var ground: Vector2 = THRONE_ENTRY + direction * radius * (0.50 + 0.13 * float(index % 3))
+		var rise: float = progress * (9.0 + 3.0 * float(index % 4))
+		var point: Vector2 = _project_position(ground) + Vector2.UP * rise
+		screen_effects.draw_circle(point, 1.1 + fade, Color(WARD, 0.82 * fade), true, -1.0, true)
 
 
 func _draw_district_progress() -> void:
