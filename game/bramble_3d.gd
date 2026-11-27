@@ -144,6 +144,10 @@ func _project_position(point: Vector2) -> Vector2:
 	return camera_3d.unproject_position(PrototypeWorld.ground_point(point))
 
 
+func _project_dart(point: Vector2) -> Vector2:
+	return camera_3d.unproject_position(PrototypeWorld.ground_point(point, 0.37))
+
+
 func _fire_darts() -> void:
 	super()
 	ranged_attack_started = true
@@ -257,6 +261,9 @@ func _sync_pickups_and_shots() -> void:
 	for index: int in shots.size():
 		var shot: Shot = shots[index]
 		var visual: MeshInstance3D = shot_visuals[index]
+		if shot.dart_effect:
+			visual.hide()
+			continue
 		visual.mesh = world.gem_mesh
 		visual.position = PrototypeWorld.ground_point(shot.pos, 0.37)
 		visual.scale = Vector3(0.16, 0.16, 0.26) if shot.hostile else Vector3(0.09, 0.08, 0.30)
@@ -284,6 +291,9 @@ func _draw_projected_combat() -> void:
 		_ring(ALTAR, ALTAR_RADIUS, GOLD, 2.5)
 	if seal_available:
 		_ring(seal_position, 24.0, GOLD, 3.0)
+	if slash_time > 0.0:
+		AttackEffects.draw_glaive(screen_effects, slash_origin, slash_aim, slash_radius, slash_angle, slash_time / SLASH_DURATION, _project_position)
+	_draw_attack_feedback(screen_effects, _project_position, _project_dart)
 	_draw_enemy_support(screen_effects, true)
 	for pool: AcidPool in acid_pools:
 		_ring(pool.pos, pool.radius, Color(MINT, 0.67), 2.0)
@@ -303,8 +313,6 @@ func _draw_projected_combat() -> void:
 			_draw_rogach_lane(screen_effects, enemy, true)
 	if sweep_flash > 0.0:
 		_draw_golem_sector(screen_effects, sweep_pos, sweep_direction, sweep_flash / GOLEM_IMPACT_TIME, true)
-	if slash_time > 0.0:
-		_ring(slash_origin, slash_radius, Color(GOLD, slash_time / SLASH_DURATION), 4.0, slash_aim.angle() - slash_angle, slash_angle * 2.0)
 	for index: int in run_skills.ranks[RunSkills.Kind.ORBIT]:
 		screen_effects.draw_circle(_project_position(_orbit_point(index)), 4.0, GOLD)
 	if combat_stats.sword_radius > 0.0:

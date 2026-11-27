@@ -78,6 +78,7 @@ const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
 const Heroes = preload("res://game/heroes.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const HeroVisual = preload("res://game/hero_visual.gd")
+const AttackEffects = preload("res://game/attack_effects.gd")
 const Mastery = Heroes.Mastery
 const PICKUP_RANGE := 92.0
 const DRILL_BONUS: float = 0.03
@@ -147,6 +148,8 @@ class Shot:
 	var hostile: bool
 	var edge_volley: Array[Enemy] = []
 	var outer_dart: bool = false
+	var dart_effect: bool = false
+	var critical: bool = false
 	var bonus_pierces: int = 0
 	var source_position: Vector2
 	var secondary: bool = false
@@ -289,6 +292,7 @@ var slash_aim := Vector2.RIGHT
 var slash_radius := 0.0
 var slash_angle := 0.0
 var slash_time := 0.0
+var attack_effects: AttackEffects = AttackEffects.new()
 var burst_positions: Array[Vector2] = []
 var burst_radius := 0.0
 var burst_time := 0.0
@@ -610,6 +614,7 @@ func _physics_process(delta: float) -> void:
 		debris.remaining = maxf(0.0, debris.remaining - delta)
 	heal_feedback_remaining = maxf(0.0, heal_feedback_remaining - delta)
 	_update_ram_feedback(delta)
+	attack_effects.advance(delta)
 	_refresh_guardian_links()
 	var previous_position: Vector2 = player
 	_update_player(delta)
@@ -781,10 +786,13 @@ func _fire_darts() -> void:
 		var center: bool = index * 2 == count - 1
 		var damage: float = combat_stats.damage * (1.0 if center else 0.66)
 		var crit_roll: float = rng.randf() * 100.0
-		if crit_roll < float(combat_stats.crit):
+		var critical: bool = crit_roll < float(combat_stats.crit)
+		if critical:
 			damage *= combat_stats.crit_multiplier
 		var attack_damage: float = damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
 		var shot: Shot = Shot.new(player, aim.rotated(deviation) * 650.0, 1.35, attack_damage, false)
+		shot.dart_effect = true
+		shot.critical = critical
 		shot.damage_skill = hero_data.attack if center else hero_data.weapon
 		if center:
 			var base_power: float = base_combat_stats.damage
@@ -798,6 +806,7 @@ func _fire_darts() -> void:
 		shots.append(shot)
 		if fire_shadow:
 			var copy: Shot = Shot.new(shadow_position, shadow_aim.rotated(deviation) * 650.0, 1.35, damage * 0.42, false)
+			copy.dart_effect = true
 			copy.secondary = true
 			copy.damage_skill = "Тень охотницы"
 			shots.append(copy)
@@ -832,7 +841,11 @@ func _swing() -> void:
 			if mastery == Mastery.WEAPON and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER] and offset.length() >= reach * 0.67:
 				var arc_center: Vector2 = player + aim * reach * 0.67
 				_push_small_foe(enemy, (arc_center - enemy.pos).limit_length(72.0))
+			var before: float = enemy.hp
 			_damage_enemy(index, power, hero_data.attack, true, upgrade_power, hero_data.weapon)
+			if enemy.hp < before:
+				var direction: Vector2 = aim if offset.is_zero_approx() else offset.normalized()
+				attack_effects.add_impact(AttackEffects.Kind.GLAIVE, enemy.pos - direction * minf(10.0, enemy.radius * 0.5), direction)
 			did_hit = true
 	if not did_hit and auto_aim:
 		fire_cooldown = 0.07
@@ -883,6 +896,7 @@ func _add_acid(position: Vector2) -> void:
 	var pool: AcidPool = AcidPool.new(position, combat_stats.radius, combat_stats.duration, combat_stats.damage)
 	pool.upgrade_power = maxf(0.0, pool.damage - base_combat_stats.damage)
 	acid_pools.append(pool)
+	attack_effects.add_impact(AttackEffects.Kind.ACID_SPLASH, position, Vector2.RIGHT, pool.radius)
 
 
 func _start_acid_strip() -> void:
@@ -926,12 +940,15 @@ func _update_acid(delta: float) -> void:
 			enemy.slow_time = 0.42
 			if pool.strip and mastery == Mastery.SPECIALTY:
 				enemy.frost_slow = maxf(enemy.frost_slow, 0.48)
+			var before: float = enemy.hp
 			if pool.damage_skill.is_empty():
 				var attack_damage: float = pool.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
 				var upgrade_power: float = pool.upgrade_power * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
 				_damage_enemy(index, attack_damage, hero_data.attack, true, upgrade_power, hero_data.weapon)
 			else:
 				_damage_enemy(index, pool.damage, pool.damage_skill)
+			if enemy.hp < before:
+				attack_effects.add_impact(AttackEffects.Kind.ACID_TICK, enemy.pos, Vector2.RIGHT, enemy.radius)
 
 
 func _detonate_pools() -> void:
@@ -1273,7 +1290,12 @@ func _update_shots(delta: float) -> void:
 				if enemy in shot.hits or not _hit_segment(enemy.pos, previous, shot.pos, enemy.radius + 4.0):
 					continue
 				shot.hits.append(enemy)
+				var before: float = enemy.hp
 				_damage_enemy(enemy_index, shot.power, shot.damage_skill, not shot.secondary, shot.upgrade_power, hero_data.specialty)
+				if shot.dart_effect and enemy.hp < before:
+					var effect: AttackEffects.Kind = AttackEffects.Kind.CRITICAL_DART if shot.critical else AttackEffects.Kind.DART
+					var contact: Vector2 = Geometry2D.get_closest_point_to_segment(enemy.pos, previous, shot.pos)
+					attack_effects.add_impact(effect, contact, shot.velocity.normalized())
 				if shot.outer_dart and shot.edge_volley.size() < 2 and enemy not in shot.edge_volley and enemy.kind not in [Foe.ROOT, Foe.BARREL, Foe.QUEEN]:
 					shot.edge_volley.append(enemy)
 					shot.outer_dart = false
@@ -1731,6 +1753,7 @@ func _enter_throne() -> void:
 	acid_pools.clear()
 	ram_hits.clear()
 	ram_impacts.clear()
+	attack_effects.clear()
 	active_strip = null
 	volley_pending = false
 	shadow_pending = false
@@ -1945,7 +1968,7 @@ func _draw() -> void:
 		draw_arc(seal_position, 23, 0, TAU, 24, GOLD, 2.0, true)
 		_draw_diamond(seal_position, 16, GOLD)
 	for shot in shots:
-		if not shot.hostile:
+		if not shot.hostile and not shot.dart_effect:
 			draw_line(shot.pos, shot.pos - shot.velocity.normalized() * 19, hero_data.color, 3.0, true)
 			_draw_diamond(shot.pos, 4.5, hero_data.color)
 	_draw_enemy_warnings()
@@ -1965,6 +1988,7 @@ func _draw_combat_foreground() -> void:
 	_draw_ram_feedback()
 	_draw_heal_feedback()
 	_draw_common_skill_feedback()
+	_draw_attack_feedback(combat_foreground)
 	for shot in shots:
 		if shot.hostile:
 			if shot.source == SHOOTER_HIT_SOURCE:
@@ -2070,13 +2094,19 @@ func _draw_player_effects() -> void:
 		draw_circle(pool.pos, pool.radius, Color(0.19, 0.68, 0.60, 0.11), true, -1.0, true)
 		draw_arc(pool.pos, pool.radius, 0, TAU, 32, Color(0.44, 0.85, 0.73, 0.44), 2.0, true)
 	if slash_time > 0.0:
-		var angle := slash_aim.angle()
-		draw_arc(slash_origin, slash_radius, angle - slash_angle, angle + slash_angle, 24, Color("#dcaa7e"), 6.0, true)
+		AttackEffects.draw_glaive(self, slash_origin, slash_aim, slash_radius, slash_angle, slash_time / SLASH_DURATION)
 	if burst_time > 0.0:
 		var color: Color = hero_data.color
 		color.a = burst_time / 0.26
 		for position in burst_positions:
 			draw_arc(position, burst_radius, 0, TAU, 32, color, 5.0, true)
+
+
+func _draw_attack_feedback(canvas: CanvasItem, ground: Callable = Callable(), air: Callable = Callable()) -> void:
+	for shot: Shot in shots:
+		if shot.dart_effect:
+			AttackEffects.draw_dart(canvas, shot.pos, shot.velocity, shot.age, shot.critical, shot.secondary, air)
+	attack_effects.draw_impacts(canvas, ground, air)
 
 
 func _draw_enemy_warnings() -> void:
