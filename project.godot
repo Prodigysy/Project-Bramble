@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="Project Bramble"
-run/main_scene="res://game/bramble.tscn"
+run/main_scene="res://game/bramble_3d.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [display]
