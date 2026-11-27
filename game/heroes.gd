@@ -8,7 +8,8 @@ const BASIC_ATTACK_DAMAGE_FACTOR: float = 1.0 / 3.0
 class Profile:
 	var name: String
 	var role: String
-	var preview: Texture2D
+	var portrait_path: String
+	var portrait_region: Rect2
 	var attack: String
 	var attack_description: String
 	var skill: String
@@ -21,6 +22,8 @@ class Profile:
 	var seal: String
 	var weapon: String
 	var specialty: String
+	var weapon_summary: String
+	var specialty_summary: String
 	var weapon_mastery: String
 	var specialty_mastery: String
 
@@ -73,6 +76,8 @@ static func _build_profiles() -> Array[Profile]:
 	var vesper: Profile = Profile.new()
 	vesper.name = "Веспер"
 	vesper.role = "Стрелок"
+	vesper.portrait_path = "res://art/ui/hero-portraits/vesper.png"
+	vesper.portrait_region = Rect2(51.0, 0.0, 396.0, 208.0)
 	vesper.attack = "Теневой дротик"
 	vesper.attack_description = "Стреляет дротиками с дистанции. Развивай веер для толпы или криты для сильных целей."
 	vesper.skill_description = "Быстрый рывок в сторону движения с неуязвимостью на время рывка."
@@ -85,13 +90,16 @@ static func _build_profiles() -> Array[Profile]:
 	vesper.seal = "Дротики возвращаются бумерангами"
 	vesper.weapon = "Зазубренное перо"
 	vesper.specialty = "Осколок янтаря"
+	vesper.weapon_summary = "Чаще стреляет и добавляет дротики в залп"
+	vesper.specialty_summary = "Усиливает урон дротиков и криты"
 	vesper.weapon_mastery = "Пять дротиков веером"
 	vesper.specialty_mastery = "Тень атакует после рывка"
 
 	var garruk: Profile = Profile.new()
 	garruk.name = "Гаррук"
 	garruk.role = "Ближний бой"
-	garruk.preview = preload("res://art/sprites/garruk-idle-preview.png")
+	garruk.portrait_path = "res://art/ui/hero-portraits/garruk.png"
+	garruk.portrait_region = Rect2(66.0, 8.0, 396.0, 208.0)
 	garruk.attack = "Рубящий полумесяц"
 	garruk.attack_description = "Рубит глефой перед собой. Броня поглощает часть входящего урона."
 	garruk.skill_description = "Таранит врагов на пути. Первое попадание за рывок восстанавливает здоровье."
@@ -104,12 +112,16 @@ static func _build_profiles() -> Array[Profile]:
 	garruk.seal = "Полумесяц выпускает волну шипов"
 	garruk.weapon = "Крюк глефы"
 	garruk.specialty = "Вихрь мечей"
+	garruk.weapon_summary = "Взмах шире и дальше, удары чаще"
+	garruk.specialty_summary = "Два меча вращаются вокруг героя"
 	garruk.weapon_mastery = "Край взмаха собирает врагов"
 	garruk.specialty_mastery = "Более широкие лезвия"
 
 	var mira: Profile = Profile.new()
 	mira.name = "Мира"
 	mira.role = "Контроль зон"
+	mira.portrait_path = "res://art/ui/hero-portraits/mira.png"
+	mira.portrait_region = Rect2(51.0, 0.0, 396.0, 208.0)
 	mira.attack = "Гнилостная колба"
 	mira.attack_description = "Бросает колбы. Лужи замедляют врагов и наносят урон, пока те стоят в кислоте."
 	mira.skill_description = "Уходит рывком и взрывает все активные лужи. Без луж навык работает как рывок."
@@ -122,6 +134,8 @@ static func _build_profiles() -> Array[Profile]:
 	mira.seal = "Лужи расширяются и сильнее замедляют"
 	mira.weapon = "Грибница"
 	mira.specialty = "Перелив"
+	mira.weapon_summary = "Лужи шире, держатся дольше и сильнее замедляют"
+	mira.specialty_summary = "Рывок растягивает лужу в кислотную полосу"
 	mira.weapon_mastery = "Лужи дольше и бьют сильнее"
 	mira.specialty_mastery = "Шире полоса кислоты"
 	return [vesper, garruk, mira]

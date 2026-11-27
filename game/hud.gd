@@ -362,57 +362,130 @@ func _add_detail_card(caption: String, description: String, icon: int) -> void:
 
 func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
 	_clear_options()
-	title.text = "Project Bramble"
-	subtitle.text = "Выбери героя"
+	title.text = "Выбор героя"
+	subtitle.hide()
 	options_row.show()
-	for index in heroes.size():
+	for index: int in heroes.size():
 		var data: Heroes.Profile = heroes[index]
-		var button := _new_button(index, "", data.color)
-		button.custom_minimum_size = Vector2(340, 424)
+		var button: Button = _new_button(index, "", data.color)
+		button.custom_minimum_size = Vector2(364.0, 564.0)
+		button.accessibility_name = data.name
 		options_row.add_child(button)
-		var card := VBoxContainer.new()
+		var card: VBoxContainer = VBoxContainer.new()
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_theme_constant_override("separation", 6)
+		card.add_theme_constant_override("separation", 7)
 		button.add_child(card)
 		card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		card.offset_left = 22
-		card.offset_right = -22
-		card.offset_top = 19
-		card.offset_bottom = -19
+		card.offset_left = 14.0
+		card.offset_right = -14.0
+		card.offset_top = 14.0
+		card.offset_bottom = -12.0
 		_add_hero_header(card, data)
-		_card_label(card, "Автоатака   ·   " + data.attack, 16, PAPER, true)
-		_card_label(card, data.attack_description, 15, MUTED, true).custom_minimum_size.y = 68
-		_card_label(card, "Пробел   ·   %s   ·   %s с" % [data.skill, data.cooldown], 16, PAPER, true)
-		_card_label(card, data.skill_description, 15, MUTED, true).custom_minimum_size.y = 68
-		_card_label(card, "Печать Возвышения", 16, data.color)
-		_card_label(card, data.seal, 15, MUTED, true)
-	menu.add_child(_new_button(heroes.size(), "Назад", GOLD))
+		_add_hero_ability(card, "Автоатака · " + data.attack, data.attack_description)
+		var cooldown: String = str(data.cooldown).replace(".", ",")
+		_add_hero_ability(card, "Пробел · %s · %s с" % [data.skill, cooldown], data.skill_description)
+		_card_label(card, "Ветки прокачки", 15, data.color)
+		var branches: HBoxContainer = HBoxContainer.new()
+		branches.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		branches.add_theme_constant_override("separation", 8)
+		card.add_child(branches)
+		_add_hero_branch(branches, data.weapon, data.weapon_summary, data.color)
+		_add_hero_branch(branches, data.specialty, data.specialty_summary, data.color)
+		_card_label(card, "Печать Возвышения", 15, data.color)
+		_card_label(card, data.seal, 14, MUTED, true)
+		var choose: Label = _card_label(card, "Выбрать", 16, data.color)
+		choose.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		choose.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		choose.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var back: Button = _new_button(heroes.size(), "Назад", GOLD)
+	back.custom_minimum_size = Vector2(160.0, 42.0)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	menu.add_child(back)
 	_open_options()
 
 
 func _add_hero_header(card: VBoxContainer, data: Heroes.Profile) -> void:
-	var header := HBoxContainer.new()
-	header.custom_minimum_size.y = 104
-	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(header)
+	var portrait: TextureRect = TextureRect.new()
+	portrait.texture = _hero_portrait(data)
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	portrait.custom_minimum_size.y = 172.0
+	portrait.clip_contents = true
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(portrait)
 
-	var identity := VBoxContainer.new()
-	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var fade: Gradient = Gradient.new()
+	fade.set_color(0, Color.TRANSPARENT)
+	fade.set_color(1, Color("#11121bf7"))
+	var shade: GradientTexture2D = GradientTexture2D.new()
+	shade.gradient = fade
+	shade.width = 2
+	shade.height = 128
+	shade.fill_from = Vector2(0.0, 0.27)
+	shade.fill_to = Vector2(0.0, 1.0)
+	var veil: TextureRect = TextureRect.new()
+	veil.texture = shade
+	veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.add_child(veil)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var identity: VBoxContainer = VBoxContainer.new()
 	identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(identity)
-	_card_label(identity, data.name, 30, data.color)
-	_card_label(identity, "%s   ·   %d HP" % [data.role, data.health], 16, MUTED)
+	identity.add_theme_constant_override("separation", 0)
+	portrait.add_child(identity)
+	identity.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	identity.offset_left = 12.0
+	identity.offset_right = -12.0
+	identity.offset_top = -64.0
+	identity.offset_bottom = -8.0
+	_card_label(identity, data.name, 29, data.color)
+	_card_label(identity, "%s · %d HP" % [data.role, data.health], 15, PAPER)
 
-	var texture: Texture2D = data.preview
-	if texture != null:
-		var preview := TextureRect.new()
-		preview.texture = texture
-		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		preview.custom_minimum_size.x = 116
-		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		header.add_child(preview)
+
+func _hero_portrait(data: Heroes.Profile) -> AtlasTexture:
+	var texture: Texture2D
+	if ResourceLoader.exists(data.portrait_path, "Texture2D"):
+		texture = load(data.portrait_path) as Texture2D
+	if texture == null:
+		var bitmap: Image = Image.load_from_file(data.portrait_path)
+		if bitmap == null or bitmap.is_empty():
+			return null
+		texture = ImageTexture.create_from_image(bitmap)
+	var portrait: AtlasTexture = AtlasTexture.new()
+	portrait.atlas = texture
+	portrait.region = data.portrait_region
+	portrait.filter_clip = true
+	return portrait
+
+
+func _add_hero_ability(card: VBoxContainer, caption: String, description: String) -> void:
+	var ability: VBoxContainer = VBoxContainer.new()
+	ability.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ability.add_theme_constant_override("separation", 2)
+	card.add_child(ability)
+	_card_label(ability, caption, 16, PAPER, true)
+	_card_label(ability, description, 14, MUTED, true).custom_minimum_size.y = 42.0
+
+
+func _add_hero_branch(branches: HBoxContainer, caption: String, description: String, accent: Color) -> void:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.custom_minimum_size.y = 72.0
+	var frame: StyleBoxFlat = _button_style(Color("#121420"), Color(accent, 0.28), 1)
+	frame.content_margin_left = 9.0
+	frame.content_margin_right = 9.0
+	frame.content_margin_top = 5.0
+	frame.content_margin_bottom = 5.0
+	panel.add_theme_stylebox_override("panel", frame)
+	branches.add_child(panel)
+	var labels: VBoxContainer = VBoxContainer.new()
+	labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	labels.add_theme_constant_override("separation", 2)
+	panel.add_child(labels)
+	_card_label(labels, caption, 14, PAPER, true)
+	_card_label(labels, description, 13, MUTED, true)
 
 
 func show_history(runs: Array[RunHistory.Record]) -> void:
