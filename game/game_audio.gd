@@ -24,7 +24,7 @@ const COOLDOWNS_MS: Array[int] = [130, 92, 90, 65, 105, 140, 170, 260, 150, 55]
 const PRIORITIES: Array[int] = [1, 0, 1, 0, 1, 1, 0, 2, 2, 1]
 const VOICE_COUNT: int = 8
 
-var levels: PackedFloat32Array = PackedFloat32Array([0.85, 0.55, 0.70])
+var levels: PackedFloat32Array = PackedFloat32Array([0.55, 0.40, 0.50])
 var music: AudioStreamPlayer = AudioStreamPlayer.new()
 var music_fade: Tween
 var menu_music_enabled: bool = false
@@ -57,6 +57,7 @@ func _ready() -> void:
 	for index: int in VOICE_COUNT:
 		var voice: AudioStreamPlayer = AudioStreamPlayer.new()
 		voice.bus = &"SFX"
+		voice.volume_db = -6.0
 		add_child(voice)
 		voices.append(voice)
 
