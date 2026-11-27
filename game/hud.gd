@@ -309,10 +309,10 @@ func update_build(skills: RunSkills, damage: Dictionary[String, float], uses_tou
 			]
 
 
-func update_grove_maps(player_position: Vector2, in_grove: bool, remaining: Array[int], altar: GrovePauseMap.Altar, portal_open: bool) -> void:
+func update_grove_maps(player_position: Vector2, in_grove: bool, remaining: Array[int], altar: GrovePauseMap.Altar, altar_progress: float, portal_open: bool) -> void:
 	map_hint.text = "Карта  [\\]" if in_grove else "Тронный зал  ·  Карта  [\\]"
-	minimap.update_state(player_position, in_grove, remaining, altar, portal_open)
-	map_overlay.update_state(player_position, in_grove, remaining, altar, portal_open)
+	minimap.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
+	map_overlay.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
 
 
 func toggle_map_overlay() -> void:

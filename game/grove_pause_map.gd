@@ -7,12 +7,13 @@ const MUTED: Color = Color("#b8b2c3")
 const CLEAR: Color = Color("#75dfca")
 const PORTAL: Color = Color("#c5aafa")
 
-enum Altar { WAITING, ACTIVE, CLAIMED, CLOSED }
+enum Altar { WAITING, ACTIVE, CLAIMED, CLOSED, REWARD_READY }
 
 var player_in_grove: bool = true
 var player_position: Vector2 = Vector2.ZERO
 var district_remaining: Array[int] = []
 var altar_state: Altar = Altar.WAITING
+var altar_progress: float = 0.0
 var portal_open: bool = false
 var compact: bool = false
 
@@ -21,11 +22,12 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func update_state(location: Vector2, in_grove: bool, remaining: Array[int], altar: Altar, portal: bool) -> void:
+func update_state(location: Vector2, in_grove: bool, remaining: Array[int], altar: Altar, progress: float, portal: bool) -> void:
 	player_position = location
 	player_in_grove = in_grove
 	district_remaining = remaining
 	altar_state = altar
+	altar_progress = progress
 	portal_open = portal
 	if visible:
 		queue_redraw()
@@ -63,11 +65,21 @@ func _draw() -> void:
 			caption += " · в процессе"
 		_marker(center, str(index + 1), accent, caption)
 	var altar_color: Color = MUTED
+	var altar_caption: String = "Алтарь Жатвы"
 	if altar_state == Altar.ACTIVE:
 		altar_color = GOLD
+		altar_caption += " · %d%%" % floori(altar_progress * 100.0)
+	elif altar_state == Altar.REWARD_READY:
+		altar_color = CLEAR
+		altar_caption += " · награда готова"
 	elif altar_state == Altar.CLAIMED:
 		altar_color = CLEAR
-	_marker(_point(GroveMap.ALTAR, chart, scale_factor), "А", altar_color, "Алтарь Жатвы")
+		altar_caption += " · награда получена"
+	var altar_point: Vector2 = _point(GroveMap.ALTAR, chart, scale_factor)
+	_marker(altar_point, "А", altar_color, altar_caption)
+	if altar_state == Altar.ACTIVE and altar_progress > 0.0:
+		var track_radius: float = 9.0 if compact else 15.0
+		draw_arc(altar_point, track_radius, -PI / 2.0, -PI / 2.0 + TAU * altar_progress, 32, GOLD, 2.0, true)
 	_marker(_point(GroveMap.PORTAL, chart, scale_factor), "П", PORTAL if portal_open else MUTED, "Портал · открыт" if portal_open else "Портал · закрыт")
 	if player_in_grove:
 		var player_dot: Vector2 = _point(player_position, chart, scale_factor)

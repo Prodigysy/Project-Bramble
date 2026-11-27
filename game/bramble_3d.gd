@@ -280,7 +280,10 @@ func _draw_projected_combat() -> void:
 	if stage == Stage.PORTAL:
 		_ring(PORTAL, 40.0, WARD, 2.5)
 	elif stage == Stage.GROVE and time >= ALTAR_START and not altar_done:
-		_ring(ALTAR, GroveMap.ALTAR_RADIUS, GOLD, 2.5)
+		_ring(ALTAR, GroveMap.ALTAR_RADIUS, INK, 7.0)
+		_ring(ALTAR, GroveMap.ALTAR_RADIUS, Color(GOLD, 0.6), 2.5)
+		if altar_charge > 0.0:
+			_ring(ALTAR, GroveMap.ALTAR_RADIUS, GOLD, 5.0, -PI / 2.0, TAU * altar_charge / ALTAR_HOLD_TIME)
 	if stage == Stage.GROVE:
 		_draw_district_progress()
 	if seal_available:

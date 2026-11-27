@@ -23,6 +23,7 @@ const PORTAL := GroveMap.PORTAL
 const BOSS_LIMIT := 110.0
 const LEVEL_CAP := 12
 const ALTAR_START := 26.0
+const ALTAR_HOLD_TIME: float = 9.0
 const ALTAR_HEAL := 48.0
 const ALTAR_DAMAGE_BONUS := 0.15
 const GUARDIAN_TIMES: Array[float] = [70.0, 125.0, 150.0, 165.0, 180.0, 195.0]
@@ -512,6 +513,8 @@ func _choose(index: int) -> void:
 			fused = true
 			_announce("Веер Тысячи Игл · пробивающие дротики")
 	elif menu == Menu.ALTAR_REWARD:
+		if not altar_done or altar_reward_claimed:
+			return
 		altar_reward_claimed = true
 		if index == 0:
 			var recovered := minf(ALTAR_HEAL, max_hp - hp)
@@ -959,24 +962,30 @@ func _update_grove(delta: float) -> void:
 		spawn_cooldown = wave.interval
 		for index in mini(wave.count, wave.cap - foes):
 			_spawn_near_view(_pick_foe(wave.shooters))
-	if time >= ALTAR_START and not altar_done:
-		if player.distance_to(ALTAR) <= GroveMap.ALTAR_RADIUS:
-			altar_charge += delta
-		else:
-			altar_charge = maxf(0.0, altar_charge - delta * 0.65)
-		if altar_charge >= 9.0:
-			altar_done = true
-			_add_gem(ALTAR, 55)
-			for index in 8:
-				var spot := ALTAR + Vector2.from_angle(index * TAU / 8.0) * 165.0
-				_spawn(Foe.CRAWLER, spot)
-			_announce("Алтарь Жатвы пробудился")
+	_advance_altar(delta)
 	if time >= GOLEM_START and not golem_spawned:
 		golem_spawned = true
 		_spawn_near_view(Foe.GOLEM)
 		_announce("Шипастый голем несёт Печать")
 	elif time - delta < ALTAR_START and time >= ALTAR_START:
-		_announce("Алтарь Жатвы · удерживай круг 9 секунд")
+		_announce("Алтарь Жатвы · удерживай круг %d секунд" % int(ALTAR_HOLD_TIME))
+
+
+func _advance_altar(delta: float) -> void:
+	if time < ALTAR_START or altar_done:
+		return
+	if player.distance_to(ALTAR) <= GroveMap.ALTAR_RADIUS:
+		altar_charge = minf(ALTAR_HOLD_TIME, altar_charge + delta)
+	else:
+		altar_charge = maxf(0.0, altar_charge - delta * 0.65)
+	if altar_charge < ALTAR_HOLD_TIME:
+		return
+	altar_done = true
+	_add_gem(ALTAR, 55)
+	for index: int in 8:
+		var spot: Vector2 = ALTAR + Vector2.from_angle(index * TAU / 8.0) * 165.0
+		_spawn(Foe.CRAWLER, spot)
+	_announce("Алтарь Жатвы пробудился")
 
 
 func _pick_foe(chance: float) -> Foe:
@@ -1828,9 +1837,11 @@ func _refresh_hud(snap: bool = false) -> void:
 		altar = GrovePauseMap.Altar.CLAIMED
 	elif portal_open:
 		altar = GrovePauseMap.Altar.CLOSED
+	elif altar_done:
+		altar = GrovePauseMap.Altar.REWARD_READY
 	elif time >= ALTAR_START:
 		altar = GrovePauseMap.Altar.ACTIVE
-	hud.update_grove_maps(player, queen == null, grove_encounters.remaining, altar, portal_open)
+	hud.update_grove_maps(player, queen == null, grove_encounters.remaining, altar, altar_charge / ALTAR_HOLD_TIME, portal_open)
 
 
 func _specialization() -> String:
