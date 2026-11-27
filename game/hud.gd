@@ -8,6 +8,9 @@ const GrovePauseMap = preload("res://game/grove_pause_map.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
+const HOME_ART: String = "res://art/ui/main-menu/harvest-altar.png"
+const HOME_ART_BOTTOM: float = 0.86
+const HOME_BACKGROUND: Color = Color("#151211")
 const GOLD := Color("#e8c48b")
 const PAPER := Color("#f4e8d8")
 const MUTED := Color("#b8b2c3")
@@ -106,6 +109,8 @@ var health_bar := Meter.new()
 var xp_bar := Meter.new()
 var last_level := 0
 var overlay := ColorRect.new()
+var home_screen: ColorRect = ColorRect.new()
+var home_actions: HBoxContainer = HBoxContainer.new()
 var menu := VBoxContainer.new()
 var title := Label.new()
 var subtitle := Label.new()
@@ -181,6 +186,7 @@ func _ready() -> void:
 	details_list.add_theme_constant_override("separation", 8)
 	details_scroll.add_child(details_list)
 	details_scroll.hide()
+	_setup_home_screen()
 	overlay.hide()
 
 
@@ -303,14 +309,94 @@ func update_run(seconds: int, objective: String, notice: String, aim_mode: Strin
 
 
 func show_home() -> void:
-	show_menu("Project Bramble", "", ["Играть", "Глоссарий", "Настройки", "История забегов"])
-	overlay.color.a = 0.76
-	title.add_theme_font_size_override("font_size", 66)
-	var play: Button = buttons[0]
-	play.custom_minimum_size.y = 68
-	play.add_theme_font_size_override("font_size", 23)
-	play.add_theme_stylebox_override("normal", _button_style(Color("#553a31"), GOLD, 1))
-	play.add_theme_stylebox_override("hover", _button_style(Color("#704c39"), GOLD, 2))
+	_clear_options()
+	menu.hide()
+	home_screen.show()
+	var labels: Array[String] = ["Играть", "Глоссарий", "Настройки", "История забегов"]
+	for index: int in labels.size():
+		var primary: bool = index == 0
+		var accent: Color = GOLD if primary else Color("#c9a989")
+		var button: Button = _new_button(index, labels[index], accent)
+		button.custom_minimum_size = Vector2(0.0, 52.0)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.size_flags_stretch_ratio = 1.15 if primary else 1.0
+		button.add_theme_font_size_override("font_size", 26 if primary else 22)
+		var normal: StyleBoxFlat = _button_style(Color("#784520") if primary else Color("#211b18"), accent, 1)
+		normal.set_corner_radius_all(4)
+		if primary:
+			normal.shadow_color = Color("#d28c455c")
+			normal.shadow_size = 8
+		var hover: StyleBoxFlat = _button_style(Color("#97602e") if primary else Color("#3b2d23"), accent, 2)
+		hover.set_corner_radius_all(4)
+		button.add_theme_stylebox_override("normal", normal)
+		button.add_theme_stylebox_override("hover", hover)
+		home_actions.add_child(button)
+	_open_options()
+
+
+func _setup_home_screen() -> void:
+	overlay.add_child(home_screen)
+	home_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	home_screen.color = HOME_BACKGROUND
+	home_screen.accessibility_name = "Project Bramble"
+	var texture: Texture2D = _load_ui_texture(HOME_ART)
+	if texture != null:
+		var artwork: AtlasTexture = AtlasTexture.new()
+		artwork.atlas = texture
+		artwork.region = Rect2(Vector2.ZERO, Vector2(texture.get_width(), floorf(texture.get_height() * HOME_ART_BOTTOM)))
+		artwork.filter_clip = true
+		var image: TextureRect = TextureRect.new()
+		image.texture = artwork
+		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		home_screen.add_child(image)
+		image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		image.anchor_bottom = HOME_ART_BOTTOM
+		image.offset_bottom = 0.0
+		var gradient: Gradient = Gradient.new()
+		gradient.set_color(0, Color(HOME_BACKGROUND, 0.0))
+		gradient.set_color(1, HOME_BACKGROUND)
+		var shade: GradientTexture2D = GradientTexture2D.new()
+		shade.gradient = gradient
+		shade.width = 2
+		shade.height = 64
+		shade.fill_to = Vector2(0.0, 1.0)
+		var fade: TextureRect = TextureRect.new()
+		fade.texture = shade
+		fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		home_screen.add_child(fade)
+		fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		fade.anchor_top = 0.77
+		fade.anchor_bottom = HOME_ART_BOTTOM
+		fade.offset_top = 0.0
+		fade.offset_bottom = 0.0
+	else:
+		var heading: Label = Label.new()
+		heading.text = "Project Bramble"
+		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		heading.add_theme_font_size_override("font_size", 54)
+		heading.add_theme_color_override("font_color", GOLD)
+		home_screen.add_child(heading)
+		heading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var font: SystemFont = SystemFont.new()
+	font.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif"])
+	var home_theme: Theme = Theme.new()
+	home_theme.default_font = font
+	home_actions.theme = home_theme
+	home_actions.add_theme_constant_override("separation", 22)
+	home_screen.add_child(home_actions)
+	home_actions.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	home_actions.anchor_left = 0.095
+	home_actions.anchor_right = 0.905
+	home_actions.offset_left = 0.0
+	home_actions.offset_right = 0.0
+	home_actions.offset_top = -85.0
+	home_actions.offset_bottom = -31.0
+	home_screen.hide()
 
 
 func show_glossary(section: int, queen_health: float) -> void:
@@ -444,19 +530,26 @@ func _add_hero_header(card: VBoxContainer, data: Heroes.Profile) -> void:
 
 
 func _hero_portrait(data: Heroes.Profile) -> AtlasTexture:
-	var texture: Texture2D
-	if ResourceLoader.exists(data.portrait_path, "Texture2D"):
-		texture = load(data.portrait_path) as Texture2D
+	var texture: Texture2D = _load_ui_texture(data.portrait_path)
 	if texture == null:
-		var bitmap: Image = Image.load_from_file(data.portrait_path)
-		if bitmap == null or bitmap.is_empty():
-			return null
-		texture = ImageTexture.create_from_image(bitmap)
+		return null
 	var portrait: AtlasTexture = AtlasTexture.new()
 	portrait.atlas = texture
 	portrait.region = data.portrait_region
 	portrait.filter_clip = true
 	return portrait
+
+
+func _load_ui_texture(path: String) -> Texture2D:
+	var texture: Texture2D
+	if ResourceLoader.exists(path, "Texture2D"):
+		texture = load(path) as Texture2D
+	if texture != null:
+		return texture
+	var bitmap: Image = Image.load_from_file(path)
+	if bitmap == null or bitmap.is_empty():
+		return null
+	return ImageTexture.create_from_image(bitmap)
 
 
 func _add_hero_ability(card: VBoxContainer, caption: String, description: String) -> void:
@@ -617,6 +710,8 @@ func _card_label(parent: BoxContainer, value: String, font_size: int, color: Col
 
 
 func _clear_options() -> void:
+	home_screen.hide()
+	menu.show()
 	results_panel.hide()
 	map_overlay.hide()
 	details_scroll.hide()
