@@ -274,6 +274,8 @@ var shots: Array[Shot] = []
 var gems: Array[Gem] = []
 var acid_pools: Array[AcidPool] = []
 var ram_hits: Array[Enemy] = []
+var breakthrough_contacts: Array[Enemy] = []
+var breakthrough_rank: int = 0
 var ram_healed := false
 var ram_impacts: Array[RamImpact] = []
 var heal_feedback_remaining: float = 0.0
@@ -579,7 +581,7 @@ func _show_skill_replacement(skill: RunSkills.Kind) -> void:
 	for kind: RunSkills.Kind in run_skills.slots:
 		var rank: int = run_skills.ranks[kind]
 		cards.append("Заменить «%s» · %d/2\n%s" % [RunSkills.NAMES[kind], rank, RunSkills.description(kind, rank)])
-		icons.append(int(kind))
+		icons.append(RunSkills.icon_index(kind))
 	cards.append("Назад к выбору навыка")
 	hud.show_menu("Замена навыка", "Новый навык: %s · 1/2" % RunSkills.NAMES[skill], cards, icons)
 
@@ -597,6 +599,9 @@ func _equip_common(skill: RunSkills.Kind, slot: int = -1) -> bool:
 			RunSkills.Kind.MINE:
 				mine_left = 0.0
 				roots_left = 0.0
+			RunSkills.Kind.BREAKTHROUGH:
+				breakthrough_rank = 0
+				breakthrough_contacts.clear()
 			RunSkills.Kind.SPORES:
 				spore_pending = false
 			RunSkills.Kind.CHAIN:
@@ -698,8 +703,12 @@ func _update_player(delta: float) -> void:
 			active_strip.end = player
 		else:
 			active_strip = null
-	if hero == Heroes.Kind.GARRUK and dash_time > 0.0:
-		_hit_with_ram(previous)
+	if dash_time > 0.0:
+		var breakthrough_ready: bool = breakthrough_rank > 0 and _crossed_breakthrough_targets(previous)
+		if hero == Heroes.Kind.GARRUK:
+			_hit_with_ram(previous)
+		if breakthrough_ready:
+			_trigger_breakthrough()
 	_update_camera()
 	fire_cooldown -= delta
 	if stage == Stage.WON:
@@ -757,6 +766,8 @@ func _start_dash(direction: Vector2) -> void:
 	dash_direction = direction
 	dash_time = 0.23 if hero == Heroes.Kind.VESPER else 0.20
 	dash_cooldown = combat_stats.dash
+	breakthrough_rank = run_skills.ranks[RunSkills.Kind.BREAKTHROUGH]
+	breakthrough_contacts.clear()
 	volley_pending = run_skills.ranks[RunSkills.Kind.VOLLEY] > 0
 	volley_direction = direction
 	shadow_pending = hero == Heroes.Kind.VESPER and mastery == Mastery.SPECIALTY
@@ -862,6 +873,30 @@ func _swing() -> void:
 		wave.pierces = true
 		wave.damage_skill = "Печать Возвышения"
 		shots.append(wave)
+
+
+func _crossed_breakthrough_targets(previous: Vector2) -> bool:
+	if previous.is_equal_approx(player):
+		return false
+	for enemy: Enemy in enemies:
+		if enemy.kind in [Foe.BARREL, Foe.ROOT] or enemy in breakthrough_contacts:
+			continue
+		if not _hit_segment(enemy.pos, previous, player, enemy.radius + PLAYER_RADIUS):
+			continue
+		breakthrough_contacts.append(enemy)
+		if breakthrough_contacts.size() >= RunSkills.BREAKTHROUGH_TARGETS:
+			return true
+	return false
+
+
+func _trigger_breakthrough() -> void:
+	if breakthrough_rank == 2:
+		dash_cooldown = maxf(0.0, dash_cooldown - combat_stats.dash * RunSkills.BREAKTHROUGH_REFUND)
+	breakthrough_rank = 0
+	breakthrough_contacts.clear()
+	var radius: float = RunSkills.BREAKTHROUGH_RADIUS
+	attack_effects.add_impact(AttackEffects.Kind.BREAKTHROUGH, player, dash_direction, radius)
+	_common_area(player, radius, RunSkills.BREAKTHROUGH_DAMAGE, RunSkills.Kind.BREAKTHROUGH)
 
 
 func _hit_with_ram(previous: Vector2) -> void:
@@ -1678,7 +1713,7 @@ func _show_upgrade_cards() -> void:
 			Upgrade.COMMON:
 				var skill: RunSkills.Kind = common_offers[index]
 				cards.append(run_skills.card(skill))
-				icons.append(int(skill))
+				icons.append(RunSkills.icon_index(skill))
 	menu = Menu.UPGRADE
 	move_finger = -1
 	touch_axis = Vector2.ZERO
@@ -1788,6 +1823,8 @@ func _clear_arena_effects() -> void:
 	acid_pools.clear()
 	ram_hits.clear()
 	ram_impacts.clear()
+	breakthrough_rank = 0
+	breakthrough_contacts.clear()
 	attack_effects.clear()
 	active_strip = null
 	volley_pending = false

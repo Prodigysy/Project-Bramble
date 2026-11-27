@@ -1,12 +1,12 @@
 extends RefCounted
 
-enum Kind { VOLLEY, MIRROR, SPORES, LEECH, CHAIN, ORBIT, MINE, GALE, SUNDER, FROST }
+enum Kind { VOLLEY, MIRROR, SPORES, LEECH, CHAIN, ORBIT, MINE, GALE, SUNDER, FROST, BREAKTHROUGH }
 
 const SLOT_COUNT: int = 2
 const NAMES: Array[String] = [
 	"Шиповой залп", "Зеркальный осколок", "Споровый заряд", "Вампиризм",
 	"Грозовая ветвь", "Колючая орбита", "Корневая ловушка", "Подхват ветра",
-	"Распад щита", "Холодная печать",
+	"Распад щита", "Холодная печать", "Прорыв",
 ]
 const MIRROR_COOLDOWN: float = 14.0
 const SPORE_KILLS: int = 6
@@ -28,6 +28,10 @@ const GALE_BONUS: float = 0.15
 const GALE_TIMES: Array[float] = [0.0, 1.2, 2.2]
 const SUNDER_BONUS: float = 0.50
 const FROST_COOLDOWN: float = 6.0
+const BREAKTHROUGH_TARGETS: int = 3
+const BREAKTHROUGH_RADIUS: float = 96.0
+const BREAKTHROUGH_DAMAGE: float = 75.0
+const BREAKTHROUGH_REFUND: float = 0.4
 
 var slots: Array[Kind] = []
 var ranks: Array[int] = []
@@ -137,7 +141,17 @@ static func description(kind: Kind, rank: int) -> String:
 			text = "Раз в 6 с удар по элите ставит печать: следующий удар +25% урона. Замедляет элиту."
 			if rank == 2:
 				text += " Снятие печати замедляет мелких врагов рядом."
+		Kind.BREAKTHROUGH:
+			text = "Задень %d разных врагов за один рывок, чтобы вызвать ударную волну на %d урона." % [
+				BREAKTHROUGH_TARGETS, int(BREAKTHROUGH_DAMAGE),
+			]
+			if rank == 2:
+				text += " Волна возвращает %d%% перезарядки рывка." % roundi(BREAKTHROUGH_REFUND * 100.0)
 	return text
+
+
+static func icon_index(kind: Kind) -> int:
+	return int(Kind.GALE) if kind == Kind.BREAKTHROUGH else int(kind)
 
 
 func card(kind: Kind) -> String:

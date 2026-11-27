@@ -70,7 +70,7 @@ static func _skills() -> Array[Entry]:
 		]
 		if kind == RunSkills.Kind.LEECH:
 			description += "\nШанс появления в паре общих карт: %d%%." % roundi(RunSkills.LEECH_CHANCE * 100.0)
-		result.append(Entry.new(RunSkills.NAMES[kind], description, int(kind), "Общие навыки"))
+		result.append(Entry.new(RunSkills.NAMES[kind], description, RunSkills.icon_index(kind), "Общие навыки"))
 	for kind: Heroes.Kind in Heroes.Kind.values():
 		var profile: Heroes.Profile = Heroes.profile(kind)
 		var icon: int = 10 + int(kind) * 2

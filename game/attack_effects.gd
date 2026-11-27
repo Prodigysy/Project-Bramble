@@ -1,8 +1,8 @@
 extends RefCounted
 
-enum Kind { GLAIVE, DART, CRITICAL_DART, ACID_SPLASH, ACID_TICK }
+enum Kind { GLAIVE, DART, CRITICAL_DART, ACID_SPLASH, ACID_TICK, BREAKTHROUGH }
 
-const LIFETIMES: Array[float] = [0.23, 0.18, 0.28, 0.38, 0.22]
+const LIFETIMES: Array[float] = [0.23, 0.18, 0.28, 0.38, 0.22, 0.38]
 const MAX_IMPACTS: int = 56
 const ACID_RIPPLE_LIMIT: int = 24
 const COPPER: Color = Color("#df904e")
@@ -66,6 +66,11 @@ func draw_impacts(canvas: CanvasItem, ground: Callable, air: Callable) -> void:
 			Kind.ACID_TICK:
 				var ripple_radius: float = lerpf(5.0, clampf(impact.radius + 7.0, 14.0, 28.0), ease)
 				_draw_ripple(canvas, impact.point, ripple_radius, Color(ACID, 0.52 * fade), 1.5, ground)
+			Kind.BREAKTHROUGH:
+				var wave_radius: float = lerpf(18.0, impact.radius, ease)
+				_draw_ripple(canvas, impact.point, wave_radius, Color(GOLD_LIGHT, fade), 3.0, ground)
+				_draw_ripple(canvas, impact.point, wave_radius * 0.75, Color(COPPER, fade * 0.7), 1.5, ground)
+				_draw_sparks(canvas, impact, ground, ease, fade, COPPER, 7, 1.45, impact.radius)
 
 
 static func draw_glaive(canvas: CanvasItem, origin: Vector2, aim: Vector2, radius: float, half_angle: float, fraction: float, project: Callable = Callable()) -> void:

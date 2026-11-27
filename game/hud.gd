@@ -297,7 +297,7 @@ func update_build(skills: RunSkills, damage: Dictionary[String, float], uses_tou
 		var kind: int = int(skills.slots[slot]) if slot < skills.slots.size() else -1
 		if equipped_kinds[slot] != kind:
 			equipped_kinds[slot] = kind
-			equipped_icons[slot].texture = _skill_icon(kind) if kind >= 0 else null
+			equipped_icons[slot].texture = _skill_icon(RunSkills.icon_index(skills.slots[slot])) if kind >= 0 else null
 		if kind < 0:
 			equipped_labels[slot].text = "Свободный слот"
 			equipped_rows[slot].tooltip_text = ""
