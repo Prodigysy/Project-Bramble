@@ -8,9 +8,14 @@ const GrovePauseMap = preload("res://game/grove_pause_map.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
-const HOME_ART: String = "res://art/ui/main-menu/harvest-altar.png"
-const HOME_ART_BOTTOM: float = 0.86
-const HOME_BACKGROUND: Color = Color("#151211")
+const HOME_ART: String = "res://art/ui/main-menu/throne-hall.png"
+const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
+const HOME_ACTION_RECTS: Array[Rect2] = [
+	Rect2(656.0, 619.0, 360.0, 71.0),
+	Rect2(658.0, 696.0, 356.0, 58.0),
+	Rect2(658.0, 758.0, 356.0, 58.0),
+	Rect2(658.0, 820.0, 356.0, 58.0),
+]
 const GOLD := Color("#e8c48b")
 const PAPER := Color("#f4e8d8")
 const MUTED := Color("#b8b2c3")
@@ -110,7 +115,7 @@ var xp_bar := Meter.new()
 var last_level := 0
 var overlay := ColorRect.new()
 var home_screen: ColorRect = ColorRect.new()
-var home_actions: HBoxContainer = HBoxContainer.new()
+var home_actions: Control = Control.new()
 var menu := VBoxContainer.new()
 var title := Label.new()
 var subtitle := Label.new()
@@ -315,63 +320,57 @@ func show_home() -> void:
 	var labels: Array[String] = ["Играть", "Глоссарий", "Настройки", "История забегов"]
 	for index: int in labels.size():
 		var primary: bool = index == 0
-		var accent: Color = GOLD if primary else Color("#c9a989")
+		var accent: Color = Color("#e1818c")
 		var button: Button = _new_button(index, labels[index], accent)
-		button.custom_minimum_size = Vector2(0.0, 52.0)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.size_flags_stretch_ratio = 1.15 if primary else 1.0
-		button.add_theme_font_size_override("font_size", 26 if primary else 22)
-		var normal: StyleBoxFlat = _button_style(Color("#784520") if primary else Color("#211b18"), accent, 1)
-		normal.set_corner_radius_all(4)
-		if primary:
-			normal.shadow_color = Color("#d28c455c")
-			normal.shadow_size = 8
-		var hover: StyleBoxFlat = _button_style(Color("#97602e") if primary else Color("#3b2d23"), accent, 2)
-		hover.set_corner_radius_all(4)
-		button.add_theme_stylebox_override("normal", normal)
+		button.custom_minimum_size = Vector2.ZERO
+		button.add_theme_font_size_override("font_size", 36 if primary else 24)
+		button.add_theme_color_override("font_color", PAPER if primary else Color("#dcccbe"))
+		button.add_theme_color_override("font_focus_color", Color("#fff2df"))
+		button.add_theme_color_override("font_hover_color", Color("#fff5e9"))
+		button.add_theme_color_override("font_pressed_color", Color("#e9b8b5"))
+		button.add_theme_color_override("font_outline_color", Color("#150e12"))
+		button.add_theme_constant_override("outline_size", 2)
+		button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+		var hover: StyleBoxFlat = StyleBoxFlat.new()
+		hover.bg_color = Color("#a74b571f")
+		hover.set_corner_radius_all(6)
 		button.add_theme_stylebox_override("hover", hover)
+		var pressed: StyleBoxFlat = hover.duplicate() as StyleBoxFlat
+		pressed.bg_color = Color("#180a0d66")
+		button.add_theme_stylebox_override("pressed", pressed)
+		var focus: StyleBoxFlat = hover.duplicate() as StyleBoxFlat
+		focus.draw_center = false
+		focus.border_color = Color(accent, 0.72)
+		focus.set_border_width(SIDE_BOTTOM, 1)
+		button.add_theme_stylebox_override("focus", focus)
 		home_actions.add_child(button)
+		var bounds: Rect2 = HOME_ACTION_RECTS[index]
+		button.set_anchor_and_offset(SIDE_RIGHT, bounds.end.x / HOME_ART_SIZE.x, 0.0, false)
+		button.set_anchor_and_offset(SIDE_BOTTOM, bounds.end.y / HOME_ART_SIZE.y, 0.0, false)
+		button.set_anchor_and_offset(SIDE_LEFT, bounds.position.x / HOME_ART_SIZE.x, 0.0, false)
+		button.set_anchor_and_offset(SIDE_TOP, bounds.position.y / HOME_ART_SIZE.y, 0.0, false)
 	_open_options()
 
 
 func _setup_home_screen() -> void:
 	overlay.add_child(home_screen)
 	home_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	home_screen.color = HOME_BACKGROUND
+	home_screen.color = Color("#130e12")
 	home_screen.accessibility_name = "Project Bramble"
+	var layout: AspectRatioContainer = AspectRatioContainer.new()
+	layout.ratio = HOME_ART_SIZE.aspect()
+	home_screen.add_child(layout)
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_child(home_actions)
+	home_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var texture: Texture2D = _load_ui_texture(HOME_ART)
 	if texture != null:
-		var artwork: AtlasTexture = AtlasTexture.new()
-		artwork.atlas = texture
-		artwork.region = Rect2(Vector2.ZERO, Vector2(texture.get_width(), floorf(texture.get_height() * HOME_ART_BOTTOM)))
-		artwork.filter_clip = true
 		var image: TextureRect = TextureRect.new()
-		image.texture = artwork
+		image.texture = texture
 		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		home_screen.add_child(image)
+		home_actions.add_child(image)
 		image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		image.anchor_bottom = HOME_ART_BOTTOM
-		image.offset_bottom = 0.0
-		var gradient: Gradient = Gradient.new()
-		gradient.set_color(0, Color(HOME_BACKGROUND, 0.0))
-		gradient.set_color(1, HOME_BACKGROUND)
-		var shade: GradientTexture2D = GradientTexture2D.new()
-		shade.gradient = gradient
-		shade.width = 2
-		shade.height = 64
-		shade.fill_to = Vector2(0.0, 1.0)
-		var fade: TextureRect = TextureRect.new()
-		fade.texture = shade
-		fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		home_screen.add_child(fade)
-		fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		fade.anchor_top = 0.77
-		fade.anchor_bottom = HOME_ART_BOTTOM
-		fade.offset_top = 0.0
-		fade.offset_bottom = 0.0
 	else:
 		var heading: Label = Label.new()
 		heading.text = "Project Bramble"
@@ -379,23 +378,15 @@ func _setup_home_screen() -> void:
 		heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		heading.add_theme_font_size_override("font_size", 54)
 		heading.add_theme_color_override("font_color", GOLD)
-		home_screen.add_child(heading)
+		home_actions.add_child(heading)
 		heading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		heading.anchor_bottom = 0.4
 
 	var font: SystemFont = SystemFont.new()
 	font.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif"])
 	var home_theme: Theme = Theme.new()
 	home_theme.default_font = font
 	home_actions.theme = home_theme
-	home_actions.add_theme_constant_override("separation", 22)
-	home_screen.add_child(home_actions)
-	home_actions.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	home_actions.anchor_left = 0.095
-	home_actions.anchor_right = 0.905
-	home_actions.offset_left = 0.0
-	home_actions.offset_right = 0.0
-	home_actions.offset_top = -85.0
-	home_actions.offset_bottom = -31.0
 	home_screen.hide()
 
 
