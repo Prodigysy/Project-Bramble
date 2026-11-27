@@ -49,6 +49,7 @@ func build(arena_center: Vector2, arena_radius: float, pillars: Array[Vector2]) 
 		add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
 	portal_light = add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
 	add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.03), Vector3(1.5, 0.10, 0.88), Color("#74637a"))
+	_add_portal_approach()
 	_make_scenery()
 
 	var diameter: float = arena_radius * WORLD_SCALE * 2.0
@@ -73,8 +74,44 @@ func _build_altar_plaza() -> void:
 		var point: Vector2 = GroveMap.ALTAR + Vector2.from_angle(angle) * (ALTAR_PLAZA_RADIUS - 17.0)
 		var stone: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(point, 0.07), Vector3(0.66, 0.14, 0.20), Color("#8b8168"))
 		stone.rotation.y = -angle - PI * 0.5
-	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.15), Vector3(1.55, 0.25, 1.55), Color("#b39761"))
-	add_prop(grove_3d, box_mesh, ground_point(GroveMap.ALTAR, 0.39), Vector3(0.75, 0.44, 0.54), Color("#8d6779"))
+	_detail_harvest_altar()
+
+
+func _detail_harvest_altar() -> void:
+	var stone: Color = Color("#71695c")
+	var bronze: Color = Color("#998464")
+	var basin: Color = Color("#4e3c4e")
+	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.10), Vector3(1.55, 0.16, 1.55), stone)
+	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.23), Vector3(0.83, 0.18, 0.83), stone)
+	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.36), Vector3(1.18, 0.16, 1.18), basin)
+	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.44), Vector3(1.28, 0.06, 1.28), bronze)
+	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.474), Vector3(0.98, 0.015, 0.98), basin)
+
+	for index: int in 8:
+		var angle: float = PI * 0.125 + TAU * float(index) / 8.0
+		var point: Vector2 = GroveMap.ALTAR + Vector2.from_angle(angle) * 91.0
+		var width: float = 0.56 if index % 2 == 0 else 0.4
+		var tile: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(point, 0.039), Vector3(width, 0.015, 0.18), Color("#67675a"))
+		tile.rotation.y = -angle - PI * 0.5
+
+
+func _add_portal_approach() -> void:
+	var direction: Vector2 = PORTAL_PATH_BEND.direction_to(GroveMap.PORTAL)
+	var rim: Vector2 = direction.orthogonal()
+	var path_length: float = PORTAL_PATH_BEND.distance_to(GroveMap.PORTAL)
+	var paving: Color = Color("#657060")
+	var moss: Color = Color("#495e51")
+	for distance: float in [42.0, 79.0, 124.0]:
+		var point: Vector2 = GroveMap.PORTAL - direction * distance
+		var slab: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(point, 0.019), Vector3(0.73, 0.025, 0.32), paving)
+		slab.rotation.y = atan2(direction.x, direction.y)
+
+	for side: float in [-1.0, 1.0]:
+		var distance: float = path_length * (0.37 if side < 0.0 else 0.72)
+		var edge: Vector2 = PORTAL_PATH_BEND + direction * distance + rim * side * 38.0
+		add_prop(grove_3d, disc_mesh, ground_point(edge, 0.002), Vector3(0.72, 0.04, 0.48), moss)
+		var stone: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(edge + direction * 9.0, 0.05), Vector3(0.30, 0.12, 0.26), paving)
+		stone.rotation.y = side * 0.48
 
 
 func _add_path(start: Vector2, finish: Vector2, width: float, color: Color) -> void:
