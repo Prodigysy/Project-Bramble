@@ -10,12 +10,14 @@ class Entry:
 	var description: String
 	var icon: int
 	var group: String
+	var portrait: Heroes.Profile
 
-	func _init(heading: String, body: String, tile: int = -1, category: String = "") -> void:
+	func _init(heading: String, body: String, tile: int = -1, category: String = "", hero: Heroes.Profile = null) -> void:
 		title = heading
 		description = body
 		icon = tile
 		group = category
+		portrait = hero
 
 
 static func entries(section: int, queen_health: float) -> Array[Entry]:
@@ -47,7 +49,7 @@ static func _heroes() -> Array[Entry]:
 		result.append(Entry.new(profile.name, "%s · %d HP\n\n%s — %s\n%s (%s с) — %s\nПечать Возвышения — %s." % [
 			profile.role, int(profile.health), profile.attack, profile.attack_description, profile.skill,
 			str(profile.cooldown).replace(".", ","), profile.skill_description, profile.seal,
-		]))
+		], -1, "", profile))
 	return result
 
 

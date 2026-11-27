@@ -458,33 +458,40 @@ func show_glossary(section: int, queen_health: float) -> void:
 		if entry.group != group:
 			group = entry.group
 			_card_label(details_list, group, 20, GOLD)
-		_add_detail_card(entry.title, entry.description, entry.icon)
+		_add_detail_card(entry)
 	details_scroll.show()
 	menu.add_child(_new_button(Glossary.SECTIONS.size(), "Назад", GOLD))
 	_open_options()
 	buttons[section].grab_focus()
 
 
-func _add_detail_card(caption: String, description: String, icon: int) -> void:
+func _add_detail_card(entry: Glossary.Entry) -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _throne_frame(THRONE_INK, THRONE_TRIM.darkened(0.45), 1))
 	details_list.add_child(panel)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	panel.add_child(row)
-	if icon >= 0:
+	var texture: Texture2D
+	var icon_size: float = 52.0
+	if entry.portrait != null:
+		texture = _hero_portrait(entry.portrait, true)
+		icon_size = 74.0
+	elif entry.icon >= 0:
+		texture = _skill_icon(entry.icon)
+	if texture != null:
 		var preview: TextureRect = TextureRect.new()
-		preview.texture = _skill_icon(icon)
+		preview.texture = texture
 		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		preview.custom_minimum_size = Vector2(52.0, 52.0)
+		preview.custom_minimum_size = Vector2.ONE * icon_size
 		preview.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		row.add_child(preview)
 	var labels: VBoxContainer = VBoxContainer.new()
 	labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(labels)
-	_card_label(labels, caption, 19, PAPER)
-	_card_label(labels, description, 16, MUTED, true)
+	_card_label(labels, entry.title, 19, PAPER)
+	_card_label(labels, entry.description, 16, MUTED, true)
 
 
 func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
@@ -571,13 +578,17 @@ func _add_hero_header(card: VBoxContainer, data: Heroes.Profile) -> void:
 	_card_label(identity, "%s · %d HP" % [data.role, data.health], 15, PAPER)
 
 
-func _hero_portrait(data: Heroes.Profile) -> AtlasTexture:
+func _hero_portrait(data: Heroes.Profile, square: bool = false) -> AtlasTexture:
 	var texture: Texture2D = _load_ui_texture(data.portrait_path)
 	if texture == null:
 		return null
 	var portrait: AtlasTexture = AtlasTexture.new()
 	portrait.atlas = texture
-	portrait.region = data.portrait_region
+	var region: Rect2 = data.portrait_region
+	if square:
+		var side: float = minf(region.size.x, region.size.y)
+		region = Rect2(region.get_center() - Vector2.ONE * (side / 2.0), Vector2.ONE * side)
+	portrait.region = region
 	portrait.filter_clip = true
 	return portrait
 
