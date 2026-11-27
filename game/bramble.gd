@@ -211,6 +211,12 @@ var hp := 120.0
 var defeat_cause := ""
 var time := 0.0
 var throne_time := 0.0
+var throne_return_stage: Stage = Stage.GROVE
+var throne_return_position: Vector2 = Vector2.ZERO
+var throne_return_enemies: Array[Enemy] = []
+var throne_return_gems: Array[Gem] = []
+var throne_return_barrels: int = 0
+var throne_return_seal: bool = false
 var auto_aim := true
 var dash_cooldown := 0.0
 var dash_time := 0.0
@@ -397,8 +403,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if menu != Menu.NONE:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_BACKSLASH or event.keycode == KEY_BACKSLASH:
+		if event.physical_keycode == KEY_M or event.keycode == KEY_M:
 			hud.toggle_map_overlay()
+			get_viewport().set_input_as_handled()
+			return
+		if event.physical_keycode == KEY_F10 or event.keycode == KEY_F10:
+			match stage:
+				Stage.GROVE, Stage.PORTAL:
+					_enter_throne()
+				Stage.THRONE:
+					_leave_throne()
 			get_viewport().set_input_as_handled()
 			return
 	if event.is_action_pressed("toggle_aim") and not event.is_echo():
@@ -1700,14 +1714,55 @@ func _xp_goal() -> int:
 
 
 func _enter_throne() -> void:
+	throne_return_stage = stage
+	throne_return_position = player
+	if stage == Stage.PORTAL and player.distance_to(PORTAL) < 39.0:
+		throne_return_position = PORTAL + Vector2(0.0, 80.0)
+	throne_return_enemies = enemies
+	throne_return_gems = gems
+	throne_return_barrels = barrel_count
+	throne_return_seal = seal_available
 	stage = Stage.THRONE
 	player = CENTER + Vector2(0, 207)
-	enemies.clear()
+	enemies = []
+	gems = []
 	barrel_count = 0
+	throne_time = 0.0
+	phase = 1
+	phase_three_safe_until = INF
+	intermission = 0.0
+	spiral_time = 0.0
+	spiral_angle = 0.0
+	beam_cooldown = 0.0
+	beam_charge = 0.0
+	beam_flash = 0.0
+	pillar_hp.fill(3)
 	queen = _spawn(Foe.QUEEN, CENTER)
 	queen_healers_spawned = false
+	_clear_arena_effects()
+	seal_available = false
+	_update_camera()
+	_announce("Сильвария")
+
+
+func _leave_throne() -> void:
+	stage = throne_return_stage
+	player = throne_return_position
+	enemies = throne_return_enemies
+	gems = throne_return_gems
+	throne_return_enemies = []
+	throne_return_gems = []
+	barrel_count = throne_return_barrels
+	seal_available = throne_return_seal
+	queen = null
+	throne_time = 0.0
+	_clear_arena_effects()
+	_update_camera()
+	_announce("Терновая роща")
+
+
+func _clear_arena_effects() -> void:
 	shots.clear()
-	gems.clear()
 	acid_pools.clear()
 	ram_hits.clear()
 	ram_impacts.clear()
@@ -1720,9 +1775,6 @@ func _enter_throne() -> void:
 	chain_origin = null
 	mine_left = 0.0
 	heal_feedback_remaining = 0.0
-	seal_available = false
-	_update_camera()
-	_announce("Сильвария")
 
 
 @abstract func _update_camera() -> void

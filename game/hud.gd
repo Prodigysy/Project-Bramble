@@ -235,7 +235,7 @@ func _setup_run_panels() -> void:
 	status.add_child(minimap)
 	minimap.position = Vector2(24.0, 557.0)
 	minimap.size = Vector2(204.0, 118.0)
-	map_hint.text = "Карта  [\\]"
+	map_hint.text = "Карта  [M]"
 	_place_label(map_hint, Rect2(24.0, 678.0, 204.0, 24.0), 15, PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 
 	build_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -310,7 +310,7 @@ func update_build(skills: RunSkills, damage: Dictionary[String, float], uses_tou
 
 
 func update_grove_maps(player_position: Vector2, in_grove: bool, remaining: Array[int], altar: GrovePauseMap.Altar, altar_progress: float, portal_open: bool) -> void:
-	map_hint.text = "Карта  [\\]" if in_grove else "Тронный зал  ·  Карта  [\\]"
+	map_hint.text = "Карта  [M]" if in_grove else "Тронный зал  ·  Карта  [M]"
 	minimap.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
 	map_overlay.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
 
