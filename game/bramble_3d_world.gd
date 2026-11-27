@@ -27,7 +27,7 @@ var thorn_veins: MeshInstance3D
 var portal_light: MeshInstance3D
 
 
-func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pillars: Array[Vector2]) -> void:
+func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
 	add_child(grove_3d)
 	add_child(throne_3d)
 	disc_mesh.top_radius = 0.5
@@ -74,10 +74,10 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 	_add_portal_approach()
 	_make_scenery()
 
-	_build_throne(arena_center, arena_radius, safe_radius, pillars)
+	_build_throne(arena_center, arena_radius, safe_radius, pillars, throne_seat)
 
 
-func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: Array[Vector2]) -> void:
+func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
 	var floor_mesh: CylinderMesh = CylinderMesh.new()
 	floor_mesh.top_radius = 0.5
 	floor_mesh.bottom_radius = 0.5
@@ -91,7 +91,7 @@ func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: 
 	_add_throne_band(center, radius - 7.0, radius - 5.0, 0.027, Color("#5a514a"))
 	_detail_throne_floor(center, radius, pillars)
 	_build_throne_perimeter(center, radius)
-	_build_royal_dais(center + Vector2.UP * (radius + 41.0))
+	_build_royal_dais(throne_seat)
 
 	var shaft: CylinderMesh = CylinderMesh.new()
 	shaft.top_radius = 0.43

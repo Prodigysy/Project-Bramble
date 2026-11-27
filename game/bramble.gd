@@ -14,12 +14,20 @@ const GroveEncounters = preload("res://game/grove_encounters.gd")
 const CENTER := Vector2(640, 372)
 const HALF_SCREEN := Vector2(640, 360)
 const GROVE_ZOOM: float = 1.15
-const THRONE_ZOOM: float = 0.94
+const THRONE_ZOOM: float = 0.76
 const HUD_MARGIN: float = 94.0
 const GROVE := GroveMap.BOUNDS
 const ALTAR := GroveMap.ALTAR
-const THRONE_RADIUS: float = 340.0
-const THRONE_SAFE_RADIUS: float = 232.0
+const THRONE_RADIUS: float = 430.0
+const THRONE_SAFE_RADIUS: float = 290.0
+const THRONE_SEAT: Vector2 = CENTER + Vector2.UP * (THRONE_RADIUS + 41.0)
+const THRONE_ENTRY: Vector2 = CENTER + Vector2.DOWN * (THRONE_RADIUS - 82.0)
+const QUEEN_INTRO_DURATION: float = 2.7
+const QUEEN_RISE_START: float = 0.30
+const QUEEN_APPROACH_START: float = 1.30
+const QUEEN_OPENING_WINDUP: float = 0.60
+const QUEEN_OPENING_SHOTS: int = 9
+const QUEEN_OPENING_SPREAD: float = 0.16
 const PORTAL := GroveMap.PORTAL
 const BOSS_LIMIT := 110.0
 const LEVEL_CAP := 12
@@ -291,6 +299,9 @@ var game_audio: GameAudio = GameAudio.new()
 var audio_save_timer: Timer = Timer.new()
 var queen: Enemy
 var queen_healers_spawned: bool = false
+var queen_intro_left: float = 0.0
+var queen_opening_left: float = 0.0
+var queen_opening_angle: float = 0.0
 var phase := 1
 var phase_three_safe_until := INF
 var intermission := 0.0
@@ -302,8 +313,8 @@ var beam_flash := 0.0
 var beam_direction := Vector2.RIGHT
 var beam_length := 0.0
 var pillars: Array[Vector2] = [
-	CENTER + Vector2(-132, -110), CENTER + Vector2(132, -110),
-	CENTER + Vector2(-132, 110), CENTER + Vector2(132, 110),
+	CENTER + Vector2(-168, -139), CENTER + Vector2(168, -139),
+	CENTER + Vector2(-168, 139), CENTER + Vector2(168, 139),
 ]
 var pillar_hp: Array[int] = [3, 3, 3, 3]
 var move_finger := -1
@@ -625,7 +636,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if stage != Stage.THRONE:
 		time += delta
-	else:
+	elif queen_intro_left <= 0.0:
 		throne_time += delta
 	run_skills.tick(delta)
 	heal_feedback_remaining = maxf(0.0, heal_feedback_remaining - delta)
@@ -716,7 +727,7 @@ func _update_player(delta: float) -> void:
 			_trigger_breakthrough()
 	_update_camera()
 	fire_cooldown -= delta
-	if stage == Stage.WON:
+	if stage == Stage.WON or queen_intro_left > 0.0:
 		return
 	var attack_position: Vector2 = mouse_position
 	if aiming_automatically:
@@ -1361,7 +1372,7 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 	if stage == Stage.WON:
 		return
 	var enemy := enemies[index]
-	if enemy.kind == Foe.QUEEN and intermission > 0.0:
+	if enemy.kind == Foe.QUEEN and (intermission > 0.0 or queen_intro_left > 0.0):
 		return
 	var is_foe: bool = enemy.kind not in [Foe.BARREL, Foe.ROOT]
 	var base_damage: float = damage
@@ -1785,7 +1796,7 @@ func _enter_throne() -> void:
 	throne_return_barrels = barrel_count
 	throne_return_seal = seal_available
 	stage = Stage.THRONE
-	player = CENTER + Vector2(0, 207)
+	player = THRONE_ENTRY
 	enemies = []
 	gems = []
 	barrel_count = 0
@@ -1799,12 +1810,14 @@ func _enter_throne() -> void:
 	beam_charge = 0.0
 	beam_flash = 0.0
 	pillar_hp.fill(3)
-	queen = _spawn(Foe.QUEEN, CENTER)
+	queen_intro_left = QUEEN_INTRO_DURATION
+	queen_opening_left = 0.0
+	queen = _spawn(Foe.QUEEN, THRONE_SEAT)
 	queen_healers_spawned = false
 	_clear_arena_effects()
 	seal_available = false
 	_update_camera()
-	_announce("Сильвария")
+	_announce("Сильвария поднимается с трона")
 
 
 func _leave_throne() -> void:
@@ -1817,6 +1830,8 @@ func _leave_throne() -> void:
 	barrel_count = throne_return_barrels
 	seal_available = throne_return_seal
 	queen = null
+	queen_intro_left = 0.0
+	queen_opening_left = 0.0
 	throne_time = 0.0
 	_clear_arena_effects()
 	_update_camera()
@@ -1845,6 +1860,22 @@ func _clear_arena_effects() -> void:
 
 
 func _update_queen(delta: float) -> void:
+	if queen_intro_left > 0.0:
+		queen_intro_left = maxf(0.0, queen_intro_left - delta)
+		var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
+		var approach: float = smoothstep(QUEEN_APPROACH_START, QUEEN_INTRO_DURATION, elapsed)
+		queen.pos = THRONE_SEAT.lerp(CENTER, approach)
+		if queen_intro_left <= 0.0:
+			queen_opening_angle = CENTER.angle_to_point(player) if player != CENTER else PI * 0.5
+			queen_opening_left = QUEEN_OPENING_WINDUP
+			_announce("Веер шипов · уклонись")
+		return
+	if queen_opening_left > 0.0:
+		queen_opening_left = maxf(0.0, queen_opening_left - delta)
+		if queen_opening_left <= 0.0:
+			_enemy_burst(queen.pos, queen_opening_angle, QUEEN_OPENING_SHOTS, QUEEN_OPENING_SPREAD, 265.0, 15.0, "Первый веер Сильварии")
+			queen.attack = 2.8
+		return
 	beam_flash = maxf(0.0, beam_flash - delta)
 	if intermission > 0.0:
 		intermission -= delta
@@ -1942,7 +1973,7 @@ func _refresh_hud(snap: bool = false) -> void:
 	if stage == Stage.PORTAL:
 		objective = "Войди в портал"
 	elif queen != null:
-		objective = "Сильвария · фаза %d из 3" % phase
+		objective = "Пробуждение Сильварии" if queen_intro_left > 0.0 else "Сильвария · фаза %d из 3" % phase
 		if stage != Stage.THRONE:
 			seconds = ceili(maxf(0.0, BOSS_LIMIT - throne_time))
 	var active_skill: String = hero_data.skill

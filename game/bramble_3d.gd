@@ -4,7 +4,7 @@ const PrototypeWorld = preload("res://game/bramble_3d_world.gd")
 const WORLD_SCALE: float = PrototypeWorld.WORLD_SCALE
 const CAMERA_PITCH_DEGREES: float = 50.0
 const CAMERA_DISTANCE: float = 21.63
-const THRONE_CAMERA_LEAD: float = 64.0
+const THRONE_CAMERA_LEAD: float = 36.0
 const STRESS_FOES: int = 65
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
@@ -63,7 +63,7 @@ func _setup_world() -> void:
 	capsule_mesh.radial_segments = 10
 	capsule_mesh.rings = 4
 
-	world.build(CENTER, THRONE_RADIUS, THRONE_SAFE_RADIUS, pillars)
+	world.build(CENTER, THRONE_RADIUS, THRONE_SAFE_RADIUS, pillars, THRONE_SEAT)
 
 	world.add_child(actor)
 	world.add_prop(actor, world.disc_mesh, Vector3(0.0, 0.025, 0.0), Vector3(0.85, 0.04, 0.85), Color("#26323a"))
@@ -231,7 +231,7 @@ func _sync_enemies() -> void:
 		var height: float = diameter * (0.84 if is_prop else 1.34)
 		visual.mesh = world.box_mesh if is_prop or enemy.kind == Foe.GOLEM else capsule_mesh
 		visual.scale = Vector3(diameter, height, diameter)
-		visual.rotation.y = 0.0
+		visual.rotation = Vector3.ZERO
 		if enemy.kind == Foe.HEALER:
 			visual.mesh = world.gem_mesh
 		elif enemy.kind == Foe.ROGACH:
@@ -240,7 +240,16 @@ func _sync_enemies() -> void:
 			visual.rotation.y = atan2(enemy.attack_direction.x, enemy.attack_direction.y)
 		visual.position = PrototypeWorld.ground_point(enemy.pos, height * 0.5)
 		var color: Color = FOE_COLORS[enemy.kind]
-		if enemy.flash > 0.0:
+		if enemy.kind == Foe.QUEEN and queen_intro_left > 0.0:
+			var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
+			var rise: float = smoothstep(QUEEN_RISE_START, QUEEN_APPROACH_START, elapsed)
+			var steps: float = smoothstep(QUEEN_APPROACH_START, QUEEN_APPROACH_START + 0.52, elapsed)
+			var ground_height: float = lerpf(lerpf(0.68, 0.28, rise), 0.0, steps)
+			visual.scale.y = height * lerpf(0.51, 1.0, rise)
+			visual.position.y = ground_height + visual.scale.y * 0.5
+			visual.rotation.x = lerpf(-0.17, 0.0, rise)
+			color = color.lerp(Color("#ebbd9b"), 0.24)
+		elif enemy.flash > 0.0:
 			color = Color("#f4e8d8")
 		elif _is_protected(enemy):
 			color = Color("#9e9ddd")
@@ -334,8 +343,18 @@ func _draw_projected_combat() -> void:
 	if mine_left > 0.0:
 		_ring(mine_pos, 27.0, MINT, 2.5)
 	if stage == Stage.THRONE:
-		if queen != null:
+		if queen_intro_left > 0.0:
+			var entry_fade: float = clampf(queen_intro_left / 0.95, 0.0, 1.0)
+			_ring(THRONE_ENTRY, 31.0, Color(WARD, entry_fade * 0.75), 3.0)
+		elif queen != null:
 			_draw_queen_health(screen_effects, Vector2(432.0, 96.0))
+		if queen_opening_left > 0.0:
+			var strength: float = 1.0 - queen_opening_left / QUEEN_OPENING_WINDUP
+			var origin: Vector2 = _project_position(queen.pos)
+			for index: int in QUEEN_OPENING_SHOTS:
+				var angle: float = queen_opening_angle + (float(index) - float(QUEEN_OPENING_SHOTS - 1) * 0.5) * QUEEN_OPENING_SPREAD
+				var endpoint: Vector2 = queen.pos + Vector2.from_angle(angle) * 250.0
+				screen_effects.draw_line(origin, _project_position(endpoint), Color(DANGER, 0.24 + strength * 0.56), 1.5 + strength, true)
 		if phase == 3:
 			_ring(CENTER, THRONE_SAFE_RADIUS, DANGER, 3.0, 0.0, TAU, PrototypeWorld.THRONE_CIRCLE_SEGMENTS)
 		if queen != null and (beam_charge > 0.0 or beam_flash > 0.0):
