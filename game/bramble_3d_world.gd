@@ -7,6 +7,9 @@ const ALTAR_PLAZA_RADIUS: float = 132.0
 const PORTAL_PATH_BEND: Vector2 = Vector2(1530.0, 805.0)
 const GROVE_PATH: Color = Color("#4a584d")
 const WET_PATH: Color = Color("#51584b")
+const ALTAR_PATH: Color = Color("#5a5546")
+const GREENHOUSE_PATH: Color = Color("#505b56")
+const PORTAL_PATH: Color = Color("#514d58")
 const THRONE_CIRCLE_SEGMENTS: int = 96
 const THRONE_STONE: Color = Color("#414650")
 const THRONE_BRONZE: Color = Color("#75634e")
@@ -403,8 +406,17 @@ func _build_roots(center: Vector2) -> void:
 
 
 func _build_greenhouse(center: Vector2) -> void:
-	_add_trail([PORTAL_PATH_BEND, Vector2(1458.0, 650.0), center], 46.0, GROVE_PATH)
-	_add_trail([GroveMap.PORTAL, Vector2(1852.0, 667.0), Vector2(1716.0, 506.0), center + Vector2(115.0, 44.0)], 42.0, GROVE_PATH)
+	var turn: Vector2 = Vector2(1458.0, 650.0)
+	var east_edge: Vector2 = center + Vector2(115.0, 44.0)
+	var ruins: Vector2 = Vector2(1716.0, 506.0)
+	var portal_turn: Vector2 = Vector2(1852.0, 667.0)
+	_add_trail([PORTAL_PATH_BEND, turn, center], 46.0, GREENHOUSE_PATH)
+	_add_trail([east_edge, ruins, portal_turn], 42.0, GREENHOUSE_PATH)
+	_add_path_gradient(portal_turn, GroveMap.PORTAL, 42.0, GREENHOUSE_PATH, PORTAL_PATH)
+	add_prop(grove_3d, disc_mesh, ground_point(portal_turn, -0.006), Vector3(0.84, 0.035, 0.84), GREENHOUSE_PATH)
+	_add_path_inlays(turn, center + Vector2.DOWN * 115.0, 5, Color("#60665f"))
+	_add_path_inlays(east_edge, ruins, 3, Color("#61655f"))
+	_add_path_inlays(portal_turn, GroveMap.PORTAL, 6, Color("#645b69"))
 	var stone: Color = Color("#5a625e")
 	var metal: Color = Color("#756a54")
 	var foundation: Rect2 = Rect2(center - Vector2(213.0, 192.0), Vector2(418.0, 315.0))
@@ -434,6 +446,22 @@ func _build_greenhouse(center: Vector2) -> void:
 		add_prop(grove_3d, box_mesh, ground_point(bed, 0.049), Vector3(1.50, 0.13, 0.59), stone)
 		add_prop(grove_3d, box_mesh, ground_point(bed, 0.108), Vector3(1.26, 0.032, 0.44), Color("#445848"))
 		_add_beam(branch_mesh, ground_point(bed + Vector2(-27.0, -4.0), 0.14), ground_point(bed + Vector2(42.0, 9.0), 0.03), 0.15, Color("#505444"))
+	_add_greenhouse_entrance(center)
+
+
+func _add_greenhouse_entrance(center: Vector2) -> void:
+	var amber: StandardMaterial3D = StandardMaterial3D.new()
+	amber.albedo_color = Color("#c78243")
+	amber.emission_enabled = true
+	amber.emission = Color("#e6a85d")
+	amber.emission_energy_multiplier = 0.26
+	for side: float in [-1.0, 1.0]:
+		var point: Vector2 = center + Vector2(side * 50.0, 108.0)
+		add_prop(grove_3d, box_mesh, ground_point(point, 0.21), Vector3(0.34, 0.42, 0.34), Color("#62635c"))
+		add_prop(grove_3d, box_mesh, ground_point(point, 0.45), Vector3(0.30, 0.10, 0.30), Color("#514a40"))
+		var glass: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(point, 0.56), Vector3(0.20, 0.14, 0.20), amber.albedo_color)
+		glass.material_override = amber
+		add_prop(grove_3d, box_mesh, ground_point(point, 0.67), Vector3(0.25, 0.08, 0.25), Color("#514a40"))
 
 
 func _build_spore_garden(center: Vector2) -> void:
@@ -484,8 +512,10 @@ func _add_instances(mesh: Mesh, transforms: Array[Transform3D], color: Color) ->
 
 
 func _build_altar_plaza() -> void:
-	_add_path(GroveMap.ALTAR, GroveMap.SPAWN, 54.0, GROVE_PATH)
+	_add_path_gradient(GroveMap.ALTAR, GroveMap.SPAWN, 54.0, ALTAR_PATH, GROVE_PATH)
 	_add_trail([GroveMap.SPAWN, PORTAL_PATH_BEND, GroveMap.PORTAL], 44.0, GROVE_PATH)
+	var plaza_edge: Vector2 = GroveMap.ALTAR + GroveMap.ALTAR.direction_to(GroveMap.SPAWN) * ALTAR_PLAZA_RADIUS
+	_add_path_inlays(plaza_edge, GroveMap.SPAWN, 4, Color("#726854"))
 
 	var plaza_diameter: float = 2.0 * ALTAR_PLAZA_RADIUS * WORLD_SCALE
 	var circle_diameter: float = 2.0 * GroveMap.ALTAR_RADIUS * WORLD_SCALE
@@ -542,6 +572,37 @@ func _add_trail(points: Array[Vector2], width: float, color: Color) -> void:
 		_add_path(points[index], points[index + 1], width, color)
 		if index > 0:
 			add_prop(grove_3d, disc_mesh, ground_point(points[index], -0.006), Vector3(diameter, 0.035, diameter), color)
+
+
+func _add_path_inlays(start: Vector2, finish: Vector2, count: int, color: Color) -> void:
+	var direction: Vector2 = start.direction_to(finish)
+	var side: Vector2 = direction.orthogonal()
+	var rotation: Basis = Basis(Vector3.UP, atan2(direction.x, direction.y))
+	var tiles: Array[Transform3D] = []
+	for index: int in count:
+		var progress: float = float(index + 1) / float(count + 1)
+		var offset: float = -6.0 if index % 2 == 0 else 6.0
+		var point: Vector2 = start.lerp(finish, progress) + side * offset
+		var dimensions: Vector3 = Vector3(0.59 + 0.07 * float(index % 3), 0.026, 0.22)
+		tiles.append(Transform3D(rotation.scaled_local(dimensions), ground_point(point, 0.013)))
+	_add_instances(box_mesh, tiles, color)
+
+
+func _add_path_gradient(start: Vector2, finish: Vector2, width: float, from_color: Color, to_color: Color) -> void:
+	var side: Vector2 = start.direction_to(finish).orthogonal() * width * 0.5
+	var corners: Array[Vector2] = [start - side, start + side, finish + side, finish - side]
+	var surface: SurfaceTool = SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index: int in [0, 1, 2, 0, 2, 3]:
+		surface.set_color(from_color if index < 2 else to_color)
+		surface.set_normal(Vector3.UP)
+		surface.add_vertex(ground_point(corners[index], 0.012))
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.roughness = 0.85
+	var strip: MeshInstance3D = add_prop(grove_3d, surface.commit(), Vector3.ZERO, Vector3.ONE, Color.WHITE)
+	strip.material_override = material
 
 
 func _add_path(start: Vector2, finish: Vector2, width: float, color: Color) -> void:
