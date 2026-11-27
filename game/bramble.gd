@@ -79,6 +79,7 @@ const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
 const Heroes = preload("res://game/heroes.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const AttackEffects = preload("res://game/attack_effects.gd")
+const SporeTraps = preload("res://game/spore_traps.gd")
 const GameAudio = preload("res://game/game_audio.gd")
 const Mastery = Heroes.Mastery
 const PICKUP_RANGE := 92.0
@@ -196,6 +197,7 @@ class AcidPool:
 
 @onready var hud: HUD = $Interface/HUD
 var grove_encounters: GroveEncounters = GroveEncounters.new()
+var spore_traps: SporeTraps = SporeTraps.new(GroveMap.NESTS[GroveEncounters.District.GARDEN].position)
 var rng := RandomNumberGenerator.new()
 var stage: Stage = Stage.GROVE
 var menu: Menu = Menu.HOME
@@ -631,6 +633,9 @@ func _physics_process(delta: float) -> void:
 	attack_effects.advance(delta)
 	_refresh_guardian_links()
 	_update_player(delta)
+	var in_grove: bool = stage == Stage.GROVE or stage == Stage.PORTAL
+	if spore_traps.advance(delta, player, in_grove, _can_take_damage()):
+		_hurt(SporeTraps.DAMAGE, "Ядовитые споры")
 	_update_acid(delta)
 	if stage == Stage.GROVE:
 		_update_grove(delta)
@@ -2035,6 +2040,8 @@ func _draw_heal_feedback(canvas: CanvasItem) -> void:
 
 
 func _draw_attack_feedback(canvas: CanvasItem, ground: Callable = Callable(), air: Callable = Callable()) -> void:
+	if stage == Stage.GROVE or stage == Stage.PORTAL:
+		spore_traps.draw(canvas, ground if ground.is_valid() else _project_position)
 	for shot: Shot in shots:
 		if shot.dart_effect:
 			AttackEffects.draw_dart(canvas, shot.pos, shot.velocity, shot.age, shot.critical, shot.secondary, air)
