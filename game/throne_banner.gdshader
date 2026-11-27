@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform sampler2D banner_atlas : source_color, filter_linear, repeat_disable;
+uniform sampler2D layer_atlas : source_color, filter_linear, repeat_disable;
 uniform vec4 atlas_region;
 uniform vec2 padding;
 uniform float phase_offset;
@@ -10,7 +10,7 @@ vec4 fabric_at(vec2 point) {
 	if (any(lessThan(point, vec2(0.0))) || any(greaterThan(point, vec2(1.0)))) {
 		return vec4(0.0);
 	}
-	vec4 sample_color = texture(banner_atlas, atlas_region.xy + point * atlas_region.zw);
+	vec4 sample_color = texture(layer_atlas, atlas_region.xy + point * atlas_region.zw);
 	sample_color.a = clamp((sample_color.a - 0.004) / 0.996, 0.0, 1.0);
 	return sample_color;
 }

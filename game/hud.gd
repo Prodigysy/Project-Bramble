@@ -9,16 +9,21 @@ const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
 const HOME_ART: String = "res://art/ui/main-menu/throne-hall-clean.png"
-const HOME_WIND: Shader = preload("res://game/throne_wind.gdshader")
 const HOME_BANNER_ART: String = "res://art/ui/main-menu/throne-banners.png"
 const HOME_BANNER_WIND: Shader = preload("res://game/throne_banner.gdshader")
+const HOME_VINE_ART: String = "res://art/ui/main-menu/throne-vines.png"
+const HOME_VINE_WIND: Shader = preload("res://game/throne_vine.gdshader")
 const SUBMENU_ART: String = "res://art/ui/main-menu/throne-hall-interior.png"
 const CODEX_ART: String = "res://art/ui/glossary/codex-panel.png"
+const CODEX_FONT_PATH: String = "res://art/ui/glossary/Alegreya.ttf"
 const FOE_ATLAS: String = "res://art/ui/glossary/enemy-portraits.png"
 const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
 const HOME_BANNER_RECTS: Array[Rect2] = [Rect2(212, 107, 92, 338), Rect2(1380, 107, 91, 338)]
 const HOME_BANNER_REGIONS: Array[Rect2] = [Rect2(249, 14, 248, 993), Rect2(1034, 16, 252, 991)]
 const HOME_BANNER_PADDING: Vector2 = Vector2(17.0, 12.0)
+const HOME_VINE_RECTS: Array[Rect2] = [Rect2(-20, 696, 420, 257), Rect2(1272, 724, 416, 232)]
+const HOME_VINE_REGIONS: Array[Rect2] = [Rect2(7, 100, 876, 613), Rect2(1290, 163, 878, 550)]
+const HOME_VINE_PADDING: Vector2 = Vector2(12.0, 12.0)
 const HOME_ACTION_RECTS: Array[Rect2] = [
 	Rect2(600.0, 616.0, 472.0, 77.0),
 	Rect2(658.0, 696.0, 356.0, 58.0),
@@ -131,6 +136,8 @@ var play_glow: Polygon2D = Polygon2D.new()
 var submenu_art: TextureRect = TextureRect.new()
 var throne_font: SystemFont = SystemFont.new()
 var codex_frame: StyleBox
+var codex_font: Font
+var codex_heading_font: Font
 var foe_atlas: Texture2D
 var menu := VBoxContainer.new()
 var title := Label.new()
@@ -391,18 +398,17 @@ func _setup_home_screen() -> void:
 	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layout.add_child(home_actions)
 	home_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home_actions.clip_contents = true
 	var texture: Texture2D = _load_ui_texture(HOME_ART)
 	if texture != null:
 		var image: TextureRect = TextureRect.new()
 		image.texture = texture
-		var wind: ShaderMaterial = ShaderMaterial.new()
-		wind.shader = HOME_WIND
-		image.material = wind
 		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		home_actions.add_child(image)
 		image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_add_home_banners()
+		_add_home_layers(HOME_BANNER_ART, HOME_BANNER_WIND, HOME_BANNER_RECTS, HOME_BANNER_REGIONS, HOME_BANNER_PADDING)
+		_add_home_layers(HOME_VINE_ART, HOME_VINE_WIND, HOME_VINE_RECTS, HOME_VINE_REGIONS, HOME_VINE_PADDING)
 		play_glow.texture = texture
 		play_glow.polygon = PackedVector2Array([
 			Vector2(600, 654), Vector2(637, 649), Vector2(650, 633), Vector2(657, 616),
@@ -443,28 +449,28 @@ func _anchor_home_art(control: Control, bounds: Rect2) -> void:
 	control.set_anchor_and_offset(SIDE_TOP, bounds.position.y / HOME_ART_SIZE.y, 0.0, false)
 
 
-func _add_home_banners() -> void:
-	var atlas: Texture2D = _load_ui_texture(HOME_BANNER_ART)
+func _add_home_layers(path: String, shader: Shader, targets: Array[Rect2], regions: Array[Rect2], padding: Vector2) -> void:
+	var atlas: Texture2D = _load_ui_texture(path)
 	if atlas == null:
 		return
 	var atlas_size: Vector2 = atlas.get_size()
-	for index: int in HOME_BANNER_RECTS.size():
-		var fabric: Rect2 = HOME_BANNER_RECTS[index]
-		var bounds: Rect2 = Rect2(fabric.position - HOME_BANNER_PADDING, fabric.size + HOME_BANNER_PADDING * 2.0)
-		var region: Rect2 = HOME_BANNER_REGIONS[index]
+	for index: int in targets.size():
+		var target: Rect2 = targets[index]
+		var bounds: Rect2 = Rect2(target.position - padding, target.size + padding * 2.0)
+		var region: Rect2 = regions[index]
 		var start: Vector2 = region.position / atlas_size
 		var extent: Vector2 = region.size / atlas_size
 		var wind: ShaderMaterial = ShaderMaterial.new()
-		wind.shader = HOME_BANNER_WIND
-		wind.set_shader_parameter("banner_atlas", atlas)
+		wind.shader = shader
+		wind.set_shader_parameter("layer_atlas", atlas)
 		wind.set_shader_parameter("atlas_region", Vector4(start.x, start.y, extent.x, extent.y))
-		wind.set_shader_parameter("padding", HOME_BANNER_PADDING / bounds.size)
+		wind.set_shader_parameter("padding", padding / bounds.size)
 		wind.set_shader_parameter("phase_offset", float(index) * 2.1)
-		var banner: ColorRect = ColorRect.new()
-		banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		banner.material = wind
-		home_actions.add_child(banner)
-		_anchor_home_art(banner, bounds)
+		var layer: ColorRect = ColorRect.new()
+		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.material = wind
+		home_actions.add_child(layer)
+		_anchor_home_art(layer, bounds)
 
 
 func _resize_play_glow() -> void:
@@ -486,11 +492,15 @@ func show_glossary(section: int, queen_health: float) -> void:
 	if codex_frame == null:
 		_setup_codex_art()
 	title.text = "Глоссарий"
+	title.add_theme_font_override("font", codex_heading_font)
+	title.add_theme_font_size_override("font_size", 46)
 	subtitle.hide()
 	options_row.show()
 	for index: int in Glossary.SECTIONS.size():
 		var accent: Color = GOLD if index == section else MUTED
 		var tab: Button = _new_button(index, Glossary.SECTIONS[index], accent)
+		tab.add_theme_font_override("font", codex_heading_font)
+		tab.add_theme_font_size_override("font_size", 20)
 		if index == section:
 			tab.add_theme_stylebox_override("normal", _throne_frame(Color("#50272ff7"), THRONE_TRIM, 1))
 		options_row.add_child(tab)
@@ -500,15 +510,31 @@ func show_glossary(section: int, queen_health: float) -> void:
 	for entry: Glossary.Entry in entries:
 		if entry.group != group:
 			group = entry.group
-			_card_label(details_list, group, 20, GOLD)
+			var heading: Label = _card_label(details_list, group, 22, GOLD)
+			heading.add_theme_font_override("font", codex_heading_font)
 		_add_detail_card(entry)
 	details_scroll.show()
-	menu.add_child(_new_button(Glossary.SECTIONS.size(), "Назад", GOLD))
+	var back: Button = _new_button(Glossary.SECTIONS.size(), "Назад", GOLD)
+	back.add_theme_font_override("font", codex_heading_font)
+	back.add_theme_font_size_override("font_size", 20)
+	menu.add_child(back)
 	_open_options()
 	buttons[section].grab_focus()
 
 
 func _setup_codex_art() -> void:
+	if ResourceLoader.exists(CODEX_FONT_PATH, "FontFile"):
+		codex_font = load(CODEX_FONT_PATH) as Font
+	if codex_font == null:
+		var file_font: FontFile = FontFile.new()
+		if FileAccess.file_exists(CODEX_FONT_PATH) and file_font.load_dynamic_font(CODEX_FONT_PATH) == OK:
+			codex_font = file_font
+		else:
+			codex_font = throne_font
+	var headings: FontVariation = FontVariation.new()
+	headings.base_font = codex_font
+	headings.variation_opentype = {"wght": 650.0}
+	codex_heading_font = headings
 	foe_atlas = _load_ui_texture(FOE_ATLAS)
 	var surface: Texture2D = _load_ui_texture(CODEX_ART)
 	if surface == null:
@@ -575,9 +601,11 @@ func _add_detail_card(entry: Glossary.Entry) -> void:
 	labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(labels)
 	labels.add_theme_constant_override("separation", 5)
-	var heading: Label = _card_label(labels, entry.title, 21, Color("#f9dfb9"))
-	heading.add_theme_font_override("font", throne_font)
-	_card_label(labels, entry.description, 16, Color("#deccc1"), true)
+	var heading: Label = _card_label(labels, entry.title, 24, Color("#f9dfb9"))
+	heading.add_theme_font_override("font", codex_heading_font)
+	var body: Label = _card_label(labels, entry.description, 18, Color("#deccc1"), true)
+	body.add_theme_font_override("font", codex_font)
+	body.add_theme_constant_override("line_spacing", 3)
 
 
 func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
