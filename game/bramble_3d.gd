@@ -12,6 +12,7 @@ const MIRA_MODEL: String = "res://art/prototype/quaternius-women/Mira.glb"
 const FOE_COLORS: Array[Color] = [
 	Color("#739653"), Color("#c17a95"), Color("#8e856e"), Color("#c585e0"),
 	Color("#5a9f8b"), Color("#9c7046"), Color("#b59466"),
+	Color("#c47c56"), Color("#62ceb0"),
 ]
 
 var world: PrototypeWorld = PrototypeWorld.new()
@@ -227,11 +228,18 @@ func _sync_enemies() -> void:
 		var height: float = diameter * (0.84 if is_prop else 1.34)
 		visual.mesh = world.box_mesh if is_prop or enemy.kind == Foe.GOLEM else capsule_mesh
 		visual.scale = Vector3(diameter, height, diameter)
+		visual.rotation.y = 0.0
+		if enemy.kind == Foe.HEALER:
+			visual.mesh = world.gem_mesh
+		elif enemy.kind == Foe.ROGACH:
+			visual.mesh = world.box_mesh
+			visual.scale.z *= 1.4
+			visual.rotation.y = atan2(enemy.attack_direction.x, enemy.attack_direction.y)
 		visual.position = PrototypeWorld.ground_point(enemy.pos, height * 0.5)
 		var color: Color = FOE_COLORS[enemy.kind]
 		if enemy.flash > 0.0:
 			color = Color("#f4e8d8")
-		elif enemy.protected_by != null:
+		elif _is_protected(enemy):
 			color = Color("#9e9ddd")
 		visual.material_override = world.material_for(color)
 
@@ -252,6 +260,8 @@ func _sync_pickups_and_shots() -> void:
 		visual.mesh = world.gem_mesh
 		visual.position = PrototypeWorld.ground_point(shot.pos, 0.37)
 		visual.scale = Vector3(0.16, 0.16, 0.26) if shot.hostile else Vector3(0.09, 0.08, 0.30)
+		if shot.hostile and shot.source == SHOOTER_HIT_SOURCE:
+			visual.scale = Vector3(0.08, 0.09, 0.40)
 		visual.rotation.y = atan2(-shot.velocity.x, -shot.velocity.y)
 		visual.material_override = world.material_for(DANGER if shot.hostile else hero_data.color)
 
@@ -274,16 +284,25 @@ func _draw_projected_combat() -> void:
 		_ring(ALTAR, ALTAR_RADIUS, GOLD, 2.5)
 	if seal_available:
 		_ring(seal_position, 24.0, GOLD, 3.0)
+	_draw_support_links(screen_effects, true)
 	for pool: AcidPool in acid_pools:
 		_ring(pool.pos, pool.radius, Color(MINT, 0.67), 2.0)
 		if pool.strip:
 			screen_effects.draw_line(_project_position(pool.pos), _project_position(pool.end), Color(MINT, 0.52), 15.0, true)
 	for enemy: Enemy in enemies:
-		if enemy.windup > 0.0:
-			if enemy.kind == Foe.GOLEM:
-				_ring(enemy.pos, GOLEM_SWEEP_RADIUS, DANGER, 3.0)
-			elif enemy.kind == Foe.SHOOTER:
-				screen_effects.draw_line(_project_position(enemy.pos), _project_position(enemy.pos + enemy.attack_direction * 400.0), Color(DANGER, 0.78), 2.0, true)
+		if enemy.windup <= 0.0:
+			continue
+		if enemy.kind == Foe.GOLEM:
+			var strength: float = 1.0 - enemy.windup / GOLEM_WINDUP
+			_draw_golem_sector(screen_effects, enemy.pos, enemy.attack_direction, 0.46 + strength * 0.54, true)
+		elif enemy.kind == Foe.SHOOTER:
+			var strength: float = 1.0 - enemy.windup / SHOOTER_WINDUP
+			var endpoint: Vector2 = enemy.pos + enemy.attack_direction * SHOOTER_RANGE
+			screen_effects.draw_line(_project_position(enemy.pos), _project_position(endpoint), Color(DANGER, 0.54 + strength * 0.38), 1.5 + strength * 2.0, true)
+		elif enemy.kind == Foe.ROGACH:
+			_draw_rogach_lane(screen_effects, enemy, true)
+	if sweep_flash > 0.0:
+		_draw_golem_sector(screen_effects, sweep_pos, sweep_direction, sweep_flash / GOLEM_IMPACT_TIME, true)
 	if slash_time > 0.0:
 		_ring(slash_origin, slash_radius, Color(GOLD, slash_time / SLASH_DURATION), 4.0, slash_aim.angle() - slash_angle, slash_angle * 2.0)
 	for index: int in run_skills.ranks[RunSkills.Kind.ORBIT]:
@@ -296,6 +315,8 @@ func _draw_projected_combat() -> void:
 	if mine_left > 0.0:
 		_ring(mine_pos, 27.0, MINT, 2.5)
 	if stage == Stage.THRONE:
+		if queen != null:
+			_draw_queen_health(screen_effects, Vector2(432.0, 104.0))
 		if phase == 3:
 			_ring(CENTER, 232.0, DANGER, 3.0)
 		if queen != null and (beam_charge > 0.0 or beam_flash > 0.0):

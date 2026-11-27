@@ -1,7 +1,7 @@
 extends Node2D
 
 enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
-enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT }
+enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT, ROGACH, HEALER }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, SETTINGS, HISTORY, HISTORY_RESULT,
 	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD,
@@ -28,10 +28,29 @@ const ALTAR_DAMAGE_BONUS := 0.15
 const GUARDIAN_TIMES: Array[float] = [70.0, 125.0, 150.0, 165.0, 180.0, 195.0]
 const GUARDIAN_RANGE := 175.0
 const GUARDIAN_REDUCTION := 0.50
+const GUARDIAN_PULSE_TIME: float = 0.27
+const CRAWLER_REACH: float = 42.0
+const CRAWLER_PACK_RADIUS: float = 76.0
+const CRAWLER_PACK_ALLIES: int = 2
+const CRAWLER_PACK_DAMAGE_FACTOR: float = 0.85
 const GOLEM_START := 115.0
-const SHOOTER_WINDUP := 0.68
-const GOLEM_WINDUP := 0.95
-const GOLEM_SWEEP_RADIUS := 132.0
+const SHOOTER_WINDUP: float = 0.32
+const SHOOTER_RANGE: float = 440.0
+const SHOOTER_HIT_SOURCE: String = "Выстрел стрелка"
+const GOLEM_WINDUP: float = 0.95
+const GOLEM_REACH: float = CRAWLER_REACH * 3.0
+const GOLEM_HALF_ANGLE: float = PI / 3.0
+const GOLEM_IMPACT_TIME: float = 0.23
+const ROGACH_WINDUP: float = 0.55
+const ROGACH_RANGE: float = 245.0
+const ROGACH_CHARGE_TIME: float = 0.65
+const ROGACH_START_SPEED: float = 280.0
+const ROGACH_END_SPEED: float = 560.0
+const ROGACH_TRAVEL: float = (ROGACH_START_SPEED + ROGACH_END_SPEED) * 0.5 * ROGACH_CHARGE_TIME
+const HEALER_COUNT: int = 4
+const HEALER_INTERVAL: float = 2.2
+const HEALER_HEAL_FRACTION: float = 0.018
+const HEALER_PULSE_TIME: float = 0.36
 const SLASH_DURATION: float = 0.19
 const BARREL_SPLINTER_DURATION: float = 0.32
 const RAM_IMPACT_DURATION: float = 0.25
@@ -74,7 +93,11 @@ class Enemy:
 	var slow_time: float
 	var windup: float
 	var attack_direction := Vector2.RIGHT
-	var summon: bool = false
+	var charge_left: float = 0.0
+	var charge_hit: bool = false
+	var guard_source_left: float = 0.0
+	var guard_source_position: Vector2 = Vector2.ZERO
+	var heal_pulse_left: float = 0.0
 	var frost_mark: bool = false
 	var frost_slow: float = 0.0
 	var guard_break: float = 0.0
@@ -204,6 +227,7 @@ var fire_cooldown := 0.0
 var spawn_cooldown := 0.0
 var wave_index := 0
 var sweep_pos := Vector2.ZERO
+var sweep_direction: Vector2 = Vector2.RIGHT
 var sweep_flash := 0.0
 var xp := 0
 var level := 1
@@ -238,7 +262,6 @@ var chain_flash: float = 0.0
 var mine_pos: Vector2 = Vector2.ZERO
 var mine_left: float = 0.0
 var mine_flash: float = 0.0
-var summon_timer: float = 9.0
 var fused := false
 var mutated := false
 var seal_available := false
@@ -974,6 +997,9 @@ func _update_grove(delta: float) -> void:
 
 
 func _pick_foe(chance: float) -> Foe:
+	var rogach_chance: float = 0.0 if wave_index == 0 else (0.08 if wave_index == 1 else 0.12)
+	if rogach_chance > 0.0 and rng.randf() < rogach_chance:
+		return Foe.ROGACH
 	return Foe.SHOOTER if chance > 0.0 and rng.randf() < chance else Foe.CRAWLER
 
 
@@ -1012,11 +1038,11 @@ func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 	var enemy: Enemy
 	match kind:
 		Foe.CRAWLER:
-			enemy = Enemy.new(kind, spot, 27.0 + time * 0.14, 15, 82 + time * 0.12)
+			enemy = Enemy.new(kind, spot, 23.0 + time * 0.13, 13.0, 132.0 + time * 0.16)
 		Foe.SHOOTER:
-			enemy = Enemy.new(kind, spot, 48.0 + time * 0.16, 19, 78)
+			enemy = Enemy.new(kind, spot, 48.0 + time * 0.16, 19.0, 100.0)
 		Foe.GOLEM:
-			enemy = Enemy.new(kind, spot, 1080, 38, 67)
+			enemy = Enemy.new(kind, spot, 1400.0, 42.0, 67.0)
 		Foe.GUARDIAN:
 			enemy = Enemy.new(kind, spot, 107.0 + time * 0.27, 23, 86)
 		Foe.BARREL:
@@ -1024,6 +1050,10 @@ func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 			barrel_count += 1
 		Foe.ROOT:
 			enemy = Enemy.new(kind, spot, 155, 24, 0)
+		Foe.ROGACH:
+			enemy = Enemy.new(kind, spot, 125.0 + time * 0.25, 23.0, 100.0)
+		Foe.HEALER:
+			enemy = Enemy.new(kind, spot, 750.0, 22.0, 0.0)
 		_:
 			enemy = Enemy.new(kind, spot, QUEEN_HEALTH, 35, 0)
 	if stage == Stage.GROVE and wave_index == WAVES.size() - 1 and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER, Foe.GUARDIAN]:
@@ -1069,35 +1099,49 @@ func _is_protected(enemy: Enemy) -> bool:
 
 
 func _update_enemies(delta: float) -> void:
-	for enemy in enemies:
+	for enemy: Enemy in enemies:
 		enemy.flash = maxf(0.0, enemy.flash - delta)
+		enemy.guard_source_left = maxf(0.0, enemy.guard_source_left - delta)
+		enemy.heal_pulse_left = maxf(0.0, enemy.heal_pulse_left - delta)
 		if enemy.kind in [Foe.QUEEN, Foe.BARREL, Foe.ROOT]:
 			continue
-		var direction := enemy.pos.direction_to(player)
-		var distance := enemy.pos.distance_to(player)
+		var direction: Vector2 = enemy.pos.direction_to(player)
+		var distance: float = enemy.pos.distance_to(player)
 		enemy.attack -= delta
+		if enemy.kind == Foe.HEALER:
+			if enemy.attack <= 0.0:
+				_try_heal_queen(enemy)
+			continue
 		enemy.slow_time = maxf(0.0, enemy.slow_time - delta)
 		enemy.dart_slow = maxf(0.0, enemy.dart_slow - delta)
 		enemy.frost_slow = maxf(0.0, enemy.frost_slow - delta)
 		enemy.guard_break = maxf(0.0, enemy.guard_break - delta)
+		if enemy.charge_left > 0.0:
+			_update_rogach_charge(enemy, delta)
+			continue
 		if enemy.windup > 0.0:
 			enemy.windup = maxf(0.0, enemy.windup - delta)
 			if enemy.windup == 0.0:
 				_resolve_enemy_attack(enemy)
 			continue
 		if enemy.attack <= 0.0:
-			if enemy.kind == Foe.SHOOTER and distance < 440.0:
-				enemy.windup = SHOOTER_WINDUP
-				enemy.attack_direction = direction if direction != Vector2.ZERO else Vector2.DOWN
+			if enemy.kind == Foe.CRAWLER and distance <= CRAWLER_REACH:
+				_hurt(8.0, "Укус ползуна")
+				enemy.attack = 0.56
 				continue
-			if enemy.kind == Foe.GOLEM and distance < GOLEM_SWEEP_RADIUS:
-				enemy.windup = GOLEM_WINDUP
+			if _start_enemy_windup(enemy, direction, distance):
 				continue
-		var hold_distance := 0.0
+		var hold_distance: float = 0.0
 		if enemy.kind == Foe.SHOOTER:
-			hold_distance = 230.0
+			hold_distance = 205.0
 		elif enemy.kind == Foe.GUARDIAN:
 			hold_distance = 112.0
+		elif enemy.kind == Foe.CRAWLER:
+			hold_distance = enemy.radius + PLAYER_RADIUS
+		elif enemy.kind == Foe.ROGACH:
+			hold_distance = enemy.radius + PLAYER_RADIUS
+			if direction != Vector2.ZERO:
+				enemy.attack_direction = direction
 		if distance > hold_distance and enemy.district != GroveEncounters.District.GREENHOUSE:
 			var pace := 1.0
 			if enemy.slow_time > 0.0:
@@ -1107,28 +1151,74 @@ func _update_enemies(delta: float) -> void:
 			if enemy.frost_slow > 0.0:
 				pace = minf(pace, 0.55)
 			enemy.pos += direction * enemy.speed * pace * delta
-		if distance < enemy.radius + PLAYER_RADIUS:
-			match enemy.kind:
-				Foe.GOLEM:
-					_hurt(21.0, "Столкновение с Шипастым големом")
-				Foe.SHOOTER:
-					_hurt(9.0, "Столкновение со стрелком")
-				Foe.GUARDIAN:
-					_hurt(12.0, "Столкновение с лозой-хранителем")
-				_:
-					_hurt(9.0, "Столкновение с ползуном")
+		if enemy.kind == Foe.GUARDIAN and distance < enemy.radius + PLAYER_RADIUS:
+			_hurt(12.0, "Столкновение с лозой-хранителем")
+
+
+func _start_enemy_windup(enemy: Enemy, direction: Vector2, distance: float) -> bool:
+	if enemy.kind == Foe.SHOOTER and distance <= SHOOTER_RANGE:
+		enemy.windup = SHOOTER_WINDUP
+	elif enemy.kind == Foe.GOLEM and distance <= GOLEM_REACH:
+		enemy.windup = GOLEM_WINDUP
+	elif enemy.kind == Foe.ROGACH and distance <= ROGACH_RANGE:
+		enemy.windup = ROGACH_WINDUP
+	else:
+		return false
+	enemy.attack_direction = direction if direction != Vector2.ZERO else Vector2.DOWN
+	return true
 
 
 func _resolve_enemy_attack(enemy: Enemy) -> void:
-	if enemy.kind == Foe.SHOOTER:
-		_enemy_burst(enemy.pos, enemy.attack_direction.angle(), 1, 0.0, 260.0, 11.0, "Выстрел стрелка")
-		enemy.attack = 1.85
-	else:
-		sweep_pos = enemy.pos
-		sweep_flash = 0.23
-		if player.distance_to(enemy.pos) <= GOLEM_SWEEP_RADIUS + PLAYER_RADIUS:
-			_hurt(32.0, "Круговой замах Шипастого голема")
-		enemy.attack = 2.65
+	match enemy.kind:
+		Foe.SHOOTER:
+			_enemy_burst(enemy.pos, enemy.attack_direction.angle(), 1, 0.0, 380.0, 11.0, SHOOTER_HIT_SOURCE)
+			enemy.attack = 1.05
+		Foe.GOLEM:
+			sweep_pos = enemy.pos
+			sweep_direction = enemy.attack_direction
+			sweep_flash = GOLEM_IMPACT_TIME
+			if _golem_cleave_hits(sweep_pos, sweep_direction, player):
+				_hurt(32.0, "Удар Шипастого голема")
+			enemy.attack = 2.65
+		Foe.ROGACH:
+			enemy.charge_left = ROGACH_CHARGE_TIME
+			enemy.charge_hit = false
+
+
+func _golem_cleave_hits(origin: Vector2, facing: Vector2, target: Vector2) -> bool:
+	var offset: Vector2 = target - origin
+	var distance: float = offset.length()
+	if distance > GOLEM_REACH and not is_equal_approx(distance, GOLEM_REACH):
+		return false
+	var alignment: float = offset.normalized().dot(facing)
+	var edge: float = cos(GOLEM_HALF_ANGLE)
+	return offset.is_zero_approx() or alignment >= edge or is_equal_approx(alignment, edge)
+
+
+func _update_rogach_charge(enemy: Enemy, delta: float) -> void:
+	var step: float = minf(delta, enemy.charge_left)
+	var progress: float = 1.0 - (enemy.charge_left - step * 0.5) / ROGACH_CHARGE_TIME
+	var speed: float = lerpf(ROGACH_START_SPEED, ROGACH_END_SPEED, progress)
+	var previous: Vector2 = enemy.pos
+	var destination: Vector2 = previous + enemy.attack_direction * speed * step
+	enemy.pos = destination.clamp(GROVE.position + Vector2.ONE * enemy.radius, GROVE.end - Vector2.ONE * enemy.radius)
+	if not enemy.charge_hit and _hit_segment(player, previous, enemy.pos, enemy.radius + PLAYER_RADIUS):
+		enemy.charge_hit = true
+		_hurt(24.0, "Таран Рогача")
+	enemy.charge_left = maxf(0.0, enemy.charge_left - step)
+	if enemy.charge_left == 0.0 or not destination.is_equal_approx(enemy.pos):
+		enemy.charge_left = 0.0
+		enemy.attack = 2.0
+
+
+func _try_heal_queen(healer: Enemy) -> void:
+	if stage != Stage.THRONE or queen == null or queen.hp <= 0.0 or intermission > 0.0:
+		return
+	healer.attack = HEALER_INTERVAL
+	if queen.hp < queen.max_hp:
+		queen.hp = minf(queen.max_hp, queen.hp + queen.max_hp * HEALER_HEAL_FRACTION)
+		healer.heal_pulse_left = HEALER_PULSE_TIME
+		queen.heal_pulse_left = HEALER_PULSE_TIME
 
 
 func _enemy_burst(origin: Vector2, angle: float, count: int, spread: float, speed: float, damage: float, source: String) -> void:
@@ -1233,10 +1323,17 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 		_damage_queen(damage)
 	else:
 		if _is_protected(enemy):
+			var guardian: Enemy = enemy.protected_by
+			if guardian.guard_source_left <= 0.0:
+				guardian.guard_source_position = enemy.pos
+				guardian.guard_source_left = GUARDIAN_PULSE_TIME
 			var ignored: float = RunSkills.SUNDER_BONUS if sunder_rank > 0 else 0.0
 			ordinary_guard = 1.0 - GUARDIAN_REDUCTION
 			applied_guard = 1.0 - GUARDIAN_REDUCTION * (1.0 - ignored)
-			damage *= applied_guard
+		if enemy.kind == Foe.CRAWLER and _crawler_in_pack(enemy):
+			ordinary_guard *= CRAWLER_PACK_DAMAGE_FACTOR
+			applied_guard *= CRAWLER_PACK_DAMAGE_FACTOR
+		damage *= applied_guard
 		enemy.hp -= damage
 		enemy.flash = 0.12
 		if enemy.hp <= 0.0:
@@ -1279,6 +1376,17 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 		if run_skills.ranks[RunSkills.Kind.CHAIN] > 0 and run_skills.chain_left <= 0.0:
 			run_skills.chain_left = RunSkills.CHAIN_COOLDOWN
 			chain_origin = enemy
+
+
+func _crawler_in_pack(crawler: Enemy) -> bool:
+	var allies: int = 0
+	for nearby: Enemy in enemies:
+		if nearby == crawler or nearby.kind != Foe.CRAWLER or nearby.pos.distance_squared_to(crawler.pos) > CRAWLER_PACK_RADIUS * CRAWLER_PACK_RADIUS:
+			continue
+		allies += 1
+		if allies >= CRAWLER_PACK_ALLIES:
+			return true
+	return false
 
 
 func _record_skill_damage(source: String, amount: float) -> void:
@@ -1439,7 +1547,7 @@ func _heal_with_feedback(amount: float) -> void:
 
 
 func _reward(enemy: Enemy) -> void:
-	if enemy.summon:
+	if enemy.kind == Foe.HEALER:
 		return
 	if enemy.kind == Foe.BARREL:
 		barrel_count -= 1
@@ -1628,8 +1736,9 @@ func _enter_throne() -> void:
 	mine_flash = 0.0
 	heal_feedback_remaining = 0.0
 	seal_available = false
+	_summon_queen_healers()
 	_update_camera()
-	_announce("Сильвария · Королевский суд")
+	_announce("Сильвария · уничтожь лекарей")
 
 
 func _update_camera() -> void:
@@ -1663,9 +1772,6 @@ func _update_queen(delta: float) -> void:
 		_update_beam(delta)
 	if intermission > 0.0:
 		return
-	summon_timer -= delta
-	if summon_timer <= 0.0:
-		_summon_queen_guards()
 	queen.attack -= delta
 	if queen.attack <= 0.0:
 		var count := 7 if phase < 3 else 11
@@ -1675,21 +1781,12 @@ func _update_queen(delta: float) -> void:
 		_hurt(13.0, "Терновое кольцо Сильварии")
 
 
-func _summon_queen_guards() -> void:
-	summon_timer = 10.0 if phase == 3 else 14.0
-	for enemy: Enemy in enemies:
-		if enemy.summon:
-			return
-	var away: Vector2 = player.direction_to(CENTER)
-	if away.is_zero_approx():
-		away = Vector2.UP
-	var angle: float = away.angle()
-	for index in 3:
-		var point: Vector2 = CENTER + Vector2.from_angle(angle + (index - 1) * 0.70) * 194.0
-		var kind: Foe = Foe.SHOOTER if index == 1 else Foe.CRAWLER
-		var guard: Enemy = _spawn(kind, point)
-		guard.summon = true
-	_announce("Сильвария призвала стражу")
+func _summon_queen_healers() -> void:
+	for index: int in HEALER_COUNT:
+		var angle: float = PI * 0.25 + float(index) * TAU / HEALER_COUNT
+		var point: Vector2 = CENTER + Vector2.from_angle(angle) * 130.0
+		var healer: Enemy = _spawn(Foe.HEALER, point)
+		healer.attack = 0.8 + float(index) * 0.28
 
 
 func _damage_queen(power: float) -> void:
@@ -1841,7 +1938,7 @@ func _draw() -> void:
 			draw_line(shot.pos, shot.pos - shot.velocity.normalized() * 19, hero_data.color, 3.0, true)
 			_draw_diamond(shot.pos, 4.5, hero_data.color)
 	_draw_enemy_warnings()
-	_draw_guardian_links()
+	_draw_support_links(self)
 	for enemy in enemies:
 		_draw_enemy(enemy)
 	_draw_player()
@@ -1859,9 +1956,14 @@ func _draw_combat_foreground() -> void:
 	_draw_common_skill_feedback()
 	for shot in shots:
 		if shot.hostile:
-			_draw_diamond(shot.pos, 9, INK, combat_foreground)
-			_draw_diamond(shot.pos, 7, DANGER, combat_foreground)
-			combat_foreground.draw_circle(shot.pos, 2.6, Color.WHITE, true, -1.0, true)
+			if shot.source == SHOOTER_HIT_SOURCE:
+				var tail: Vector2 = shot.pos - shot.velocity.normalized() * 16.0
+				combat_foreground.draw_line(tail, shot.pos, INK, 6.0, true)
+				combat_foreground.draw_line(tail, shot.pos, DANGER, 3.0, true)
+			else:
+				_draw_diamond(shot.pos, 9, INK, combat_foreground)
+				_draw_diamond(shot.pos, 7, DANGER, combat_foreground)
+				combat_foreground.draw_circle(shot.pos, 2.6, Color.WHITE, true, -1.0, true)
 	if stage == Stage.THRONE and beam_flash > 0.0:
 		var endpoint := queen.pos + beam_direction * beam_length
 		combat_foreground.draw_line(queen.pos, endpoint, DANGER, 54.0, true)
@@ -1967,28 +2069,29 @@ func _draw_player_effects() -> void:
 
 
 func _draw_enemy_warnings() -> void:
-	for enemy in enemies:
+	for enemy: Enemy in enemies:
 		if enemy.windup <= 0.0:
 			continue
 		if enemy.kind == Foe.SHOOTER:
 			_draw_shooter_warning(enemy)
 		elif enemy.kind == Foe.GOLEM:
-			_draw_golem_warning(enemy)
+			_draw_golem_sector(self, enemy.pos, enemy.attack_direction, 0.46 + (1.0 - enemy.windup / GOLEM_WINDUP) * 0.54)
+		elif enemy.kind == Foe.ROGACH:
+			_draw_rogach_lane(self, enemy)
 	if sweep_flash > 0.0:
-		var fraction := sweep_flash / 0.23
-		draw_arc(sweep_pos, GOLEM_SWEEP_RADIUS + 9.0 * (1.0 - fraction), 0, TAU, 56, Color(DANGER, fraction), 7.0, true)
+		_draw_golem_sector(self, sweep_pos, sweep_direction, sweep_flash / GOLEM_IMPACT_TIME)
 
 
 func _draw_shooter_warning(enemy: Enemy) -> void:
 	var progress := 1.0 - enemy.windup / SHOOTER_WINDUP
 	var direction := enemy.attack_direction
 	var start := enemy.pos + direction * 16.0
-	var tip := enemy.pos + direction * 440.0
+	var tip := enemy.pos + direction * SHOOTER_RANGE
 	var accent := Color("#ff9db1").lerp(Color("#fff0f4"), progress)
 	draw_line(start, tip, INK, 7.0, true)
 	draw_line(start, tip, DANGER, 2.5, true)
 	var wing := direction.orthogonal() * 6.0
-	for distance in range(45, 440, 34):
+	for distance in range(45, int(SHOOTER_RANGE), 34):
 		var point := enemy.pos + direction * float(distance)
 		var back := point - direction * 9.0
 		var chevron := PackedVector2Array([back - wing, point, back + wing])
@@ -1996,20 +2099,34 @@ func _draw_shooter_warning(enemy: Enemy) -> void:
 		draw_polyline(chevron, accent, 2.5, true)
 
 
-func _draw_golem_warning(enemy: Enemy) -> void:
-	var progress := 1.0 - enemy.windup / GOLEM_WINDUP
-	var radius := GOLEM_SWEEP_RADIUS
-	var color := Color(DANGER, 0.10 + progress * 0.07)
-	draw_circle(enemy.pos, radius, color, true, -1.0, true)
-	draw_arc(enemy.pos, radius, 0, TAU, 64, INK, 7.0, true)
-	draw_arc(enemy.pos, radius, 0, TAU, 64, DANGER, 3.0, true)
-	draw_arc(enemy.pos, radius - 10.0, -PI / 2, -PI / 2 + progress * TAU, 64, Color("#ffb4c3"), 3.0, true)
-	for index in 24:
-		var angle := TAU * float(index) / 24.0
-		var outer := enemy.pos + Vector2.from_angle(angle) * (radius - 5.0)
-		var inner := enemy.pos + Vector2.from_angle(angle + 0.12) * (radius - 29.0)
-		draw_line(outer, inner, INK, 5.0, true)
-		draw_line(outer, inner, Color("#e68197"), 2.5, true)
+func _warning_point(point: Vector2, projected: bool) -> Vector2:
+	return _project_position(point) if projected else point
+
+
+func _draw_golem_sector(canvas: Node2D, origin: Vector2, facing: Vector2, strength: float, projected: bool = false) -> void:
+	var center: Vector2 = _warning_point(origin, projected)
+	var fan: PackedVector2Array = [center]
+	var angle: float = facing.angle()
+	for index: int in 25:
+		var heading: float = angle + lerpf(-GOLEM_HALF_ANGLE, GOLEM_HALF_ANGLE, float(index) / 24.0)
+		fan.append(_warning_point(origin + Vector2.from_angle(heading) * GOLEM_REACH, projected))
+	canvas.draw_colored_polygon(fan, Color(DANGER, strength * 0.18))
+	fan.append(center)
+	canvas.draw_polyline(fan, Color(INK, strength), 6.0, true)
+	canvas.draw_polyline(fan, Color(DANGER, strength), 3.0, true)
+
+
+func _draw_rogach_lane(canvas: Node2D, enemy: Enemy, projected: bool = false) -> void:
+	var edge: Vector2 = enemy.attack_direction.orthogonal() * (enemy.radius + PLAYER_RADIUS)
+	var finish: Vector2 = enemy.pos + enemy.attack_direction * ROGACH_TRAVEL
+	var path: PackedVector2Array = [
+		_warning_point(enemy.pos + edge, projected), _warning_point(finish + edge, projected),
+		_warning_point(finish - edge, projected), _warning_point(enemy.pos - edge, projected),
+	]
+	var progress: float = 1.0 - enemy.windup / ROGACH_WINDUP
+	canvas.draw_colored_polygon(path, Color(GOLD, 0.10 + progress * 0.21))
+	path.append(path[0])
+	canvas.draw_polyline(path, Color(GOLD, 0.55 + progress * 0.45), 2.5, true)
 
 
 func _draw_grove() -> void:
@@ -2102,8 +2219,15 @@ func _draw_throne() -> void:
 		for index in range(1, 13):
 			var spot := queen.pos + beam_direction * (index * 21.0)
 			draw_line(spot - edge, spot + edge + beam_direction * 14.0, DANGER, 1.0, true)
-	draw_rect(Rect2(432, 99, 416, 8), INK)
-	draw_rect(Rect2(432, 99, 416 * maxf(0.0, queen.hp / queen.max_hp), 8), DANGER)
+	_draw_queen_health(self, Vector2(432.0, 99.0))
+
+
+func _draw_queen_health(canvas: Node2D, origin: Vector2) -> void:
+	var size: Vector2 = Vector2(416.0, 8.0)
+	canvas.draw_rect(Rect2(origin, size), INK)
+	size.x *= clampf(queen.hp / queen.max_hp, 0.0, 1.0)
+	var pulse: float = queen.heal_pulse_left / HEALER_PULSE_TIME
+	canvas.draw_rect(Rect2(origin, size), DANGER.lerp(MINT, pulse))
 
 
 func _draw_throne_pillar(spot: Vector2, health: int) -> void:
@@ -2160,6 +2284,20 @@ func _draw_enemy(enemy: Enemy) -> void:
 			_draw_diamond(enemy.pos, 8.0, Color.WHITE if enemy.flash > 0.0 else WARD)
 		Foe.BARREL:
 			_draw_barrel(enemy)
+		Foe.ROGACH:
+			var tone: Color = Color.WHITE if enemy.flash > 0.0 else Color("#e9a16b")
+			_draw_diamond(enemy.pos, enemy.radius + 3.0, INK)
+			_draw_diamond(enemy.pos, enemy.radius, tone)
+			var left: Vector2 = enemy.attack_direction.orthogonal() * 11.0
+			for side: float in [-1.0, 1.0]:
+				var root: Vector2 = enemy.pos + left * side
+				draw_line(root, root + enemy.attack_direction * 23.0, INK, 4.0, true)
+		Foe.HEALER:
+			var tone: Color = Color.WHITE if enemy.flash > 0.0 else MINT
+			_draw_diamond(enemy.pos, enemy.radius + 3.0, INK)
+			_draw_diamond(enemy.pos, enemy.radius, Color("#3e8574"))
+			draw_line(enemy.pos - Vector2(8.0, 0.0), enemy.pos + Vector2(8.0, 0.0), tone, 4.0, true)
+			draw_line(enemy.pos - Vector2(0.0, 8.0), enemy.pos + Vector2(0.0, 8.0), tone, 4.0, true)
 		Foe.ROOT:
 			var root_color := Color("#e4aacb")
 			draw_circle(enemy.pos, enemy.radius + 5, INK, true, -1.0, true)
@@ -2186,14 +2324,30 @@ func _draw_enemy(enemy: Enemy) -> void:
 				draw_rect(Rect2(start, Vector2(56 * enemy.hp / enemy.max_hp, 5)), GOLD)
 
 
-func _draw_guardian_links() -> void:
-	for enemy in enemies:
-		if not _is_protected(enemy):
+func _draw_support_links(canvas: Node2D, projected: bool = false) -> void:
+	for enemy: Enemy in enemies:
+		var protected: bool = _is_protected(enemy)
+		if not protected and enemy.kind != Foe.GUARDIAN and enemy.kind != Foe.HEALER:
 			continue
-		var guardian := enemy.protected_by
-		draw_line(guardian.pos, enemy.pos, Color("#29223e"), 5.0, true)
-		draw_dashed_line(guardian.pos, enemy.pos, WARD, 2.0, 8.0, true, true)
-		draw_arc(enemy.pos, enemy.radius + 6, 0, TAU, 24, WARD, 2.0, true)
+		var point: Vector2 = _warning_point(enemy.pos, projected)
+		if protected:
+			var guardian: Vector2 = _warning_point(enemy.protected_by.pos, projected)
+			canvas.draw_line(guardian, point, Color("#29223e"), 5.0, true)
+			canvas.draw_dashed_line(guardian, point, WARD, 2.0, 8.0, true, true)
+		if enemy.kind == Foe.GUARDIAN:
+			var radius: float = 14.0 if projected else enemy.radius + 8.0
+			canvas.draw_arc(point, radius, 0.0, TAU, 24, WARD, 2.0, true)
+			if enemy.guard_source_left > 0.0:
+				var source: Vector2 = _warning_point(enemy.guard_source_position, projected)
+				var progress: float = 1.0 - enemy.guard_source_left / GUARDIAN_PULSE_TIME
+				canvas.draw_line(source, point, Color(WARD, 0.6 * (1.0 - progress)), 2.0, true)
+				canvas.draw_circle(source.lerp(point, progress), 5.0, Color("#f2e6ff"), true, -1.0, true)
+		elif enemy.kind == Foe.HEALER and queen != null:
+			var destination: Vector2 = _warning_point(queen.pos, projected)
+			canvas.draw_line(point, destination, Color(MINT, 0.35), 2.0, true)
+			if enemy.heal_pulse_left > 0.0:
+				var progress: float = 1.0 - enemy.heal_pulse_left / HEALER_PULSE_TIME
+				canvas.draw_circle(point.lerp(destination, progress), 5.0, MINT, true, -1.0, true)
 
 
 func _draw_barrel(enemy: Enemy) -> void:
