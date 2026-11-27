@@ -99,7 +99,7 @@ func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: 
 	shaft.height = 1.0
 	shaft.radial_segments = 8
 	for pillar_position: Vector2 in pillars:
-		_build_throne_pillar(pillar_position, shaft)
+		_build_throne_pillar(pillar_position, center.direction_to(pillar_position), shaft)
 	_build_thorn_floor(center, safe_radius, radius)
 
 
@@ -140,12 +140,13 @@ func _detail_throne_floor(center: Vector2, radius: float, pillars: Array[Vector2
 
 
 func _build_throne_perimeter(center: Vector2, radius: float) -> void:
-	for degrees: float in [-137.0, -43.0]:
+	for degrees: float in [-162.0, -124.0, -56.0, -18.0]:
 		var radial: Vector2 = Vector2.from_angle(deg_to_rad(degrees))
 		_build_throne_arch(center + radial * (radius + 25.0), radial.orthogonal(), false)
 
 	var roots: Color = Color("#504247")
 	for side: float in [-1.0, 1.0]:
+		_build_throne_gallery(center, radius, side)
 		var foot: Vector2 = center + Vector2(side * (radius + 25.0), 17.0)
 		var pier: MeshInstance3D = add_prop(throne_3d, box_mesh, ground_point(foot, 0.47), Vector3(0.57, 1.15, 0.67), THRONE_STONE)
 		pier.rotation.z = side * 0.20
@@ -153,6 +154,21 @@ func _build_throne_perimeter(center: Vector2, radius: float) -> void:
 		_add_beam(branch_mesh, ground_point(foot + Vector2(side * 4.0, -32.0), -0.10), joint, 0.28, roots, throne_3d)
 		_add_beam(branch_mesh, joint, ground_point(foot + Vector2(side * 4.0, 62.0), -0.12), 0.19, roots, throne_3d)
 		_add_beam(branch_mesh, joint, ground_point(foot + Vector2(-side * 9.0, 39.0), -0.10), 0.13, roots, throne_3d)
+
+
+func _build_throne_gallery(center: Vector2, radius: float, side: float) -> void:
+	var gallery: Vector2 = center + Vector2(side * (radius + 40.0), -6.0)
+	var dark_stone: Color = Color("#36343d")
+	add_prop(throne_3d, box_mesh, ground_point(gallery, -0.11), Vector3(1.22, 0.26, 4.70), dark_stone)
+	add_prop(throne_3d, box_mesh, ground_point(gallery, 0.16), Vector3(1.13, 0.30, 4.26), THRONE_STONE)
+	for offset: float in [-77.0, 61.0]:
+		var foot: Vector2 = gallery + Vector2(side * 13.0, offset)
+		add_prop(throne_3d, box_mesh, ground_point(foot, 1.26), Vector3(0.46, 2.18, 0.63), dark_stone)
+		add_prop(throne_3d, box_mesh, ground_point(foot, 2.33), Vector3(0.60, 0.14, 0.77), THRONE_STONE)
+		var cloth: Vector2 = foot + Vector2.LEFT * side * 13.0
+		add_prop(throne_3d, box_mesh, ground_point(cloth, 1.54), Vector3(0.045, 1.17, 0.51), Color("#532832"))
+		add_prop(throne_3d, box_mesh, ground_point(cloth, 2.13), Vector3(0.10, 0.045, 0.64), THRONE_BRONZE)
+		add_prop(throne_3d, box_mesh, ground_point(cloth + Vector2.LEFT * side, 1.27), Vector3(0.018, 0.15, 0.03), THRONE_BRONZE)
 
 
 func _build_royal_dais(point: Vector2) -> void:
@@ -225,7 +241,7 @@ func _build_throne_arch(point: Vector2, tangent: Vector2, central: bool) -> void
 		glass.rotation.z = side * 0.17
 
 
-func _build_throne_pillar(point: Vector2, shaft: CylinderMesh) -> void:
+func _build_throne_pillar(point: Vector2, outward: Vector2, shaft: CylinderMesh) -> void:
 	var pillar: Node3D = Node3D.new()
 	throne_3d.add_child(pillar)
 	pillar_visuals.append(pillar)
@@ -242,11 +258,17 @@ func _build_throne_pillar(point: Vector2, shaft: CylinderMesh) -> void:
 				shard.rotation.y = float(index)
 			continue
 
-		var height: float = 0.82 if health == 1 else (1.39 if health == 2 else 1.97)
+		var height: float = 1.02 if health == 1 else (2.15 if health == 2 else 3.10)
 		add_prop(state, shaft, ground_point(point, 0.069), Vector3(1.20, 0.18, 1.20), THRONE_STONE)
 		add_prop(state, shaft, ground_point(point, 0.15 + height * 0.5), Vector3(0.95, height, 0.95), stone)
 		if health == 3:
+			add_prop(state, shaft, ground_point(point, 0.11 + height), Vector3(1.02, 0.13, 1.02), THRONE_STONE)
 			add_prop(state, shaft, ground_point(point, 0.22 + height), Vector3(1.12, 0.18, 1.12), THRONE_BRONZE)
+			var spring: Vector3 = ground_point(point, height + 0.28)
+			var bend: Vector3 = ground_point(point + outward * 9.0, height + 0.55)
+			var fracture_tip: Vector3 = ground_point(point + outward * 21.0, height + 0.67)
+			_add_beam(box_mesh, spring, bend, 0.31, stone, state)
+			_add_beam(box_mesh, bend, fracture_tip, 0.25, THRONE_STONE, state)
 		else:
 			var fracture: MeshInstance3D = add_prop(state, gem_mesh, ground_point(point + Vector2(-10.0, 3.0), 0.19 + height), Vector3(0.52, 0.33, 0.52), stone)
 			fracture.rotation.y = 0.48
