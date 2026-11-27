@@ -14,11 +14,12 @@ const GroveEncounters = preload("res://game/grove_encounters.gd")
 const CENTER := Vector2(640, 372)
 const HALF_SCREEN := Vector2(640, 360)
 const GROVE_ZOOM: float = 1.15
-const THRONE_ZOOM: float = 1.06
+const THRONE_ZOOM: float = 1.0
 const HUD_MARGIN: float = 94.0
 const GROVE := GroveMap.BOUNDS
 const ALTAR := GroveMap.ALTAR
-const THRONE_RADIUS := 288.0
+const THRONE_RADIUS: float = 340.0
+const THRONE_SAFE_RADIUS: float = 232.0
 const PORTAL := GroveMap.PORTAL
 const BOSS_LIMIT := 110.0
 const LEVEL_CAP := 12
@@ -1749,8 +1750,12 @@ func _update_queen(delta: float) -> void:
 		var count := 7 if phase < 3 else 11
 		_enemy_burst(queen.pos, queen.pos.angle_to_point(player), count, 0.14, 190.0 + phase * 18.0, 15.0, "Веер Сильварии")
 		queen.attack = 2.8 if phase < 3 else 1.8
-	if phase == 3 and throne_time >= phase_three_safe_until and player.distance_to(CENTER) > 232.0:
+	if _throne_hazard_active() and player.distance_to(CENTER) > THRONE_SAFE_RADIUS:
 		_hurt(13.0, "Терновое кольцо Сильварии")
+
+
+func _throne_hazard_active() -> bool:
+	return phase == 3 and throne_time >= phase_three_safe_until
 
 
 func _summon_queen_healers() -> void:

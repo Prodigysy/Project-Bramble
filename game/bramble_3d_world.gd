@@ -7,6 +7,11 @@ const ALTAR_PLAZA_RADIUS: float = 132.0
 const PORTAL_PATH_BEND: Vector2 = Vector2(1530.0, 805.0)
 const GROVE_PATH: Color = Color("#4a584d")
 const WET_PATH: Color = Color("#51584b")
+const THRONE_CIRCLE_SEGMENTS: int = 96
+const THRONE_STONE: Color = Color("#414650")
+const THRONE_BRONZE: Color = Color("#75634e")
+const THORNS_WARNING: Color = Color("#3a2f39")
+const THORNS_ACTIVE: Color = Color("#5a3a47")
 
 var box_mesh: BoxMesh = BoxMesh.new()
 var disc_mesh: CylinderMesh = CylinderMesh.new()
@@ -16,11 +21,13 @@ var cap_mesh: CylinderMesh = CylinderMesh.new()
 var grove_3d: Node3D = Node3D.new()
 var throne_3d: Node3D = Node3D.new()
 var materials: Dictionary[Color, StandardMaterial3D] = {}
-var pillar_visuals: Array[MeshInstance3D] = []
+var pillar_visuals: Array[Node3D] = []
+var thorn_floor: MeshInstance3D
+var thorn_veins: MeshInstance3D
 var portal_light: MeshInstance3D
 
 
-func build(arena_center: Vector2, arena_radius: float, pillars: Array[Vector2]) -> void:
+func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pillars: Array[Vector2]) -> void:
 	add_child(grove_3d)
 	add_child(throne_3d)
 	disc_mesh.top_radius = 0.5
@@ -67,10 +74,165 @@ func build(arena_center: Vector2, arena_radius: float, pillars: Array[Vector2]) 
 	_add_portal_approach()
 	_make_scenery()
 
-	var diameter: float = arena_radius * WORLD_SCALE * 2.0
-	add_prop(throne_3d, disc_mesh, ground_point(arena_center, -0.19), Vector3(diameter, 0.34, diameter), Color("#454156"))
+	_build_throne(arena_center, arena_radius, safe_radius, pillars)
+
+
+func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: Array[Vector2]) -> void:
+	var floor_mesh: CylinderMesh = CylinderMesh.new()
+	floor_mesh.top_radius = 0.5
+	floor_mesh.bottom_radius = 0.5
+	floor_mesh.height = 1.0
+	floor_mesh.radial_segments = THRONE_CIRCLE_SEGMENTS
+	var diameter: float = radius * WORLD_SCALE * 2.0
+	var plinth_diameter: float = (radius + 45.0) * WORLD_SCALE * 2.0
+	add_prop(throne_3d, floor_mesh, ground_point(center, -0.34), Vector3(plinth_diameter, 0.36, plinth_diameter), Color("#252a34"))
+	add_prop(throne_3d, floor_mesh, ground_point(center, -0.19), Vector3(diameter, 0.34, diameter), Color("#16222a"))
+	_add_throne_band(center, radius - 11.0, radius, 0.025, THRONE_STONE)
+	_add_throne_band(center, radius - 7.0, radius - 5.0, 0.027, Color("#5a514a"))
+	_detail_throne_floor(center, radius, pillars)
+	_build_throne_perimeter(center, radius)
+
+	var shaft: CylinderMesh = CylinderMesh.new()
+	shaft.top_radius = 0.43
+	shaft.bottom_radius = 0.5
+	shaft.height = 1.0
+	shaft.radial_segments = 8
 	for pillar_position: Vector2 in pillars:
-		pillar_visuals.append(add_prop(throne_3d, box_mesh, ground_point(pillar_position, 0.9), Vector3(0.85, 1.85, 0.85), Color("#746788")))
+		_build_throne_pillar(pillar_position, shaft)
+	_build_thorn_floor(center, safe_radius, radius)
+
+
+func _detail_throne_floor(center: Vector2, radius: float, pillars: Array[Vector2]) -> void:
+	var slate: Color = Color("#2b353e")
+	_add_throne_band(center, 63.0, 68.0, -0.006, Color("#49433f"))
+	_add_throne_band(center, 91.0, 93.0, -0.008, slate)
+	_add_throne_band(center, radius - 39.0, radius - 37.0, -0.008, slate)
+	add_prop(throne_3d, disc_mesh, ground_point(center, -0.014), Vector3(2.38, 0.018, 2.38), Color("#26323a"))
+
+	var petals: SurfaceTool = SurfaceTool.new()
+	petals.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index: int in 8:
+		var direction: Vector2 = Vector2.from_angle(float(index) * TAU / 8.0)
+		var flank: Vector2 = direction.orthogonal() * 29.0
+		var tip: Vector2 = direction * (radius - 47.0 if index % 2 == 0 else radius * 0.54)
+		var shoulder: Vector2 = direction * (tip.length() * 0.61)
+		_throne_floor_triangle(petals, direction * 20.0, tip, shoulder + flank)
+		_throne_floor_triangle(petals, direction * 20.0, shoulder - flank, tip)
+	add_prop(throne_3d, petals.commit(), ground_point(center, -0.003), Vector3.ONE, slate)
+
+	for pillar: Vector2 in pillars:
+		var direction: Vector2 = center.direction_to(pillar)
+		for row: int in 4:
+			var point: Vector2 = center + direction * (101.0 + float(row) * 17.0)
+			var tile: MeshInstance3D = add_prop(throne_3d, box_mesh, ground_point(point, -0.007), Vector3(0.49, 0.018, 0.27), Color("#3a4048"))
+			tile.rotation.y = atan2(direction.x, direction.y)
+
+	var crest: Vector2 = center + Vector2.DOWN * (radius - 45.0)
+	var brass: Color = Color("#4b4543")
+	for side: float in [-1.0, 1.0]:
+		var wing: MeshInstance3D = add_prop(throne_3d, box_mesh, ground_point(crest + Vector2(side * 12.0, 2.0), 0.003), Vector3(0.09, 0.008, 0.49), brass)
+		wing.rotation.y = side * 0.75
+	add_prop(throne_3d, box_mesh, ground_point(crest + Vector2(0.0, 6.0), 0.004), Vector3(0.10, 0.009, 0.66), brass)
+
+
+func _build_throne_perimeter(center: Vector2, radius: float) -> void:
+	for degrees: float in [-137.0, -90.0, -43.0]:
+		var radial: Vector2 = Vector2.from_angle(deg_to_rad(degrees))
+		_build_throne_arch(center + radial * (radius + 25.0), radial.orthogonal(), degrees == -90.0)
+
+	var roots: Color = Color("#504247")
+	for side: float in [-1.0, 1.0]:
+		var foot: Vector2 = center + Vector2(side * (radius + 25.0), 17.0)
+		var pier: MeshInstance3D = add_prop(throne_3d, box_mesh, ground_point(foot, 0.47), Vector3(0.57, 1.15, 0.67), THRONE_STONE)
+		pier.rotation.z = side * 0.20
+		var joint: Vector3 = ground_point(foot + Vector2(side * 5.0, 11.0), 0.52)
+		_add_beam(branch_mesh, ground_point(foot + Vector2(side * 4.0, -32.0), -0.10), joint, 0.28, roots, throne_3d)
+		_add_beam(branch_mesh, joint, ground_point(foot + Vector2(side * 4.0, 62.0), -0.12), 0.19, roots, throne_3d)
+		_add_beam(branch_mesh, joint, ground_point(foot + Vector2(-side * 9.0, 39.0), -0.10), 0.13, roots, throne_3d)
+
+
+func _build_throne_arch(point: Vector2, tangent: Vector2, central: bool) -> void:
+	for side: float in [-1.0, 1.0]:
+		var side_point: Vector2 = point + tangent * side * 41.0
+		var footing: Vector3 = ground_point(side_point, -0.06)
+		var shoulder: Vector3 = ground_point(side_point, 1.47)
+		var bend: Vector3 = ground_point(point + tangent * side * 27.0, 2.20)
+		var reach: float = 0.0 if central else (11.0 if side < 0.0 else 21.0)
+		var tip_height: float = 2.82 if central else (2.65 if side < 0.0 else 2.37)
+		var tip: Vector3 = ground_point(point + tangent * side * reach, tip_height)
+		var trim_offset: Vector3 = ground_point(tangent.orthogonal() * 7.7)
+		add_prop(throne_3d, disc_mesh, footing, Vector3(0.68, 0.18, 0.68), THRONE_STONE)
+		_add_beam(box_mesh, footing, shoulder, 0.36, THRONE_STONE, throne_3d)
+		_add_beam(box_mesh, shoulder, bend, 0.29, THRONE_STONE, throne_3d)
+		_add_beam(box_mesh, bend, tip, 0.21, THRONE_STONE, throne_3d)
+		_add_beam(box_mesh, shoulder + trim_offset, bend + trim_offset, 0.07, THRONE_BRONZE, throne_3d)
+		var fragment: Vector2 = point + tangent * side * 27.0
+		var glass: MeshInstance3D = add_prop(throne_3d, gem_mesh, ground_point(fragment, 0.49), Vector3(0.43, 1.18, 0.09), Color("#425c63") if central else Color("#514959"))
+		glass.rotation.y = -tangent.angle()
+		glass.rotation.z = side * 0.17
+
+
+func _build_throne_pillar(point: Vector2, shaft: CylinderMesh) -> void:
+	var pillar: Node3D = Node3D.new()
+	throne_3d.add_child(pillar)
+	pillar_visuals.append(pillar)
+	var stone: Color = Color("#666773")
+	var roots: Color = Color("#74515b")
+	for health: int in 4:
+		var state: Node3D = Node3D.new()
+		pillar.add_child(state)
+		state.visible = health == 3
+		if health == 0:
+			for index: int in 3:
+				var offset: Vector2 = Vector2.from_angle(float(index) * TAU / 3.0) * 13.0
+				var shard: MeshInstance3D = add_prop(state, gem_mesh, ground_point(point + offset, 0.013), Vector3(0.29, 0.067, 0.22), THRONE_STONE)
+				shard.rotation.y = float(index)
+			continue
+
+		var height: float = 0.82 if health == 1 else (1.39 if health == 2 else 1.97)
+		add_prop(state, shaft, ground_point(point, 0.069), Vector3(1.20, 0.18, 1.20), THRONE_STONE)
+		add_prop(state, shaft, ground_point(point, 0.15 + height * 0.5), Vector3(0.95, height, 0.95), stone)
+		if health == 3:
+			add_prop(state, shaft, ground_point(point, 0.22 + height), Vector3(1.12, 0.18, 1.12), THRONE_BRONZE)
+		else:
+			var fracture: MeshInstance3D = add_prop(state, gem_mesh, ground_point(point + Vector2(-10.0, 3.0), 0.19 + height), Vector3(0.52, 0.33, 0.52), stone)
+			fracture.rotation.y = 0.48
+			_add_beam(branch_mesh, ground_point(point + Vector2(15.0, 12.0), 0.19), ground_point(point + Vector2(8.0, 16.0), height + 0.26), 0.14, roots, state)
+			_add_beam(branch_mesh, ground_point(point + Vector2(8.0, 16.0), height * 0.64), ground_point(point + Vector2(-9.0, 22.0), height + 0.13), 0.09, roots, state)
+
+
+func _build_thorn_floor(center: Vector2, safe_radius: float, radius: float) -> void:
+	thorn_floor = _add_throne_band(center, safe_radius, radius, 0.014, Color("#302932"))
+	var veins: SurfaceTool = SurfaceTool.new()
+	veins.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index: int in 32:
+		var direction: Vector2 = Vector2.from_angle((float(index) + 0.5) * TAU / 32.0)
+		var tangent: Vector2 = direction.orthogonal()
+		var base: Vector2 = direction * (radius - 14.0)
+		var tip: Vector2 = direction * (safe_radius + 4.0 + float(index % 3) * 9.0) + tangent * 9.0
+		_throne_floor_triangle(veins, base + tangent * 4.0, tip, base - tangent * 4.0)
+		var fork: Vector2 = base.lerp(tip, 0.38)
+		_throne_floor_triangle(veins, fork + tangent * 1.7, fork - direction * 31.0 - tangent * 17.0, fork - tangent * 2.2)
+	thorn_veins = add_prop(throne_3d, veins.commit(), ground_point(center, 0.017), Vector3.ONE, THORNS_WARNING)
+	thorn_floor.hide()
+	thorn_veins.hide()
+
+
+func _add_throne_band(center: Vector2, inner: float, outer: float, height: float, color: Color) -> MeshInstance3D:
+	var surface: SurfaceTool = SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index: int in THRONE_CIRCLE_SEGMENTS:
+		var start: Vector2 = Vector2.from_angle(TAU * float(index) / float(THRONE_CIRCLE_SEGMENTS))
+		var finish: Vector2 = Vector2.from_angle(TAU * float(index + 1) / float(THRONE_CIRCLE_SEGMENTS))
+		_throne_floor_triangle(surface, start * inner, start * outer, finish * outer)
+		_throne_floor_triangle(surface, start * inner, finish * outer, finish * inner)
+	return add_prop(throne_3d, surface.commit(), ground_point(center, height), Vector3.ONE, color)
+
+
+func _throne_floor_triangle(surface: SurfaceTool, a: Vector2, b: Vector2, c: Vector2) -> void:
+	for point: Vector2 in [a, b, c]:
+		surface.set_normal(Vector3.UP)
+		surface.add_vertex(ground_point(point))
 
 
 func _build_channel(roots: Vector2) -> void:
@@ -227,9 +389,9 @@ func _add_rubble(point: Vector2, color: Color) -> void:
 		rock.rotation.y = float(index) * 1.4
 
 
-func _add_beam(mesh: Mesh, start: Vector3, finish: Vector3, width: float, color: Color) -> void:
+func _add_beam(mesh: Mesh, start: Vector3, finish: Vector3, width: float, color: Color, parent: Node3D = null) -> void:
 	var direction: Vector3 = finish - start
-	var beam: MeshInstance3D = add_prop(grove_3d, mesh, start.lerp(finish, 0.5), Vector3(width, direction.length(), width), color)
+	var beam: MeshInstance3D = add_prop(parent if parent != null else grove_3d, mesh, start.lerp(finish, 0.5), Vector3(width, direction.length(), width), color)
 	beam.quaternion = Quaternion(Vector3.UP, direction.normalized())
 
 
@@ -331,12 +493,21 @@ func _add_spawn_markers(parent: Node3D, prefix: String, points: Array[Vector2]) 
 		parent.add_child(marker)
 
 
-func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int]) -> void:
+func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int], thorns_visible: bool, thorns_active: bool) -> void:
 	grove_3d.visible = not in_throne
 	throne_3d.visible = in_throne
 	portal_light.visible = portal_open
+	if not in_throne:
+		return
 	for index: int in pillar_visuals.size():
-		pillar_visuals[index].visible = pillar_health[index] > 0
+		var pillar: Node3D = pillar_visuals[index]
+		for health: int in pillar.get_child_count():
+			var state: Node3D = pillar.get_child(health) as Node3D
+			state.visible = health == pillar_health[index]
+	thorn_floor.visible = thorns_visible
+	thorn_veins.visible = thorns_visible
+	if thorns_visible:
+		thorn_veins.material_override = material_for(THORNS_ACTIVE if thorns_active else THORNS_WARNING)
 
 
 func _make_scenery() -> void:

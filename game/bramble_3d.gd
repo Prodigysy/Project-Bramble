@@ -62,7 +62,7 @@ func _setup_world() -> void:
 	capsule_mesh.radial_segments = 10
 	capsule_mesh.rings = 4
 
-	world.build(CENTER, THRONE_RADIUS, pillars)
+	world.build(CENTER, THRONE_RADIUS, THRONE_SAFE_RADIUS, pillars)
 
 	world.add_child(actor)
 	world.add_prop(actor, world.disc_mesh, Vector3(0.0, 0.025, 0.0), Vector3(0.85, 0.04, 0.85), Color("#26323a"))
@@ -160,7 +160,13 @@ func _queue_combat_redraw() -> void:
 
 
 func _sync_presentation() -> void:
-	world.update_stage(queen != null, stage == Stage.PORTAL, pillar_hp)
+	world.update_stage(
+		queen != null,
+		stage == Stage.PORTAL,
+		pillar_hp,
+		stage == Stage.THRONE and phase == 3,
+		_throne_hazard_active(),
+	)
 	_sync_actor()
 	_sync_enemies()
 	_sync_pickups_and_shots()
@@ -330,7 +336,7 @@ func _draw_projected_combat() -> void:
 		if queen != null:
 			_draw_queen_health(screen_effects, Vector2(432.0, 104.0))
 		if phase == 3:
-			_ring(CENTER, 232.0, DANGER, 3.0)
+			_ring(CENTER, THRONE_SAFE_RADIUS, DANGER, 3.0, 0.0, TAU, PrototypeWorld.THRONE_CIRCLE_SEGMENTS)
 		if queen != null and (beam_charge > 0.0 or beam_flash > 0.0):
 			var length: float = beam_length if beam_flash > 0.0 else THRONE_RADIUS
 			var endpoint: Vector2 = queen.pos + beam_direction * length
@@ -377,9 +383,9 @@ func _draw_progress_label(point: Vector2, label: String) -> void:
 	screen_effects.draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, MINT)
 
 
-func _ring(origin: Vector2, radius: float, color: Color, width: float, start: float = 0.0, sweep: float = TAU) -> void:
+func _ring(origin: Vector2, radius: float, color: Color, width: float, start: float = 0.0, sweep: float = TAU, segments: int = 24) -> void:
 	var path: PackedVector2Array = []
-	for index: int in 25:
-		var angle: float = start + sweep * float(index) / 24.0
+	for index: int in segments + 1:
+		var angle: float = start + sweep * float(index) / float(segments)
 		path.append(_project_position(origin + Vector2.from_angle(angle) * radius))
 	screen_effects.draw_polyline(path, color, width, true)
