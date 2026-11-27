@@ -1,13 +1,18 @@
 extends Node3D
 
 const GroveMap = preload("res://game/grove_map.gd")
+const GroveEncounters = preload("res://game/grove_encounters.gd")
 const WORLD_SCALE: float = 0.02
 const ALTAR_PLAZA_RADIUS: float = 132.0
 const PORTAL_PATH_BEND: Vector2 = Vector2(1530.0, 805.0)
+const GROVE_PATH: Color = Color("#4a584d")
+const WET_PATH: Color = Color("#51584b")
 
 var box_mesh: BoxMesh = BoxMesh.new()
 var disc_mesh: CylinderMesh = CylinderMesh.new()
 var gem_mesh: PrismMesh = PrismMesh.new()
+var branch_mesh: CylinderMesh = CylinderMesh.new()
+var cap_mesh: CylinderMesh = CylinderMesh.new()
 var grove_3d: Node3D = Node3D.new()
 var throne_3d: Node3D = Node3D.new()
 var materials: Dictionary[Color, StandardMaterial3D] = {}
@@ -22,6 +27,14 @@ func build(arena_center: Vector2, arena_radius: float, pillars: Array[Vector2]) 
 	disc_mesh.bottom_radius = 0.5
 	disc_mesh.height = 1.0
 	disc_mesh.radial_segments = 36
+	branch_mesh.top_radius = 0.22
+	branch_mesh.bottom_radius = 0.5
+	branch_mesh.height = 1.0
+	branch_mesh.radial_segments = 7
+	cap_mesh.top_radius = 0.28
+	cap_mesh.bottom_radius = 0.5
+	cap_mesh.height = 1.0
+	cap_mesh.radial_segments = 10
 
 	var lighting: WorldEnvironment = WorldEnvironment.new()
 	lighting.environment = Environment.new()
@@ -38,11 +51,13 @@ func build(arena_center: Vector2, arena_radius: float, pillars: Array[Vector2]) 
 	add_child(key_light)
 
 	_ground_box(grove_3d, GroveMap.BOUNDS, -0.22, 0.4, Color("#344740"))
-	_ground_box(grove_3d, GroveMap.CHANNEL, -0.07, 0.16, Color("#365e69"))
-	for bridge: Rect2 in GroveMap.BRIDGES:
-		_ground_box(grove_3d, bridge, 0.0, 0.19, Color("#83694f"))
-	for site: Dictionary in GroveMap.NESTS:
-		add_prop(grove_3d, disc_mesh, ground_point(site.position), Vector3(2.5, 0.08, 2.5), Color("#4e6755"))
+	var roots: Vector2 = GroveMap.NESTS[GroveEncounters.District.ROOTS].position
+	var greenhouse: Vector2 = GroveMap.NESTS[GroveEncounters.District.GREENHOUSE].position
+	var garden: Vector2 = GroveMap.NESTS[GroveEncounters.District.GARDEN].position
+	_build_channel(roots)
+	_build_roots(roots)
+	_build_greenhouse(greenhouse)
+	_build_spore_garden(garden)
 	_build_altar_plaza()
 	_add_altar_spawn_markers()
 	for side: float in [-1.0, 1.0]:
@@ -58,12 +73,182 @@ func build(arena_center: Vector2, arena_radius: float, pillars: Array[Vector2]) 
 		pillar_visuals.append(add_prop(throne_3d, box_mesh, ground_point(pillar_position, 0.9), Vector3(0.85, 1.85, 0.85), Color("#746788")))
 
 
+func _build_channel(roots: Vector2) -> void:
+	var channel: Rect2 = GroveMap.CHANNEL
+	_ground_box(grove_3d, channel, -0.07, 0.16, Color("#355864"))
+	var flow: Rect2 = Rect2(channel.position + Vector2(36.0, 0.0), Vector2(channel.size.x - 72.0, channel.size.y))
+	_ground_box(grove_3d, flow, -0.037, 0.10, Color("#2e4c5a"))
+
+	var lower_fork: Vector2 = Vector2(556.0, 755.0)
+	_add_trail([roots, Vector2(515.0, 595.0), lower_fork], 48.0, WET_PATH)
+	for index: int in GroveMap.BRIDGES.size():
+		var bridge: Rect2 = GroveMap.BRIDGES[index]
+		var bridge_y: float = bridge.get_center().y
+		var west_mouth: Vector2 = Vector2(bridge.position.x, bridge_y)
+		var east_mouth: Vector2 = Vector2(bridge.end.x, bridge_y)
+		_build_bridge(bridge, index == 0)
+		if index == 0:
+			_add_trail([roots, Vector2(566.0, bridge_y - 22.0), west_mouth], 48.0, WET_PATH)
+			_add_trail([east_mouth, Vector2(927.0, bridge_y + 20.0), Vector2(981.0, 639.0), GroveMap.ALTAR], 48.0, WET_PATH)
+		else:
+			_add_trail([lower_fork, Vector2(577.0, bridge_y - 42.0), west_mouth], 48.0, WET_PATH)
+			_add_trail([east_mouth, Vector2(927.0, bridge_y - 20.0), Vector2(974.0, 849.0), GroveMap.ALTAR], 48.0, WET_PATH)
+	_detail_channel_banks(channel)
+
+
+func _build_bridge(bridge: Rect2, stone_mouths: bool) -> void:
+	var boards: Array[Color] = [Color("#826a50"), Color("#76604b"), Color("#8c7357")]
+	var frame: Color = Color("#51473c")
+	var stone: Color = Color("#5f6560")
+	_ground_box(grove_3d, bridge, -0.018, 0.12, frame)
+	var board_width: float = bridge.size.x / 13.0
+	for index: int in 13:
+		var point: Vector2 = Vector2(bridge.position.x + (float(index) + 0.5) * board_width, bridge.get_center().y)
+		add_prop(grove_3d, box_mesh, ground_point(point, 0.049), Vector3((board_width - 1.0) * WORLD_SCALE, 0.034, bridge.size.y * WORLD_SCALE), boards[index % boards.size()])
+
+	for side: float in [-1.0, 1.0]:
+		var edge: float = bridge.get_center().y + side * (bridge.size.y * 0.5 - 5.0)
+		add_prop(grove_3d, box_mesh, ground_point(Vector2(bridge.get_center().x, edge), 0.063), Vector3(bridge.size.x * WORLD_SCALE, 0.06, 0.12), frame)
+		for bank: float in [-1.0, 1.0]:
+			var shoulder: Vector2 = bridge.get_center() + Vector2(bank * (bridge.size.x * 0.5 + 5.0), side * (bridge.size.y * 0.5 + 7.0))
+			if stone_mouths:
+				add_prop(grove_3d, box_mesh, ground_point(shoulder, 0.12), Vector3(0.48, 0.26, 0.41), stone)
+				add_prop(grove_3d, box_mesh, ground_point(shoulder, 0.27), Vector3(0.40, 0.08, 0.36), Color("#74776b"))
+			else:
+				var post: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(shoulder, 0.24), Vector3(0.18, 0.48, 0.18), frame)
+				post.rotation.z = bank * 0.12
+				add_prop(grove_3d, box_mesh, ground_point(shoulder, 0.31), Vector3(0.21, 0.05, 0.21), boards[0])
+
+
+func _detail_channel_banks(channel: Rect2) -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 147
+	var ripples: Array[Transform3D] = []
+	var silt: Color = Color("#495c54")
+	var reed: Color = Color("#65684e")
+	for row: int in 24:
+		var y: float = channel.position.y + 28.0 + float(row) * 58.0
+		if absf(y - GroveMap.BRIDGES[0].get_center().y) < 84.0 or absf(y - GroveMap.BRIDGES[1].get_center().y) < 84.0:
+			continue
+		var surface: Vector2 = Vector2(channel.get_center().x + rng.randf_range(-31.0, 31.0), y)
+		var ripple_size: Vector3 = Vector3(rng.randf_range(0.08, 0.18), 0.006, rng.randf_range(0.4, 1.25))
+		ripples.append(Transform3D(Basis.from_scale(ripple_size), ground_point(surface, 0.016)))
+		var side: float = -1.0 if row % 2 == 0 else 1.0
+		var bank: Vector2 = Vector2(channel.get_center().x + side * (channel.size.x * 0.5 + 5.0), y)
+		add_prop(grove_3d, disc_mesh, ground_point(bank, -0.006), Vector3(0.56, 0.035, rng.randf_range(0.60, 1.4)), silt)
+		if row % 3 == 0:
+			for index: int in 3:
+				var base: Vector3 = ground_point(bank + Vector2(side * float(index) * 5.0, float(index - 1) * 7.0))
+				var tip: Vector3 = base + Vector3(side * 0.08, rng.randf_range(0.18, 0.44), rng.randf_range(-0.09, 0.09))
+				_add_beam(branch_mesh, base, tip, 0.055, reed)
+	_add_instances(disc_mesh, ripples, Color("#46636b"))
+
+
+func _build_roots(center: Vector2) -> void:
+	add_prop(grove_3d, disc_mesh, ground_point(center + Vector2(-76.0, 15.0), -0.013), Vector3(6.6, 0.035, 4.2), Color("#3c5047"))
+	add_prop(grove_3d, disc_mesh, ground_point(center + Vector2(-72.0, -60.0), -0.009), Vector3(4.1, 0.028, 2.1), Color("#425851"))
+	var stump: Vector2 = center + Vector2(-66.0, -148.0)
+	var bark: Color = Color("#594c42")
+	var wet_bark: Color = Color("#45463b")
+	var crown: Vector3 = ground_point(stump + Vector2(-9.0, -11.0), 1.96)
+	_add_beam(branch_mesh, ground_point(stump), crown, 0.96, bark)
+	_add_beam(branch_mesh, crown - Vector3(0.0, 0.47, 0.0), crown + Vector3(0.49, 0.48, 0.16), 0.21, bark)
+	_add_beam(branch_mesh, crown - Vector3(0.0, 0.66, 0.0), crown + Vector3(-0.58, 0.08, -0.42), 0.29, wet_bark)
+
+	var spreads: Array[Vector2] = [Vector2(-85.0, 42.0), Vector2(78.0, -30.0), Vector2(96.0, 49.0), Vector2(-47.0, -64.0)]
+	for offset: Vector2 in spreads:
+		var joint: Vector3 = ground_point(stump + offset * 0.46, 0.16)
+		_add_beam(branch_mesh, ground_point(stump, 0.58), joint, 0.42, bark)
+		_add_beam(branch_mesh, joint, ground_point(stump + offset), 0.24, wet_bark)
+		_add_beam(branch_mesh, joint, ground_point(stump + offset * 0.76 + offset.orthogonal() * 0.27), 0.14, bark)
+	var gravel: Vector2 = center + Vector2(-155.0, 102.0)
+	_add_rubble(gravel, Color("#56655b"))
+
+
+func _build_greenhouse(center: Vector2) -> void:
+	_add_trail([PORTAL_PATH_BEND, Vector2(1458.0, 650.0), center], 46.0, GROVE_PATH)
+	_add_trail([GroveMap.PORTAL, Vector2(1852.0, 667.0), Vector2(1716.0, 506.0), center + Vector2(115.0, 44.0)], 42.0, GROVE_PATH)
+	var stone: Color = Color("#5a625e")
+	var metal: Color = Color("#756a54")
+	var foundation: Rect2 = Rect2(center - Vector2(213.0, 192.0), Vector2(418.0, 315.0))
+	_ground_box(grove_3d, foundation, -0.023, 0.045, Color("#414d4a"))
+	var slabs: Array[Transform3D] = []
+	for row: int in 5:
+		for column: int in 7:
+			var point: Vector2 = center + Vector2(float(column - 3) * 53.0 + float(row % 2) * 13.0, float(row - 3) * 42.0)
+			var slab_width: float = 0.62 if (column + row * 2) % 4 == 0 else 1.0
+			var slab_basis: Basis = Basis.from_scale(Vector3(slab_width, 0.012, 0.79))
+			slabs.append(Transform3D(slab_basis, ground_point(point, 0.003)))
+	_add_instances(box_mesh, slabs, Color("#4a5752"))
+
+	for side: float in [-1.0, 1.0]:
+		var footing: Vector2 = center + Vector2(side * 180.0, -124.0)
+		for index: int in 3:
+			var pier: Vector2 = footing + Vector2(0.0, float(index) * 58.0)
+			var height: float = 0.39 if index == 2 else 0.67 - float(index) * 0.12
+			add_prop(grove_3d, box_mesh, ground_point(pier, height * 0.5), Vector3(0.48, height, 1.04), stone)
+			if index < 2:
+				var foot: Vector3 = ground_point(pier, height)
+				var shoulder: Vector3 = foot + Vector3(-side * 0.14, 0.97, 0.0)
+				_add_beam(box_mesh, foot, shoulder, 0.12, metal)
+				_add_beam(box_mesh, shoulder, shoulder + Vector3(-side * 0.57, 0.52, 0.0), 0.10, metal)
+		_add_rubble(center + Vector2(side * 203.0, 80.0), stone)
+		var bed: Vector2 = center + Vector2(side * 109.0, -161.0)
+		add_prop(grove_3d, box_mesh, ground_point(bed, 0.049), Vector3(1.50, 0.13, 0.59), stone)
+		add_prop(grove_3d, box_mesh, ground_point(bed, 0.108), Vector3(1.26, 0.032, 0.44), Color("#445848"))
+		_add_beam(branch_mesh, ground_point(bed + Vector2(-27.0, -4.0), 0.14), ground_point(bed + Vector2(42.0, 9.0), 0.03), 0.15, Color("#505444"))
+
+
+func _build_spore_garden(center: Vector2) -> void:
+	_add_trail([GroveMap.PORTAL, Vector2(2067.0, 990.0), center], 48.0, GROVE_PATH)
+	_add_trail([PORTAL_PATH_BEND, Vector2(1655.0, 914.0), Vector2(1818.0, 1010.0), Vector2(1975.0, 1058.0), center], 40.0, GROVE_PATH)
+	add_prop(grove_3d, disc_mesh, ground_point(center, -0.008), Vector3(5.7, 0.034, 5.4), Color("#49514d"))
+	var groves: Array[Vector2] = [Vector2(-185.0, -15.0), Vector2(165.0, -104.0), Vector2(182.0, 107.0), Vector2(-78.0, 174.0)]
+	for offset: Vector2 in groves:
+		var clump: Vector2 = center + offset
+		add_prop(grove_3d, disc_mesh, ground_point(clump, -0.009), Vector3(1.74, 0.036, 1.06), Color("#474c4b"))
+		_add_mushroom(clump, 0.74, 0.89, Color("#675667"))
+		_add_mushroom(clump + Vector2(29.0, 10.0), 0.39, 0.53, Color("#746176"))
+		_add_mushroom(clump + Vector2(-26.0, 16.0), 0.28, 0.43, Color("#5c515f"))
+		_add_rubble(clump + Vector2(21.0, -26.0), Color("#555a53"))
+
+
+func _add_mushroom(point: Vector2, height: float, width: float, color: Color) -> void:
+	var stem: Color = Color("#666051")
+	_add_beam(branch_mesh, ground_point(point), ground_point(point + Vector2(5.0, 0.0), height), width * 0.26, stem)
+	add_prop(grove_3d, cap_mesh, ground_point(point + Vector2(5.0, 0.0), height), Vector3(width, width * 0.34, width), color)
+
+
+func _add_rubble(point: Vector2, color: Color) -> void:
+	for index: int in 3:
+		var size: float = 0.46 - float(index) * 0.10
+		var piece: Vector2 = point + Vector2(float(index - 1) * 21.0, float(index % 2) * 11.0)
+		var rock: MeshInstance3D = add_prop(grove_3d, gem_mesh, ground_point(piece, size * 0.16), Vector3(size, size * 0.42, size * 0.78), color)
+		rock.rotation.y = float(index) * 1.4
+
+
+func _add_beam(mesh: Mesh, start: Vector3, finish: Vector3, width: float, color: Color) -> void:
+	var direction: Vector3 = finish - start
+	var beam: MeshInstance3D = add_prop(grove_3d, mesh, start.lerp(finish, 0.5), Vector3(width, direction.length(), width), color)
+	beam.quaternion = Quaternion(Vector3.UP, direction.normalized())
+
+
+func _add_instances(mesh: Mesh, transforms: Array[Transform3D], color: Color) -> void:
+	var batch: MultiMesh = MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = mesh
+	batch.instance_count = transforms.size()
+	for index: int in transforms.size():
+		batch.set_instance_transform(index, transforms[index])
+	var instances: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	instances.multimesh = batch
+	instances.material_override = material_for(color)
+	grove_3d.add_child(instances)
+
+
 func _build_altar_plaza() -> void:
-	var path_color: Color = Color("#4a584d")
-	_add_path(GroveMap.ALTAR, GroveMap.SPAWN, 54.0, path_color)
-	_add_path(GroveMap.SPAWN, PORTAL_PATH_BEND, 44.0, path_color)
-	_add_path(PORTAL_PATH_BEND, GroveMap.PORTAL, 44.0, path_color)
-	add_prop(grove_3d, disc_mesh, ground_point(PORTAL_PATH_BEND, -0.006), Vector3(0.88, 0.035, 0.88), path_color)
+	_add_path(GroveMap.ALTAR, GroveMap.SPAWN, 54.0, GROVE_PATH)
+	_add_trail([GroveMap.SPAWN, PORTAL_PATH_BEND, GroveMap.PORTAL], 44.0, GROVE_PATH)
 
 	var plaza_diameter: float = 2.0 * ALTAR_PLAZA_RADIUS * WORLD_SCALE
 	var circle_diameter: float = 2.0 * GroveMap.ALTAR_RADIUS * WORLD_SCALE
@@ -114,6 +299,14 @@ func _add_portal_approach() -> void:
 		stone.rotation.y = side * 0.48
 
 
+func _add_trail(points: Array[Vector2], width: float, color: Color) -> void:
+	var diameter: float = width * WORLD_SCALE
+	for index: int in points.size() - 1:
+		_add_path(points[index], points[index + 1], width, color)
+		if index > 0:
+			add_prop(grove_3d, disc_mesh, ground_point(points[index], -0.006), Vector3(diameter, 0.035, diameter), color)
+
+
 func _add_path(start: Vector2, finish: Vector2, width: float, color: Color) -> void:
 	var direction: Vector2 = finish - start
 	var floor_position: Vector3 = ground_point(start.lerp(finish, 0.5), -0.006)
@@ -149,14 +342,33 @@ func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int])
 func _make_scenery() -> void:
 	var scenery_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	scenery_rng.seed = 731
-	for index: int in 38:
-		var side: float = -1.0 if index % 2 == 0 else 1.0
-		var row: int = floori(float(index) * 0.5)
-		var spot: Vector2 = Vector2(GroveMap.BOUNDS.position.x + 55.0 + row * 127.0, GroveMap.BOUNDS.get_center().y + side * 640.0)
-		spot += Vector2(scenery_rng.randf_range(-25.0, 25.0), scenery_rng.randf_range(-20.0, 10.0))
-		var height: float = scenery_rng.randf_range(0.95, 1.6)
-		add_prop(grove_3d, box_mesh, ground_point(spot, 0.50), Vector3(0.20, 1.2, 0.20), Color("#5d4840"))
-		add_prop(grove_3d, gem_mesh, ground_point(spot, 1.50), Vector3(0.85, height, 0.85), Color("#435c50"))
+	var bounds: Rect2 = GroveMap.BOUNDS
+	var foliage: Array[Color] = [Color("#40534a"), Color("#485f53"), Color("#3c514a")]
+	var bark: Color = Color("#4c4540")
+	var undergrowth: Color = Color("#3c5147")
+	for side: float in [-1.0, 1.0]:
+		for column: int in 10:
+			var spot: Vector2 = Vector2(bounds.position.x + 114.0 + float(column) * 247.0, bounds.get_center().y + side * 623.0)
+			spot += Vector2(scenery_rng.randf_range(-27.0, 27.0), scenery_rng.randf_range(-26.0, 22.0))
+			if spot.x > GroveMap.CHANNEL.position.x - 76.0 and spot.x < GroveMap.CHANNEL.end.x + 76.0:
+				continue
+			_add_tree_group(spot, side, foliage[column % foliage.size()], bark, undergrowth)
+		for row: int in 5:
+			var spot: Vector2 = Vector2(bounds.get_center().x + side * 1140.0, bounds.position.y + 205.0 + float(row) * 231.0)
+			spot.x += scenery_rng.randf_range(-26.0, 26.0)
+			_add_tree_group(spot, -side, foliage[row % foliage.size()], bark, undergrowth)
+
+
+func _add_tree_group(point: Vector2, side: float, foliage: Color, bark: Color, undergrowth: Color) -> void:
+	add_prop(grove_3d, disc_mesh, ground_point(point, -0.019), Vector3(2.7, 0.025, 2.2), undergrowth)
+	for index: int in 2:
+		var offset: Vector2 = Vector2(-29.0, 8.0) if index == 0 else Vector2(26.0, -21.0)
+		var base: Vector2 = point + offset * Vector2(1.0, side)
+		var height: float = 1.28 if index == 0 else 0.91
+		var crown: Vector3 = ground_point(base + offset * 0.12, height)
+		_add_beam(branch_mesh, ground_point(base), crown, 0.25, bark)
+		var tree_top: MeshInstance3D = add_prop(grove_3d, gem_mesh, crown + Vector3(0.0, 0.16, 0.0), Vector3(0.9, height, 0.83), foliage)
+		tree_top.rotation.y = side * (0.5 + float(index))
 
 
 func _ground_box(parent: Node3D, area: Rect2, elevation: float, thickness: float, color: Color) -> void:
