@@ -20,7 +20,7 @@ const FILES: Array[String] = [
 	"res://art/audio/sfx/player-hurt.wav",
 	"res://art/audio/sfx/menu-confirm.wav",
 ]
-const COOLDOWNS_MS: Array[int] = [130, 92, 90, 65, 105, 140, 170, 260, 150, 55]
+const COOLDOWNS_MS: Array[int] = [130, 110, 90, 115, 155, 165, 460, 480, 180, 75]
 const PRIORITIES: Array[int] = [1, 0, 1, 0, 1, 1, 0, 2, 2, 1]
 const VOICE_COUNT: int = 8
 
