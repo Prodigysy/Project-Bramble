@@ -3,6 +3,7 @@ extends RefCounted
 const BOUNDS := Rect2(32, 94, 2464, 1386)
 const SPAWN := Vector2(1264, 770)
 const ALTAR := Vector2(1010, 740)
+const ALTAR_RADIUS: float = 70.0
 const PORTAL := Vector2(2070, 850)
 const NESTS := [
 	{"position": Vector2(430, 550), "name": "Затопленные корни"},

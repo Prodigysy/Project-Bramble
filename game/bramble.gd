@@ -18,7 +18,6 @@ const THRONE_ZOOM: float = 1.06
 const HUD_MARGIN: float = 94.0
 const GROVE := GroveMap.BOUNDS
 const ALTAR := GroveMap.ALTAR
-const ALTAR_RADIUS := 70.0
 const THRONE_RADIUS := 288.0
 const PORTAL := GroveMap.PORTAL
 const BOSS_LIMIT := 110.0
@@ -961,7 +960,7 @@ func _update_grove(delta: float) -> void:
 		for index in mini(wave.count, wave.cap - foes):
 			_spawn_near_view(_pick_foe(wave.shooters))
 	if time >= ALTAR_START and not altar_done:
-		if player.distance_to(ALTAR) <= ALTAR_RADIUS:
+		if player.distance_to(ALTAR) <= GroveMap.ALTAR_RADIUS:
 			altar_charge += delta
 		else:
 			altar_charge = maxf(0.0, altar_charge - delta * 0.65)

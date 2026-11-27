@@ -2,6 +2,8 @@ extends Node3D
 
 const GroveMap = preload("res://game/grove_map.gd")
 const WORLD_SCALE: float = 0.02
+const ALTAR_PLAZA_RADIUS: float = 132.0
+const PORTAL_PATH_BEND: Vector2 = Vector2(1530.0, 805.0)
 
 var box_mesh: BoxMesh = BoxMesh.new()
 var disc_mesh: CylinderMesh = CylinderMesh.new()
@@ -41,17 +43,45 @@ func build(arena_center: Vector2, arena_radius: float, pillars: Array[Vector2]) 
 		_ground_box(grove_3d, bridge, 0.0, 0.19, Color("#83694f"))
 	for site: Dictionary in GroveMap.NESTS:
 		add_prop(grove_3d, disc_mesh, ground_point(site.position), Vector3(2.5, 0.08, 2.5), Color("#4e6755"))
-	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.12), Vector3(1.6, 0.30, 1.6), Color("#b39761"))
-	add_prop(grove_3d, box_mesh, ground_point(GroveMap.ALTAR, 0.42), Vector3(0.75, 0.55, 0.54), Color("#8d6779"))
+	_build_altar_plaza()
 	for side: float in [-1.0, 1.0]:
 		add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
 	portal_light = add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
+	add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.03), Vector3(1.5, 0.10, 0.88), Color("#74637a"))
 	_make_scenery()
 
 	var diameter: float = arena_radius * WORLD_SCALE * 2.0
 	add_prop(throne_3d, disc_mesh, ground_point(arena_center, -0.19), Vector3(diameter, 0.34, diameter), Color("#454156"))
 	for pillar_position: Vector2 in pillars:
 		pillar_visuals.append(add_prop(throne_3d, box_mesh, ground_point(pillar_position, 0.9), Vector3(0.85, 1.85, 0.85), Color("#746788")))
+
+
+func _build_altar_plaza() -> void:
+	var path_color: Color = Color("#4a584d")
+	_add_path(GroveMap.ALTAR, GroveMap.SPAWN, 54.0, path_color)
+	_add_path(GroveMap.SPAWN, PORTAL_PATH_BEND, 44.0, path_color)
+	_add_path(PORTAL_PATH_BEND, GroveMap.PORTAL, 44.0, path_color)
+	add_prop(grove_3d, disc_mesh, ground_point(PORTAL_PATH_BEND, -0.006), Vector3(0.88, 0.035, 0.88), path_color)
+
+	var plaza_diameter: float = 2.0 * ALTAR_PLAZA_RADIUS * WORLD_SCALE
+	var circle_diameter: float = 2.0 * GroveMap.ALTAR_RADIUS * WORLD_SCALE
+	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.01), Vector3(plaza_diameter, 0.045, plaza_diameter), Color("#575b51"))
+	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.036), Vector3(circle_diameter, 0.02, circle_diameter), Color("#696653"))
+	for index: int in 4:
+		var angle: float = PI * 0.25 + TAU * float(index) / 4.0
+		var point: Vector2 = GroveMap.ALTAR + Vector2.from_angle(angle) * (ALTAR_PLAZA_RADIUS - 17.0)
+		var stone: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(point, 0.07), Vector3(0.66, 0.14, 0.20), Color("#8b8168"))
+		stone.rotation.y = -angle - PI * 0.5
+	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.15), Vector3(1.55, 0.25, 1.55), Color("#b39761"))
+	add_prop(grove_3d, box_mesh, ground_point(GroveMap.ALTAR, 0.39), Vector3(0.75, 0.44, 0.54), Color("#8d6779"))
+
+
+func _add_path(start: Vector2, finish: Vector2, width: float, color: Color) -> void:
+	var direction: Vector2 = finish - start
+	var floor_position: Vector3 = ground_point(start.lerp(finish, 0.5), -0.006)
+	var dimensions: Vector3 = Vector3(width * WORLD_SCALE, 0.035, direction.length() * WORLD_SCALE)
+	var strip: MeshInstance3D = add_prop(grove_3d, box_mesh, floor_position, dimensions, color)
+	strip.rotation.y = atan2(direction.x, direction.y)
 
 
 func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int]) -> void:
