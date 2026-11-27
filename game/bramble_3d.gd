@@ -1,6 +1,7 @@
 extends "res://game/bramble.gd"
 
-const WORLD_SCALE: float = 0.02
+const PrototypeWorld = preload("res://game/bramble_3d_world.gd")
+const WORLD_SCALE: float = PrototypeWorld.WORLD_SCALE
 const CAMERA_PITCH_DEGREES: float = 50.0
 const CAMERA_DISTANCE: float = 21.63
 const STRESS_FOES: int = 65
@@ -13,9 +14,7 @@ const FOE_COLORS: Array[Color] = [
 	Color("#5a9f8b"), Color("#9c7046"), Color("#b59466"),
 ]
 
-var world: Node3D = Node3D.new()
-var grove_3d: Node3D = Node3D.new()
-var throne_3d: Node3D = Node3D.new()
+var world: PrototypeWorld = PrototypeWorld.new()
 var camera_3d: Camera3D = Camera3D.new()
 var camera_offset: Vector3 = Vector3(0.0, sin(deg_to_rad(CAMERA_PITCH_DEGREES)), cos(deg_to_rad(CAMERA_PITCH_DEGREES))) * CAMERA_DISTANCE
 var actor: Node3D = Node3D.new()
@@ -25,17 +24,11 @@ var female_actors: Dictionary[Heroes.Kind, QuaterniusHeroVisual] = {}
 var ranged_attack_started: bool = false
 var screen_effects: Node2D = Node2D.new()
 var metrics: Label = Label.new()
-var box_mesh: BoxMesh = BoxMesh.new()
 var capsule_mesh: CapsuleMesh = CapsuleMesh.new()
-var disc_mesh: CylinderMesh = CylinderMesh.new()
-var gem_mesh: PrismMesh = PrismMesh.new()
-var materials: Dictionary[Color, StandardMaterial3D] = {}
 var enemy_visuals: Array[MeshInstance3D] = []
 var shot_visuals: Array[MeshInstance3D] = []
 var gem_visuals: Array[MeshInstance3D] = []
-var pillar_visuals: Array[MeshInstance3D] = []
 var actor_body: MeshInstance3D
-var portal_light: MeshInstance3D
 var metrics_left: float = 0.0
 
 
@@ -62,8 +55,6 @@ func _ready() -> void:
 
 func _setup_world() -> void:
 	add_child(world)
-	world.add_child(grove_3d)
-	world.add_child(throne_3d)
 	world.add_child(camera_3d)
 	camera_3d.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera_3d.current = true
@@ -71,63 +62,16 @@ func _setup_world() -> void:
 	capsule_mesh.height = 1.0
 	capsule_mesh.radial_segments = 10
 	capsule_mesh.rings = 4
-	disc_mesh.top_radius = 0.5
-	disc_mesh.bottom_radius = 0.5
-	disc_mesh.height = 1.0
-	disc_mesh.radial_segments = 36
 
-	var lighting: WorldEnvironment = WorldEnvironment.new()
-	lighting.environment = Environment.new()
-	lighting.environment.background_mode = Environment.BG_COLOR
-	lighting.environment.background_color = Color("#121822")
-	lighting.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	lighting.environment.ambient_light_color = Color("#b9d6e1")
-	lighting.environment.ambient_light_energy = 0.65
-	world.add_child(lighting)
-	var key_light: DirectionalLight3D = DirectionalLight3D.new()
-	key_light.rotation_degrees = Vector3(-58.0, -32.0, 0.0)
-	key_light.light_color = Color("#fff0d2")
-	key_light.light_energy = 1.1
-	world.add_child(key_light)
-
-	_ground_box(grove_3d, GROVE, -0.22, 0.4, Color("#344740"))
-	_ground_box(grove_3d, GroveMap.CHANNEL, -0.07, 0.16, Color("#365e69"))
-	for bridge: Rect2 in GroveMap.BRIDGES:
-		_ground_box(grove_3d, bridge, 0.0, 0.19, Color("#83694f"))
-	for site: Dictionary in GroveMap.NESTS:
-		_prop(grove_3d, disc_mesh, _world_point(site.position), Vector3(2.5, 0.08, 2.5), Color("#4e6755"))
-	_prop(grove_3d, disc_mesh, _world_point(ALTAR, 0.12), Vector3(1.6, 0.30, 1.6), Color("#b39761"))
-	_prop(grove_3d, box_mesh, _world_point(ALTAR, 0.42), Vector3(0.75, 0.55, 0.54), Color("#8d6779"))
-	for side: float in [-1.0, 1.0]:
-		_prop(grove_3d, box_mesh, _world_point(PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
-	portal_light = _prop(grove_3d, box_mesh, _world_point(PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
-	_make_scenery()
-
-	var diameter: float = THRONE_RADIUS * WORLD_SCALE * 2.0
-	_prop(throne_3d, disc_mesh, _world_point(CENTER, -0.19), Vector3(diameter, 0.34, diameter), Color("#454156"))
-	for position: Vector2 in pillars:
-		pillar_visuals.append(_prop(throne_3d, box_mesh, _world_point(position, 0.9), Vector3(0.85, 1.85, 0.85), Color("#746788")))
+	world.build(CENTER, THRONE_RADIUS, pillars)
 
 	world.add_child(actor)
-	_prop(actor, disc_mesh, Vector3(0.0, 0.025, 0.0), Vector3(0.85, 0.04, 0.85), Color("#26323a"))
+	world.add_prop(actor, world.disc_mesh, Vector3(0.0, 0.025, 0.0), Vector3(0.85, 0.04, 0.85), Color("#26323a"))
 	actor.add_child(placeholder_actor)
-	actor_body = _prop(placeholder_actor, capsule_mesh, Vector3(0.0, 0.64, 0.0), Vector3(0.85, 1.04, 0.74), Color("#e8bf86"))
-	_prop(placeholder_actor, box_mesh, Vector3(0.0, 1.23, -0.04), Vector3(0.33, 0.32, 0.32), Color("#f2d5b1"))
-	_prop(placeholder_actor, box_mesh, Vector3(0.42, 0.70, -0.30), Vector3(0.10, 0.12, 0.83), Color("#cdd7e0"))
+	actor_body = world.add_prop(placeholder_actor, capsule_mesh, Vector3(0.0, 0.64, 0.0), Vector3(0.85, 1.04, 0.74), Color("#e8bf86"))
+	world.add_prop(placeholder_actor, world.box_mesh, Vector3(0.0, 1.23, -0.04), Vector3(0.33, 0.32, 0.32), Color("#f2d5b1"))
+	world.add_prop(placeholder_actor, world.box_mesh, Vector3(0.42, 0.70, -0.30), Vector3(0.10, 0.12, 0.83), Color("#cdd7e0"))
 	actor.add_child(garruk_actor)
-
-
-func _make_scenery() -> void:
-	var scenery_rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	scenery_rng.seed = 731
-	for index: int in 38:
-		var side: float = -1.0 if index % 2 == 0 else 1.0
-		var row: int = floori(float(index) * 0.5)
-		var spot: Vector2 = Vector2(GROVE.position.x + 55.0 + row * 127.0, GROVE.get_center().y + side * 640.0)
-		spot += Vector2(scenery_rng.randf_range(-25.0, 25.0), scenery_rng.randf_range(-20.0, 10.0))
-		var height: float = scenery_rng.randf_range(0.95, 1.6)
-		_prop(grove_3d, box_mesh, _world_point(spot, 0.50), Vector3(0.20, 1.2, 0.20), Color("#5d4840"))
-		_prop(grove_3d, gem_mesh, _world_point(spot, 1.50), Vector3(0.85, height, 0.85), Color("#435c50"))
 
 
 func _physics_process(delta: float) -> void:
@@ -183,8 +127,8 @@ func _update_camera() -> void:
 	if queen == null:
 		focus = player.clamp(GROVE.position + visible_half - hud_offset, GROVE.end - visible_half)
 	camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / zoom
-	camera_3d.position = _world_point(focus) + camera_offset
-	camera_3d.look_at(_world_point(focus))
+	camera_3d.position = PrototypeWorld.ground_point(focus) + camera_offset
+	camera_3d.look_at(PrototypeWorld.ground_point(focus))
 
 
 func _aim_position() -> Vector2:
@@ -196,7 +140,7 @@ func _aim_position() -> Vector2:
 
 
 func _project_position(point: Vector2) -> Vector2:
-	return camera_3d.unproject_position(_world_point(point))
+	return camera_3d.unproject_position(PrototypeWorld.ground_point(point))
 
 
 func _fire_darts() -> void:
@@ -219,19 +163,15 @@ func _draw_combat_foreground() -> void:
 
 
 func _sync_presentation() -> void:
-	grove_3d.visible = queen == null
-	throne_3d.visible = queen != null
-	portal_light.visible = stage == Stage.PORTAL
+	world.update_stage(queen != null, stage == Stage.PORTAL, pillar_hp)
 	_sync_actor()
-	for index: int in pillar_visuals.size():
-		pillar_visuals[index].visible = pillar_hp[index] > 0
 	_sync_enemies()
 	_sync_pickups_and_shots()
 	screen_effects.queue_redraw()
 
 
 func _sync_actor() -> void:
-	var next_position: Vector3 = _world_point(player)
+	var next_position: Vector3 = PrototypeWorld.ground_point(player)
 	var displacement: Vector3 = next_position - actor.position
 	var moving: bool = displacement.length_squared() > 0.00001
 	actor.position = next_position
@@ -256,7 +196,7 @@ func _sync_actor() -> void:
 	elif female_model != null:
 		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST)
 	else:
-		actor_body.material_override = _material(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
+		actor_body.material_override = world.material_for(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
 	actor.rotation.y = atan2(-facing.x, -facing.y)
 	ranged_attack_started = false
 
@@ -285,15 +225,15 @@ func _sync_enemies() -> void:
 		var diameter: float = enemy.radius * WORLD_SCALE * 2.0
 		var is_prop: bool = enemy.kind in [Foe.BARREL, Foe.ROOT]
 		var height: float = diameter * (0.84 if is_prop else 1.34)
-		visual.mesh = box_mesh if is_prop or enemy.kind == Foe.GOLEM else capsule_mesh
+		visual.mesh = world.box_mesh if is_prop or enemy.kind == Foe.GOLEM else capsule_mesh
 		visual.scale = Vector3(diameter, height, diameter)
-		visual.position = _world_point(enemy.pos, height * 0.5)
+		visual.position = PrototypeWorld.ground_point(enemy.pos, height * 0.5)
 		var color: Color = FOE_COLORS[enemy.kind]
 		if enemy.flash > 0.0:
 			color = Color("#f4e8d8")
 		elif enemy.protected_by != null:
 			color = Color("#9e9ddd")
-		visual.material_override = _material(color)
+		visual.material_override = world.material_for(color)
 
 
 func _sync_pickups_and_shots() -> void:
@@ -301,19 +241,19 @@ func _sync_pickups_and_shots() -> void:
 	for index: int in gems.size():
 		var gem: Gem = gems[index]
 		var visual: MeshInstance3D = gem_visuals[index]
-		visual.mesh = gem_mesh
-		visual.position = _world_point(gem.pos, 0.19)
+		visual.mesh = world.gem_mesh
+		visual.position = PrototypeWorld.ground_point(gem.pos, 0.19)
 		visual.scale = Vector3(0.18, 0.26, 0.18)
-		visual.material_override = _material(Color("#79dda5") if gem.healing > 0.0 else Color("#70cad9"))
+		visual.material_override = world.material_for(Color("#79dda5") if gem.healing > 0.0 else Color("#70cad9"))
 	_resize_pool(shot_visuals, shots.size())
 	for index: int in shots.size():
 		var shot: Shot = shots[index]
 		var visual: MeshInstance3D = shot_visuals[index]
-		visual.mesh = gem_mesh
-		visual.position = _world_point(shot.pos, 0.37)
+		visual.mesh = world.gem_mesh
+		visual.position = PrototypeWorld.ground_point(shot.pos, 0.37)
 		visual.scale = Vector3(0.16, 0.16, 0.26) if shot.hostile else Vector3(0.09, 0.08, 0.30)
 		visual.rotation.y = atan2(-shot.velocity.x, -shot.velocity.y)
-		visual.material_override = _material(DANGER if shot.hostile else hero_data.color)
+		visual.material_override = world.material_for(DANGER if shot.hostile else hero_data.color)
 
 
 func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
@@ -323,33 +263,6 @@ func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
 		pool.append(item)
 	for index: int in pool.size():
 		pool[index].visible = index < count
-
-
-func _ground_box(parent: Node3D, area: Rect2, elevation: float, thickness: float, color: Color) -> void:
-	_prop(parent, box_mesh, _world_point(area.get_center(), elevation), Vector3(area.size.x * WORLD_SCALE, thickness, area.size.y * WORLD_SCALE), color)
-
-
-func _prop(parent: Node3D, mesh: Mesh, location: Vector3, dimensions: Vector3, color: Color) -> MeshInstance3D:
-	var item: MeshInstance3D = MeshInstance3D.new()
-	item.mesh = mesh
-	item.material_override = _material(color)
-	item.position = location
-	item.scale = dimensions
-	parent.add_child(item)
-	return item
-
-
-func _material(color: Color) -> StandardMaterial3D:
-	if not materials.has(color):
-		var material: StandardMaterial3D = StandardMaterial3D.new()
-		material.albedo_color = color
-		material.roughness = 0.85
-		materials[color] = material
-	return materials[color]
-
-
-func _world_point(point: Vector2, height: float = 0.0) -> Vector3:
-	return Vector3(point.x * WORLD_SCALE, height, point.y * WORLD_SCALE)
 
 
 func _draw_projected_combat() -> void:
