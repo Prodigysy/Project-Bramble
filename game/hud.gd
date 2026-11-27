@@ -9,6 +9,7 @@ const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
 const HOME_ART: String = "res://art/ui/main-menu/throne-hall-with-vines.png"
+const HOME_CANDLELIGHT: Shader = preload("res://game/throne_candlelight.gdshader")
 const HOME_BANNER_ART: String = "res://art/ui/main-menu/throne-banners.png"
 const HOME_BANNER_WIND: Shader = preload("res://game/throne_banner.gdshader")
 const HOME_CLEAN_FLOOR: String = "res://art/ui/main-menu/throne-hall-clean.png"
@@ -401,6 +402,9 @@ func _setup_home_screen() -> void:
 	if texture != null:
 		var image: TextureRect = TextureRect.new()
 		image.texture = texture
+		var candlelight: ShaderMaterial = ShaderMaterial.new()
+		candlelight.shader = HOME_CANDLELIGHT
+		image.material = candlelight
 		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		home_actions.add_child(image)
