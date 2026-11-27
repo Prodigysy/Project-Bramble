@@ -44,6 +44,7 @@ func build(arena_center: Vector2, arena_radius: float, pillars: Array[Vector2]) 
 	for site: Dictionary in GroveMap.NESTS:
 		add_prop(grove_3d, disc_mesh, ground_point(site.position), Vector3(2.5, 0.08, 2.5), Color("#4e6755"))
 	_build_altar_plaza()
+	_add_altar_spawn_markers()
 	for side: float in [-1.0, 1.0]:
 		add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
 	portal_light = add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
@@ -82,6 +83,22 @@ func _add_path(start: Vector2, finish: Vector2, width: float, color: Color) -> v
 	var dimensions: Vector3 = Vector3(width * WORLD_SCALE, 0.035, direction.length() * WORLD_SCALE)
 	var strip: MeshInstance3D = add_prop(grove_3d, box_mesh, floor_position, dimensions, color)
 	strip.rotation.y = atan2(direction.x, direction.y)
+
+
+func _add_altar_spawn_markers() -> void:
+	var markers: Node3D = Node3D.new()
+	markers.name = "AltarSpawnPoints"
+	grove_3d.add_child(markers)
+	_add_spawn_markers(markers, "Shooter", GroveMap.ALTAR_SHOOTER_SPAWNS)
+	_add_spawn_markers(markers, "Crawler", GroveMap.ALTAR_CRAWLER_SPAWNS)
+
+
+func _add_spawn_markers(parent: Node3D, prefix: String, points: Array[Vector2]) -> void:
+	for index: int in points.size():
+		var marker: Marker3D = Marker3D.new()
+		marker.name = "%s%d" % [prefix, index + 1]
+		marker.position = ground_point(points[index])
+		parent.add_child(marker)
 
 
 func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int]) -> void:

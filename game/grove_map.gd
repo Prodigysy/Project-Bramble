@@ -4,6 +4,15 @@ const BOUNDS := Rect2(32, 94, 2464, 1386)
 const SPAWN := Vector2(1264, 770)
 const ALTAR := Vector2(1010, 740)
 const ALTAR_RADIUS: float = 70.0
+const ALTAR_SHOOTER_SPAWNS: Array[Vector2] = [
+	ALTAR + Vector2(-52.0, -242.0),
+	ALTAR + Vector2(122.0, -205.0),
+]
+const ALTAR_CRAWLER_SPAWNS: Array[Vector2] = [
+	ALTAR + Vector2(-72.0, 165.0),
+	ALTAR + Vector2(10.0, 184.0),
+	ALTAR + Vector2(125.0, 148.0),
+]
 const PORTAL := Vector2(2070, 850)
 const NESTS := [
 	{"position": Vector2(430, 550), "name": "Затопленные корни"},
