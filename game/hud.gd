@@ -4,6 +4,7 @@ signal choice_selected(index: int)
 signal audio_level_changed(channel: int, volume: float)
 
 const Heroes = preload("res://game/heroes.gd")
+const ClassBuild = preload("res://game/class_build.gd")
 const Glossary = preload("res://game/glossary.gd")
 const GrovePauseMap = preload("res://game/grove_pause_map.gd")
 const RunSkills = preload("res://game/run_skills.gd")
@@ -282,13 +283,24 @@ func _setup_run_panels() -> void:
 		equipped_labels.append(skill_label)
 
 
-func update_build_branches(profile: Heroes.Profile, weapon_rank: int, specialty_rank: int, mastery: Heroes.Mastery, weapon_tip: String, specialty_tip: String) -> void:
-	var weapon: String = profile.weapon + (" ★" if mastery == Heroes.Mastery.WEAPON else "")
-	var specialty: String = profile.specialty + (" ★" if mastery == Heroes.Mastery.SPECIALTY else "")
-	branch_labels[0].text = "%s · %d/3" % [weapon, weapon_rank]
-	branch_labels[1].text = "%s · %d/3" % [specialty, specialty_rank]
-	branch_rows[0].tooltip_text = "%s\n%s" % [branch_labels[0].text, weapon_tip]
-	branch_rows[1].tooltip_text = "%s\n%s" % [branch_labels[1].text, specialty_tip]
+func update_class_build(build: ClassBuild) -> void:
+	for index: int in branch_rows.size():
+		var label: Label = branch_labels[index]
+		var row: BuildRow = branch_rows[index]
+		row.visible = build.fusion == ClassBuild.Fusion.NONE or index == 0
+		label.text = "Ветка %d · не выбрана" % (index + 1)
+		row.tooltip_text = "Ветка выбирается на уровне %d" % ClassBuild.CLASS_LEVELS[index]
+		if build.fusion != ClassBuild.Fusion.NONE and index == 0:
+			label.text = ClassBuild.fusion_name(build.fusion)
+			row.tooltip_text = "%s\n%s" % [label.text, ClassBuild.fusion_text(build.fusion)]
+		elif index < build.selected.size():
+			var branch: ClassBuild.Branch = build.selected[index]
+			var rank: int = build.ranks[branch]
+			label.text = "%s · %d/3" % [ClassBuild.BRANCH_NAMES[branch], rank]
+			var descriptions: PackedStringArray = [label.text]
+			for stage_rank: int in range(1, rank + 1):
+				descriptions.append("%d. %s" % [stage_rank, ClassBuild.rank_text(branch, stage_rank)])
+			row.tooltip_text = "\n".join(descriptions)
 
 
 func update_build(skills: RunSkills, damage: Dictionary[String, float], uses_touch: bool) -> void:
@@ -535,7 +547,10 @@ func show_glossary(section: int, queen_health: float) -> void:
 			group = entry.group
 			var heading: Label = _card_label(details_list, group, 22, GOLD)
 			heading.add_theme_font_override("font", codex_heading_font)
-		_add_detail_card(entry)
+		var hero_action: int = -1
+		if entry.portrait != null:
+			hero_action = Glossary.SECTIONS.size() + 1 + Heroes.profiles.find(entry.portrait)
+		_add_detail_card(entry, hero_action)
 	details_scroll.show()
 	var back: Button = _new_button(Glossary.SECTIONS.size(), "Назад", GOLD)
 	back.add_theme_font_override("font", codex_heading_font)
@@ -543,6 +558,137 @@ func show_glossary(section: int, queen_health: float) -> void:
 	menu.add_child(back)
 	_open_options()
 	buttons[section].grab_focus()
+
+
+func show_hero_branches(kind: Heroes.Kind) -> void:
+	_clear_options()
+	_show_throne_submenu()
+	var data: Heroes.Profile = Heroes.profile(kind)
+	title.text = data.name + " · Ветки и мутации"
+	title.add_theme_font_override("font", codex_heading_font)
+	subtitle.text = "Выбор веток на 2-м и 4-м уровнях. Нажми две ветки или открой готовую пару."
+	options_row.hide()
+	details_scroll.custom_minimum_size = Vector2(886.0, 448.0)
+	var entries: Array[ClassBuild.Branch] = ClassBuild.branches(kind)
+	var choices: HBoxContainer = HBoxContainer.new()
+	choices.add_theme_constant_override("separation", 8)
+	details_list.add_child(choices)
+	var links: Control = Control.new()
+	links.custom_minimum_size.y = 31.0
+	links.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	details_list.add_child(links)
+	var frame: PanelContainer = PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", codex_frame)
+	details_list.add_child(frame)
+	var preview: VBoxContainer = VBoxContainer.new()
+	frame.add_child(preview)
+	var selected: Array[int] = [0]
+	var nodes: Array[Button] = []
+	links.draw.connect(_draw_branch_links.bind(links, selected, nodes, data.color))
+	for index: int in entries.size():
+		var branch: Button = _codex_button(ClassBuild.BRANCH_NAMES[entries[index]], data.color)
+		branch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		branch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		branch.custom_minimum_size.y = 46.0
+		choices.add_child(branch)
+		nodes.append(branch)
+		branch.pressed.connect(_pick_codex_branch.bind(index, selected, entries, nodes, links, preview, data.color))
+	_card_label(details_list, "Все 10 мутаций", 23, GOLD).add_theme_font_override("font", codex_heading_font)
+	var recipes: GridContainer = GridContainer.new()
+	recipes.columns = 2
+	recipes.add_theme_constant_override("h_separation", 8)
+	recipes.add_theme_constant_override("v_separation", 6)
+	details_list.add_child(recipes)
+	for pair: Vector2i in ClassBuild.PAIRS:
+		var id: ClassBuild.Fusion = ClassBuild.recipe(entries[pair.x], entries[pair.y])
+		var recipe: Button = _codex_button(ClassBuild.fusion_name(id), data.color)
+		recipe.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		recipe.tooltip_text = "%s + %s\n%s" % [ClassBuild.BRANCH_NAMES[entries[pair.x]], ClassBuild.BRANCH_NAMES[entries[pair.y]], ClassBuild.fusion_text(id)]
+		recipe.pressed.connect(_pick_codex_recipe.bind(pair, selected, entries, nodes, links, preview, data.color))
+		recipes.add_child(recipe)
+	_refresh_codex_build(selected, entries, nodes, links, preview, data.color)
+	details_scroll.show()
+	var back: Button = _new_button(0, "К персонажам", GOLD)
+	menu.add_child(back)
+	_open_options()
+	nodes[0].grab_focus()
+
+
+func _codex_button(caption: String, accent: Color) -> Button:
+	var button: Button = Button.new()
+	button.text = caption
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.custom_minimum_size.y = 35.0
+	button.add_theme_font_override("font", codex_heading_font)
+	button.add_theme_font_size_override("font_size", 18)
+	button.add_theme_color_override("font_color", PAPER)
+	button.add_theme_stylebox_override("normal", _throne_frame(THRONE_INK, accent.darkened(0.62), 1))
+	button.add_theme_stylebox_override("hover", _throne_frame(Color("#49262e"), accent, 1))
+	var focus: StyleBoxFlat = _throne_frame(Color.TRANSPARENT, accent, 2)
+	focus.draw_center = false
+	button.add_theme_stylebox_override("focus", focus)
+	return button
+
+
+func _pick_codex_branch(index: int, selected: Array[int], entries: Array[ClassBuild.Branch], nodes: Array[Button], links: Control, preview: VBoxContainer, accent: Color) -> void:
+	if index in selected:
+		selected.erase(index)
+	else:
+		if selected.size() == 2:
+			selected.pop_back()
+		selected.append(index)
+	_refresh_codex_build(selected, entries, nodes, links, preview, accent)
+
+
+func _pick_codex_recipe(pair: Vector2i, selected: Array[int], entries: Array[ClassBuild.Branch], nodes: Array[Button], links: Control, preview: VBoxContainer, accent: Color) -> void:
+	selected.assign([pair.x, pair.y])
+	_refresh_codex_build(selected, entries, nodes, links, preview, accent)
+	details_scroll.scroll_vertical = 0
+	nodes[pair.x].grab_focus()
+
+
+func _refresh_codex_build(selected: Array[int], entries: Array[ClassBuild.Branch], nodes: Array[Button], links: Control, preview: VBoxContainer, accent: Color) -> void:
+	for index: int in nodes.size():
+		var background: Color = Color("#4a282b") if index in selected else THRONE_INK
+		var edge: Color = accent if index in selected else accent.darkened(0.62)
+		nodes[index].add_theme_stylebox_override("normal", _throne_frame(background, edge, 1))
+	links.queue_redraw()
+	for child: Node in preview.get_children():
+		preview.remove_child(child)
+		child.queue_free()
+	var heading: String = "Мутация"
+	var description: String = "Выбери две ветки. Когда обе достигнут 3-го ранга, их заменит мутация."
+	if selected.size() == 2:
+		var id: ClassBuild.Fusion = ClassBuild.recipe(entries[selected[0]], entries[selected[1]])
+		heading = ClassBuild.fusion_name(id)
+		description = ClassBuild.fusion_text(id)
+	_card_label(preview, heading, 28, accent).add_theme_font_override("font", codex_heading_font)
+	_card_label(preview, description, 20, PAPER, true).add_theme_font_override("font", codex_font)
+	if selected.is_empty():
+		return
+	preview.add_child(HSeparator.new())
+	var ranks: HBoxContainer = HBoxContainer.new()
+	ranks.add_theme_constant_override("separation", 18)
+	preview.add_child(ranks)
+	for index: int in selected:
+		var branch: ClassBuild.Branch = entries[index]
+		var column: VBoxContainer = VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.size_flags_stretch_ratio = 1.0
+		ranks.add_child(column)
+		_card_label(column, ClassBuild.BRANCH_NAMES[branch], 22, accent).add_theme_font_override("font", codex_heading_font)
+		for rank: int in range(1, ClassBuild.MAX_RANK + 1):
+			_card_label(column, "%d  ·  %s" % [rank, ClassBuild.rank_text(branch, rank)], 18, PAPER, true).add_theme_font_override("font", codex_font)
+
+
+func _draw_branch_links(links: Control, selected: Array[int], nodes: Array[Button], accent: Color) -> void:
+	var center: float = links.size.x * 0.5
+	for index: int in nodes.size():
+		var x: float = nodes[index].position.x + nodes[index].size.x * 0.5
+		var color: Color = Color(accent, 0.90 if index in selected else 0.20)
+		var end: float = links.size.y - 3.0
+		links.draw_polyline(PackedVector2Array([Vector2(x, 0.0), Vector2(x, 5.0), Vector2(center, end)]), color, 2.0, true)
+	links.draw_circle(Vector2(center, links.size.y - 3.0), 4.0, accent, true, -1.0, true)
 
 
 func _setup_codex_art() -> void:
@@ -587,7 +733,7 @@ func _foe_portrait(portrait: Glossary.FoePortrait) -> AtlasTexture:
 	return tile
 
 
-func _add_detail_card(entry: Glossary.Entry) -> void:
+func _add_detail_card(entry: Glossary.Entry, hero_action: int) -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", codex_frame)
 	details_list.add_child(panel)
@@ -629,6 +775,23 @@ func _add_detail_card(entry: Glossary.Entry) -> void:
 	var body: Label = _card_label(labels, entry.description, 18, Color("#deccc1"), true)
 	body.add_theme_font_override("font", codex_font)
 	body.add_theme_constant_override("line_spacing", 3)
+	if hero_action >= 0:
+		var open: Button = _codex_button("Ветки и мутации  ›", GOLD)
+		open.size_flags_horizontal = Control.SIZE_SHRINK_END
+		open.pressed.connect(choice_selected.emit.bind(hero_action))
+		labels.add_child(open)
+		panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		panel.gui_input.connect(_on_hero_card_input.bind(hero_action))
+		for child: Node in panel.find_children("*", "Control", true, false):
+			if child != open:
+				var control: Control = child as Control
+				control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _on_hero_card_input(event: InputEvent, hero_action: int) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		get_viewport().set_input_as_handled()
+		choice_selected.emit(hero_action)
 
 
 func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
@@ -661,8 +824,8 @@ func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
 		branches.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		branches.add_theme_constant_override("separation", 8)
 		card.add_child(branches)
-		_add_hero_branch(branches, data.weapon, data.weapon_summary, data.color)
-		_add_hero_branch(branches, data.specialty, data.specialty_summary, data.color)
+		_add_hero_branch(branches, "Пять веток", "На забег выбираются две", data.color)
+		_add_hero_branch(branches, "Мутация", "Две ветки на 3-м ранге сливаются", data.color)
 		_card_label(card, "Печать Возвышения", 15, data.color)
 		_card_label(card, data.seal, 14, MUTED, true)
 		var choose: Label = _card_label(card, "Выбрать", 16, data.color)
@@ -864,9 +1027,32 @@ func show_menu(caption: String, description: String, options: Array[String], ico
 	_open_options()
 
 
-func show_settings(window_mode: String, aim_mode: String, levels: PackedFloat32Array) -> void:
+func show_branch_choices(level: int, hint: String, cards: Array[String], accent: Color) -> void:
+	_clear_options()
+	title.text = "Уровень %d" % level
+	subtitle.text = hint
+	options_row.hide()
+	details_scroll.custom_minimum_size = Vector2(886.0, 437.0)
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	details_list.add_child(grid)
+	for index: int in cards.size():
+		var button: Button = _new_button(index, cards[index], accent)
+		button.custom_minimum_size = Vector2(418.0, 131.0)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		grid.add_child(button)
+	details_scroll.show()
+	_open_options()
+
+
+func show_settings(window_mode: String, aim_mode: String, levels: PackedFloat32Array, from_pause: bool) -> void:
+	var aim_label: String = "Прицел · " if from_pause else "Прицел в начале забега · "
 	show_menu("Настройки", "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел", [
-		"Режим экрана · " + window_mode, "Прицел в начале забега · " + aim_mode, "Назад",
+		"Режим экрана · " + window_mode, aim_label + aim_mode, "Назад",
 	], [], true)
 	volume_panel = PanelContainer.new()
 	volume_panel.add_theme_stylebox_override("panel", _throne_frame(THRONE_INK, THRONE_TRIM.darkened(0.25), 1))
@@ -965,9 +1151,6 @@ func _clear_options() -> void:
 		volume_panel.queue_free()
 		volume_panel = null
 	details_scroll.scroll_vertical = 0
-	for child: Node in details_list.get_children():
-		details_list.remove_child(child)
-		child.queue_free()
 	overlay.color.a = 0.94
 	subtitle.show()
 	title.remove_theme_font_override("font")
@@ -979,6 +1162,9 @@ func _clear_options() -> void:
 		button.get_parent().remove_child(button)
 		button.queue_free()
 	buttons.clear()
+	for child: Node in details_list.get_children():
+		details_list.remove_child(child)
+		child.queue_free()
 
 
 func _new_button(index: int, caption: String, accent: Color) -> Button:

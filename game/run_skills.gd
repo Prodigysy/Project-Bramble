@@ -54,7 +54,7 @@ func candidates(rng: RandomNumberGenerator) -> Array[Kind]:
 		if kind != Kind.LEECH and ranks[kind] < 2:
 			pool.append(kind)
 	var result: Array[Kind] = []
-	for index in mini(2, pool.size()):
+	for index: int in mini(3, pool.size()):
 		var pick: int = rng.randi_range(0, pool.size() - 1)
 		result.append(pool[pick])
 		pool.remove_at(pick)

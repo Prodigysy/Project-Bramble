@@ -69,27 +69,11 @@ static func _skills() -> Array[Entry]:
 			RunSkills.description(kind, 1), RunSkills.description(kind, 2),
 		]
 		if kind == RunSkills.Kind.LEECH:
-			description += "\nШанс появления в паре общих карт: %d%%." % roundi(RunSkills.LEECH_CHANCE * 100.0)
+			description += "\nШанс появления среди общих карт: %d%%." % roundi(RunSkills.LEECH_CHANCE * 100.0)
 		result.append(Entry.new(RunSkills.NAMES[kind], description, RunSkills.icon_index(kind), "Общие навыки"))
 	for kind: Heroes.Kind in Heroes.Kind.values():
 		var profile: Heroes.Profile = Heroes.profile(kind)
-		var icon: int = 10 + int(kind) * 2
 		result.append(Entry.new(profile.attack, profile.attack_description, -1, profile.name))
 		result.append(Entry.new(profile.skill, profile.skill_description, -1, profile.name))
-		result.append(_branch(kind, profile, true, icon))
-		result.append(_branch(kind, profile, false, icon + 1))
-		if kind == Heroes.Kind.VESPER:
-			result.append(Entry.new("Веер Тысячи Игл", "При прокачке Пера и Янтаря до 3-го ранга дротики начинают пробивать врагов.", icon, profile.name))
-	result.append(Entry.new("Боевая выучка", "Увеличивает наносимый урон. Карта появляется после полной прокачки обеих классовых веток.", -1, "Бонус за прокачку"))
+	result.append(Entry.new("Боевая выучка", "Увеличивает наносимый урон. Появляется, если нет доступных общих навыков.", -1, "Бонус за прокачку"))
 	return result
-
-
-static func _branch(kind: Heroes.Kind, profile: Heroes.Profile, weapon: bool, icon: int) -> Entry:
-	var mastery: Heroes.Mastery = Heroes.Mastery.WEAPON if weapon else Heroes.Mastery.SPECIALTY
-	var base: Heroes.Stats = Heroes.combat_stats(kind, 1, 0, 0, Heroes.Mastery.NONE, false)
-	var first: Heroes.Stats = Heroes.combat_stats(kind, 1, int(weapon), int(not weapon), Heroes.Mastery.NONE, false)
-	var preview: String = Heroes.upgrade_preview(kind, weapon, base, first).replace("\n", " · ")
-	var title: String = profile.weapon if weapon else profile.specialty
-	return Entry.new(title, "Ранг 1. %s\nСпециализация на 3-м ранге. %s" % [
-		preview, Heroes.mastery_effect(kind, mastery),
-	], icon, profile.name)

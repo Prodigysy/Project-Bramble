@@ -301,7 +301,7 @@ func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
 
 
 func _draw_projected_combat() -> void:
-	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.GLOSSARY, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT]:
+	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.GLOSSARY, Menu.GLOSSARY_BUILD, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT]:
 		return
 	if stage == Stage.THRONE and queen_intro_left > 0.0:
 		_draw_throne_arrival(QUEEN_INTRO_DURATION - queen_intro_left)
@@ -350,7 +350,7 @@ func _draw_projected_combat() -> void:
 	if combat_stats.sword_radius > 0.0:
 		for index: int in 2:
 			var direction: Vector2 = _sword_direction(index)
-			var tip: Vector2 = player + direction * combat_stats.sword_radius
+			var tip: Vector2 = _sword_origin() + direction * _sword_radius()
 			screen_effects.draw_line(_project_position(tip - direction * 14.0), _project_position(tip + direction * 18.0), SWORD_EDGE, 4.0, true)
 	if mine_left > 0.0:
 		_ring(mine_pos, 27.0, MINT, 2.5)
