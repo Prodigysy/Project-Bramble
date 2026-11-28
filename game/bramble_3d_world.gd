@@ -23,6 +23,8 @@ var branch_mesh: CylinderMesh = CylinderMesh.new()
 var cap_mesh: CylinderMesh = CylinderMesh.new()
 var grove_3d: Node3D = Node3D.new()
 var throne_3d: Node3D = Node3D.new()
+var grove_mounts: Node3D = Node3D.new()
+var throne_mounts: Node3D = Node3D.new()
 var materials: Dictionary[Color, StandardMaterial3D] = {}
 var pillar_visuals: Array[Node3D] = []
 var thorn_floor: MeshInstance3D
@@ -33,6 +35,10 @@ var portal_light: MeshInstance3D
 func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
 	add_child(grove_3d)
 	add_child(throne_3d)
+	grove_mounts.name = "GroveModelMounts"
+	throne_mounts.name = "ThroneModelMounts"
+	grove_3d.add_child(grove_mounts)
+	throne_3d.add_child(throne_mounts)
 	disc_mesh.top_radius = 0.5
 	disc_mesh.bottom_radius = 0.5
 	disc_mesh.height = 1.0
@@ -74,6 +80,7 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 		add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
 	portal_light = add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
 	add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.03), Vector3(1.5, 0.10, 0.88), Color("#74637a"))
+	_add_marker(grove_mounts, "PortalFrame", ground_point(GroveMap.PORTAL, -0.02))
 	_add_portal_approach()
 	_make_scenery()
 
@@ -101,7 +108,9 @@ func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: 
 	shaft.bottom_radius = 0.5
 	shaft.height = 1.0
 	shaft.radial_segments = 8
-	for pillar_position: Vector2 in pillars:
+	for index: int in pillars.size():
+		var pillar_position: Vector2 = pillars[index]
+		_add_marker(throne_mounts, "Pillar%d" % (index + 1), ground_point(pillar_position, -0.021))
 		_build_throne_pillar(pillar_position, center.direction_to(pillar_position), shaft)
 	_build_thorn_floor(center, safe_radius, radius)
 
@@ -175,6 +184,8 @@ func _build_throne_gallery(center: Vector2, radius: float, side: float) -> void:
 
 
 func _build_royal_dais(point: Vector2) -> void:
+	_add_marker(throne_mounts, "Dais", ground_point(point, -0.02))
+	_add_marker(throne_mounts, "Throne", ground_point(point, 0.34))
 	var stone: Color = Color("#493e42")
 	var seat_stone: Color = Color("#32292d")
 	var velvet: Color = Color("#6c313d")
@@ -457,6 +468,8 @@ func _add_greenhouse_entrance(center: Vector2) -> void:
 	amber.emission_energy_multiplier = 0.26
 	for side: float in [-1.0, 1.0]:
 		var point: Vector2 = center + Vector2(side * 50.0, 108.0)
+		var mount_name: String = "LanternWest" if side < 0.0 else "LanternEast"
+		_add_marker(grove_mounts, mount_name, ground_point(point, 0.45) + Vector3(0.0, 0.0, 0.15))
 		add_prop(grove_3d, box_mesh, ground_point(point, 0.21), Vector3(0.34, 0.42, 0.34), Color("#62635c"))
 		add_prop(grove_3d, box_mesh, ground_point(point, 0.45), Vector3(0.30, 0.10, 0.30), Color("#514a40"))
 		var glass: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(point, 0.56), Vector3(0.20, 0.14, 0.20), amber.albedo_color)
@@ -530,6 +543,8 @@ func _build_altar_plaza() -> void:
 
 
 func _detail_harvest_altar() -> void:
+	_add_marker(grove_mounts, "HarvestAltar", ground_point(GroveMap.ALTAR, 0.02))
+	_add_marker(grove_mounts, "HarvestAltarBowl", ground_point(GroveMap.ALTAR, 0.28))
 	var stone: Color = Color("#71695c")
 	var bronze: Color = Color("#998464")
 	var basin: Color = Color("#4e3c4e")
@@ -623,10 +638,14 @@ func _add_altar_spawn_markers() -> void:
 
 func _add_spawn_markers(parent: Node3D, prefix: String, points: Array[Vector2]) -> void:
 	for index: int in points.size():
-		var marker: Marker3D = Marker3D.new()
-		marker.name = "%s%d" % [prefix, index + 1]
-		marker.position = ground_point(points[index])
-		parent.add_child(marker)
+		_add_marker(parent, "%s%d" % [prefix, index + 1], ground_point(points[index]))
+
+
+func _add_marker(parent: Node3D, marker_name: String, position_3d: Vector3) -> void:
+	var marker: Marker3D = Marker3D.new()
+	marker.name = marker_name
+	marker.position = position_3d
+	parent.add_child(marker)
 
 
 func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int], thorns_visible: bool, thorns_active: bool) -> void:
