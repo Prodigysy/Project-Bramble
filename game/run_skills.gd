@@ -48,13 +48,13 @@ func _init() -> void:
 	ranks.fill(0)
 
 
-func candidates(rng: RandomNumberGenerator) -> Array[Kind]:
+func candidates(rng: RandomNumberGenerator, count: int = 3) -> Array[Kind]:
 	var pool: Array[Kind] = []
 	for kind: Kind in Kind.values():
 		if kind != Kind.LEECH and ranks[kind] < 2:
 			pool.append(kind)
 	var result: Array[Kind] = []
-	for index: int in mini(3, pool.size()):
+	for index: int in mini(count, pool.size()):
 		var pick: int = rng.randi_range(0, pool.size() - 1)
 		result.append(pool[pick])
 		pool.remove_at(pick)

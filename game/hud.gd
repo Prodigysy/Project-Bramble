@@ -289,7 +289,7 @@ func update_class_build(build: ClassBuild) -> void:
 		var row: BuildRow = branch_rows[index]
 		row.visible = build.fusion == ClassBuild.Fusion.NONE or index == 0
 		label.text = "Ветка %d · не выбрана" % (index + 1)
-		row.tooltip_text = "Ветка выбирается на уровне %d" % ClassBuild.CLASS_LEVELS[index]
+		row.tooltip_text = "Первая ветка доступна на 2-м уровне" if index == 0 else "Вторая ветка доступна с 4-го уровня"
 		if build.fusion != ClassBuild.Fusion.NONE and index == 0:
 			label.text = ClassBuild.fusion_name(build.fusion)
 			row.tooltip_text = "%s\n%s" % [label.text, ClassBuild.fusion_text(build.fusion)]
@@ -566,7 +566,7 @@ func show_hero_branches(kind: Heroes.Kind) -> void:
 	var data: Heroes.Profile = Heroes.profile(kind)
 	title.text = data.name + " · Ветки и мутации"
 	title.add_theme_font_override("font", codex_heading_font)
-	subtitle.text = "Выбор веток на 2-м и 4-м уровнях. Нажми две ветки или открой готовую пару."
+	subtitle.text = "На 2-м уровне выпадает одна случайная ветка. Нажми две ветки, чтобы посмотреть мутацию."
 	options_row.hide()
 	details_scroll.custom_minimum_size = Vector2(886.0, 448.0)
 	var entries: Array[ClassBuild.Branch] = ClassBuild.branches(kind)
@@ -1015,14 +1015,15 @@ func show_menu(caption: String, description: String, options: Array[String], ico
 	options_row.hide()
 	for index in options.size():
 		var button: Button = _new_button(index, options[index], GOLD)
-		if index < icons.size() and icons[index] >= 0:
-			button.icon = _skill_icon(icons[index])
-			button.expand_icon = true
-			button.add_theme_constant_override("icon_max_width", 52)
-			button.add_theme_constant_override("h_separation", 14)
+		if index < icons.size() and (icons[index] >= 0 or "\n" in options[index]):
+			if icons[index] >= 0:
+				button.icon = _skill_icon(icons[index])
+				button.expand_icon = true
+				button.add_theme_constant_override("icon_max_width", 52)
+				button.add_theme_constant_override("h_separation", 14)
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			button.custom_minimum_size.y = 76
+			button.custom_minimum_size.y = 76.0 if icons[index] >= 0 else 108.0
 		menu.add_child(button)
 	_open_options()
 

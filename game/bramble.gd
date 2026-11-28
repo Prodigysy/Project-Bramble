@@ -582,16 +582,16 @@ func _choose(index: int) -> void:
 		max_hp = hero_data.health
 		hp = max_hp
 	elif menu == Menu.UPGRADE:
-		if not branch_offers.is_empty():
+		if index < branch_offers.size():
 			if not class_build.add_rank(hero, branch_offers[index]):
 				return
 			if class_build.fusion != Fusion.NONE:
 				_reset_class_effects()
 				_announce("Мутация · " + ClassBuild.fusion_name(class_build.fusion))
-		elif index == common_offers.size():
+		elif index == branch_offers.size() + common_offers.size():
 			drill_rank += 1
 		else:
-			var skill: RunSkills.Kind = common_offers[index]
+			var skill: RunSkills.Kind = common_offers[index - branch_offers.size()]
 			if run_skills.needs_replacement(skill):
 				_show_skill_replacement(skill)
 				return
@@ -2307,7 +2307,11 @@ func _offer_altar_reward() -> void:
 func _offer_upgrade() -> void:
 	branch_offers.clear()
 	common_offers.clear()
-	if level in ClassBuild.CLASS_LEVELS:
+	if level == ClassBuild.CLASS_LEVELS[0]:
+		var available: Array[ClassBuild.Branch] = class_build.options(hero)
+		branch_offers.append(available[rng.randi_range(0, available.size() - 1)])
+		common_offers = run_skills.candidates(rng, 2)
+	elif level in ClassBuild.CLASS_LEVELS or level == LEVEL_CAP:
 		branch_offers = class_build.options(hero)
 	if branch_offers.is_empty():
 		common_offers = run_skills.candidates(rng)
@@ -2320,15 +2324,16 @@ func _show_upgrade_cards() -> void:
 	menu = Menu.UPGRADE
 	move_finger = -1
 	touch_axis = Vector2.ZERO
-	if not branch_offers.is_empty():
-		for branch: ClassBuild.Branch in branch_offers:
-			cards.append(_upgrade_card(branch))
-		var hint: String = "Улучши одну из двух веток"
+	for branch: ClassBuild.Branch in branch_offers:
+		cards.append(_upgrade_card(branch))
+		icons.append(-1)
+	if not branch_offers.is_empty() and common_offers.is_empty():
+		var branch_hint: String = "Улучши одну из двух веток"
 		if class_build.selected.is_empty():
-			hint = "Выбери первую ветку"
+			branch_hint = "Выбери первую ветку"
 		elif class_build.selected.size() == 1:
-			hint = "Выбери вторую ветку. Этот выбор определит мутацию"
-		hud.show_branch_choices(level, hint, cards, hero_data.color)
+			branch_hint = "Выбери вторую ветку. Этот выбор определит мутацию"
+		hud.show_branch_choices(level, branch_hint, cards, hero_data.color)
 		return
 	for skill: RunSkills.Kind in common_offers:
 		cards.append(run_skills.card(skill))
@@ -2338,7 +2343,11 @@ func _show_upgrade_cards() -> void:
 			roundi(DRILL_BONUS * drill_rank * 100.0), roundi(DRILL_BONUS * (drill_rank + 1) * 100.0),
 		])
 		icons.append(-1)
-	hud.show_menu("Уровень %d" % level, "У общих навыков два слота", cards, icons)
+	var hint: String = "У общих навыков два слота"
+	if not branch_offers.is_empty():
+		cards[0] = "Классовая ветка · " + cards[0]
+		hint = "Возьми ветку героя или один из двух общих навыков"
+	hud.show_menu("Уровень %d" % level, hint, cards, icons)
 
 
 func _upgrade_card(branch: ClassBuild.Branch) -> String:
