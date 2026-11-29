@@ -3,6 +3,7 @@ extends Node3D
 const WARRIOR_PATH: String = "res://art/heroes/garruk/warrior-animated.glb"
 const WARRIOR_IDLE: StringName = &"Idle"
 const WARRIOR_RUN: StringName = &"Run"
+const WARRIOR_DEATH_PATH: String = "res://game/models/heroes/warrior-death-grounded-v2.glb"
 const FALLBACK_PATH: String = "res://art/prototype/kaykit-adventurers/Barbarian.glb"
 const IDLE: StringName = &"2H_Melee_Idle"
 const RUN: StringName = &"Running_A"
@@ -14,12 +15,15 @@ const UNUSED_PROPS: Array[String] = ["1H_Axe", "1H_Axe_Offhand", "Barbarian_Roun
 var animator: AnimationPlayer
 var clip: StringName = &""
 var warrior_skeleton: Skeleton3D
+var warrior_model: Node3D
 var warrior_has_idle: bool = false
+var death_started: bool = false
 
 
 func _ready() -> void:
 	var warrior: Node3D = _load_warrior()
 	if warrior != null:
+		warrior_model = warrior
 		warrior.rotation.y = PI
 		add_child(warrior)
 		_setup_warrior_animation(warrior)
@@ -74,7 +78,7 @@ func _setup_warrior_animation(warrior: Node3D) -> void:
 
 
 func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool) -> void:
-	if animator == null:
+	if animator == null or death_started:
 		return
 	if warrior_skeleton != null:
 		if moving and not fallen:
@@ -99,6 +103,43 @@ func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool) -> voi
 func set_animating(enabled: bool) -> void:
 	if animator != null:
 		animator.speed_scale = 1.0 if enabled else 0.0
+
+
+func play_death() -> void:
+	var death_clip: StringName = DEATH
+	if warrior_model != null:
+		if not ResourceLoader.exists(WARRIOR_DEATH_PATH, "PackedScene"):
+			return
+		var death_scene: PackedScene = load(WARRIOR_DEATH_PATH) as PackedScene
+		if death_scene == null:
+			return
+		var death_model: Node3D = death_scene.instantiate() as Node3D
+		var players: Array[Node] = death_model.find_children("*", "AnimationPlayer", true, false)
+		if players.is_empty():
+			death_model.free()
+			return
+		var death_animator: AnimationPlayer = players[0] as AnimationPlayer
+		death_clip = &""
+		for candidate: String in death_animator.get_animation_list():
+			if candidate.contains("Dead"):
+				death_clip = StringName(candidate)
+				break
+		if death_clip == &"":
+			death_model.free()
+			return
+		death_model.transform = warrior_model.transform
+		warrior_model.hide()
+		add_child(death_model)
+		if animator != null:
+			animator.stop()
+		animator = death_animator
+	if animator == null or not animator.has_animation(death_clip):
+		return
+	death_started = true
+	animator.get_animation(death_clip).loop_mode = Animation.LOOP_NONE
+	animator.speed_scale = 1.0
+	_play(death_clip)
+	await animator.animation_finished
 
 
 func _play(next_clip: StringName, duration: float = 0.0) -> void:

@@ -98,6 +98,12 @@ func _physics_process(delta: float) -> void:
 			visual.set_animating(visual.visible and animating)
 
 
+func _show_run_result(record: RunHistory.Record) -> void:
+	if not record.won and hp <= 0.0 and hero == Heroes.Kind.GARRUK:
+		await garruk_actor.play_death()
+	super(record)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F8:
 		if menu == Menu.NONE and stage == Stage.GROVE:
