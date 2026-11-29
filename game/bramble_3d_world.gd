@@ -15,6 +15,9 @@ const THRONE_STONE: Color = Color("#414650")
 const THRONE_BRONZE: Color = Color("#75634e")
 const THORNS_WARNING: Color = Color("#3a2f39")
 const THORNS_ACTIVE: Color = Color("#5a3a47")
+const PORTAL_ARCH_PATH: String = "res://game/models/props/portal-arch-v2.glb"
+const PORTAL_FIELD_PATH: String = "res://game/models/props/portal_field-v2.tscn"
+const PORTAL_FIELD_MESH_PATH: String = "res://game/models/props/portal_field-v2.glb"
 
 var box_mesh: BoxMesh = BoxMesh.new()
 var disc_mesh: CylinderMesh = CylinderMesh.new()
@@ -29,7 +32,7 @@ var materials: Dictionary[Color, StandardMaterial3D] = {}
 var pillar_visuals: Array[Node3D] = []
 var thorn_floor: MeshInstance3D
 var thorn_veins: MeshInstance3D
-var portal_light: MeshInstance3D
+var portal_light: Node3D
 
 
 func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
@@ -76,15 +79,34 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 	_build_spore_garden(garden)
 	_build_altar_plaza()
 	_add_altar_spawn_markers()
-	for side: float in [-1.0, 1.0]:
-		add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
-	portal_light = add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
-	add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.03), Vector3(1.5, 0.10, 0.88), Color("#74637a"))
-	_add_marker(grove_mounts, "PortalFrame", ground_point(GroveMap.PORTAL, -0.02))
+	_build_portal()
 	_add_portal_approach()
 	_make_scenery()
 
 	_build_throne(arena_center, arena_radius, safe_radius, pillars, throne_seat)
+
+
+func _build_portal() -> void:
+	var mount: Marker3D = _add_marker(grove_mounts, "PortalFrame", ground_point(GroveMap.PORTAL, -0.02))
+	if ResourceLoader.exists(PORTAL_ARCH_PATH, "PackedScene") and ResourceLoader.exists(PORTAL_FIELD_MESH_PATH, "PackedScene"):
+		var arch: PackedScene = load(PORTAL_ARCH_PATH) as PackedScene
+		var field: PackedScene = load(PORTAL_FIELD_PATH) as PackedScene
+		if arch != null and field != null:
+			var assembly: Node3D = Node3D.new()
+			assembly.name = "PortalModel"
+			assembly.scale = Vector3.ONE * 0.8
+			mount.add_child(assembly)
+			assembly.add_child(arch.instantiate())
+			portal_light = field.instantiate() as Node3D
+			portal_light.hide()
+			assembly.add_child(portal_light)
+			return
+
+	for side: float in [-1.0, 1.0]:
+		add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
+	portal_light = add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
+	portal_light.hide()
+	add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.03), Vector3(1.5, 0.10, 0.88), Color("#74637a"))
 
 
 func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
@@ -641,11 +663,12 @@ func _add_spawn_markers(parent: Node3D, prefix: String, points: Array[Vector2]) 
 		_add_marker(parent, "%s%d" % [prefix, index + 1], ground_point(points[index]))
 
 
-func _add_marker(parent: Node3D, marker_name: String, position_3d: Vector3) -> void:
+func _add_marker(parent: Node3D, marker_name: String, position_3d: Vector3) -> Marker3D:
 	var marker: Marker3D = Marker3D.new()
 	marker.name = marker_name
 	marker.position = position_3d
 	parent.add_child(marker)
+	return marker
 
 
 func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int], thorns_visible: bool, thorns_active: bool) -> void:
