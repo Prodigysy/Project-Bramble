@@ -5,7 +5,8 @@ const WORLD_SCALE: float = PrototypeWorld.WORLD_SCALE
 const CAMERA_PITCH_DEGREES: float = 50.0
 const THRONE_CAMERA_PITCH_DEGREES: float = 44.0
 const CAMERA_DISTANCE: float = 21.63
-const GARRUK_TURN_SPEED: float = TAU / 0.30
+const GARRUK_HALF_TURN_TIME: float = 0.25
+const GARRUK_TURN_SPEED: float = PI / GARRUK_HALF_TURN_TIME
 const THRONE_CAMERA_LEAD: float = 36.0
 const THRONE_INTRO_CAMERA_LEAD: float = 52.0
 const THRONE_PORTAL_FADE: float = 1.05
@@ -25,6 +26,7 @@ var camera_3d: Camera3D = Camera3D.new()
 var actor: Node3D = Node3D.new()
 var placeholder_actor: Node3D = Node3D.new()
 var garruk_actor: Garruk3DVisual = Garruk3DVisual.new()
+var garruk_slash_turn_left: float = 0.0
 var female_actors: Dictionary[Heroes.Kind, QuaterniusHeroVisual] = {}
 var ranged_attack_started: bool = false
 var screen_effects: Node2D = Node2D.new()
@@ -198,6 +200,9 @@ func _sync_actor(delta: float) -> void:
 	actor.position = next_position
 	var using_garruk: bool = hero == Heroes.Kind.GARRUK
 	var smooth_turn: bool = using_garruk and garruk_actor.visible and delta > 0.0
+	garruk_slash_turn_left = maxf(0.0, garruk_slash_turn_left - delta)
+	if using_garruk and slash_time > 0.0:
+		garruk_slash_turn_left = slash_time + maxf(0.0, GARRUK_HALF_TURN_TIME - SLASH_DURATION)
 	var female_model: QuaterniusHeroVisual
 	if not using_garruk:
 		female_model = _female_visual(hero)
@@ -209,7 +214,7 @@ func _sync_actor(delta: float) -> void:
 	var facing: Vector2 = aim
 	if dash_time > 0.0:
 		facing = dash_direction
-	elif using_garruk and slash_time > 0.0:
+	elif using_garruk and garruk_slash_turn_left > 0.0:
 		facing = slash_aim
 	elif moving and not ranged_attack_started:
 		facing = Vector2(displacement.x, displacement.z)
