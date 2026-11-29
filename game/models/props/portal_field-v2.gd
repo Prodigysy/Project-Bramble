@@ -1,7 +1,7 @@
 @tool
 extends Node3D
 
-const FIELD_SHADER: Shader = preload("res://portal_field_v2/portal_field-v2.gdshader")
+const FIELD_SHADER: Shader = preload("res://game/models/props/portal_field-v2.gdshader")
 
 var _field_material: ShaderMaterial
 
