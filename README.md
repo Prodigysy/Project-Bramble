@@ -2,7 +2,7 @@
 
 Основная версия Project Bramble в `main` запускается в 3D по F5. Точка входа — `game/bramble_3d.tscn`. Снимок 2D-версии хранится в `codex/bramble-2d`. Во время боя в роще F8 доводит число врагов до 65. FPS показывается под верхней панелью.
 
-3D-модель Гаррука со стойкой и бегом находится в `art/heroes/garruk/warrior-animated.glb`. Резервная модель — Barbarian из [KayKit Adventurers](https://kaylousberg.itch.io/kaykit-adventurers), автор Kay Lousberg, лицензия CC0 1.0. Модель и лицензия находятся в `art/prototype/kaykit-adventurers`.
+Анимированная стойка, бег и смерть Гаррука находятся в отдельных GLB в `game/models/heroes/`. Резервная модель — Barbarian из [KayKit Adventurers](https://kaylousberg.itch.io/kaykit-adventurers), автор Kay Lousberg, лицензия CC0 1.0. Модель и лицензия находятся в `art/prototype/kaykit-adventurers`.
 
 Временные модели Веспер и Миры — перекрашенные [Woman in Tank Top](https://poly.pizza/m/XqzeZGB7iU) и [Woman in Dress](https://poly.pizza/m/zMyPlQXBzq) из Animated Women Pack, автор Quaternius, лицензия [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 

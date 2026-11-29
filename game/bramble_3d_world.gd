@@ -15,6 +15,9 @@ const THRONE_STONE: Color = Color("#414650")
 const THRONE_BRONZE: Color = Color("#75634e")
 const THORNS_WARNING: Color = Color("#3a2f39")
 const THORNS_ACTIVE: Color = Color("#5a3a47")
+const PORTAL_ARCH_PATH: String = "res://game/models/props/portal-arch-v2.glb"
+const PORTAL_FIELD_PATH: String = "res://game/models/props/portal_field-v2.tscn"
+const PORTAL_FIELD_MESH_PATH: String = "res://game/models/props/portal_field-v2.glb"
 
 var box_mesh: BoxMesh = BoxMesh.new()
 var disc_mesh: CylinderMesh = CylinderMesh.new()
@@ -23,16 +26,23 @@ var branch_mesh: CylinderMesh = CylinderMesh.new()
 var cap_mesh: CylinderMesh = CylinderMesh.new()
 var grove_3d: Node3D = Node3D.new()
 var throne_3d: Node3D = Node3D.new()
+var grove_mounts: Node3D = Node3D.new()
+var throne_mounts: Node3D = Node3D.new()
 var materials: Dictionary[Color, StandardMaterial3D] = {}
 var pillar_visuals: Array[Node3D] = []
 var thorn_floor: MeshInstance3D
 var thorn_veins: MeshInstance3D
-var portal_light: MeshInstance3D
+var portal_light: Node3D
+var portal_ring: MeshInstance3D
 
 
 func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
 	add_child(grove_3d)
 	add_child(throne_3d)
+	grove_mounts.name = "GroveModelMounts"
+	throne_mounts.name = "ThroneModelMounts"
+	grove_3d.add_child(grove_mounts)
+	throne_3d.add_child(throne_mounts)
 	disc_mesh.top_radius = 0.5
 	disc_mesh.bottom_radius = 0.5
 	disc_mesh.height = 1.0
@@ -70,14 +80,47 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 	_build_spore_garden(garden)
 	_build_altar_plaza()
 	_add_altar_spawn_markers()
-	for side: float in [-1.0, 1.0]:
-		add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
-	portal_light = add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
-	add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.03), Vector3(1.5, 0.10, 0.88), Color("#74637a"))
+	_build_portal()
 	_add_portal_approach()
 	_make_scenery()
 
 	_build_throne(arena_center, arena_radius, safe_radius, pillars, throne_seat)
+
+
+func _build_portal() -> void:
+	var mount: Marker3D = _add_marker(grove_mounts, "PortalFrame", ground_point(GroveMap.PORTAL, -0.02))
+	var ring_mesh: TorusMesh = TorusMesh.new()
+	var ring_radius: float = 40.0 * WORLD_SCALE
+	ring_mesh.inner_radius = ring_radius - 0.025
+	ring_mesh.outer_radius = ring_radius + 0.025
+	ring_mesh.rings = 48
+	ring_mesh.ring_segments = 8
+	var ring_color: Color = Color("#b7a1ef")
+	var ring_material: StandardMaterial3D = StandardMaterial3D.new()
+	ring_material.albedo_color = ring_color
+	ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	portal_ring = add_prop(mount, ring_mesh, Vector3(0.0, 0.04, 0.0), Vector3.ONE, ring_color)
+	portal_ring.material_override = ring_material
+	portal_ring.hide()
+	if ResourceLoader.exists(PORTAL_ARCH_PATH, "PackedScene") and ResourceLoader.exists(PORTAL_FIELD_MESH_PATH, "PackedScene"):
+		var arch: PackedScene = load(PORTAL_ARCH_PATH) as PackedScene
+		var field: PackedScene = load(PORTAL_FIELD_PATH) as PackedScene
+		if arch != null and field != null:
+			var assembly: Node3D = Node3D.new()
+			assembly.name = "PortalModel"
+			assembly.scale = Vector3.ONE * 0.8
+			mount.add_child(assembly)
+			assembly.add_child(arch.instantiate())
+			portal_light = field.instantiate() as Node3D
+			portal_light.hide()
+			assembly.add_child(portal_light)
+			return
+
+	for side: float in [-1.0, 1.0]:
+		add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
+	portal_light = add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
+	portal_light.hide()
+	add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.03), Vector3(1.5, 0.10, 0.88), Color("#74637a"))
 
 
 func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
@@ -101,7 +144,9 @@ func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: 
 	shaft.bottom_radius = 0.5
 	shaft.height = 1.0
 	shaft.radial_segments = 8
-	for pillar_position: Vector2 in pillars:
+	for index: int in pillars.size():
+		var pillar_position: Vector2 = pillars[index]
+		_add_marker(throne_mounts, "Pillar%d" % (index + 1), ground_point(pillar_position, -0.021))
 		_build_throne_pillar(pillar_position, center.direction_to(pillar_position), shaft)
 	_build_thorn_floor(center, safe_radius, radius)
 
@@ -175,6 +220,8 @@ func _build_throne_gallery(center: Vector2, radius: float, side: float) -> void:
 
 
 func _build_royal_dais(point: Vector2) -> void:
+	_add_marker(throne_mounts, "Dais", ground_point(point, -0.02))
+	_add_marker(throne_mounts, "Throne", ground_point(point, 0.34))
 	var stone: Color = Color("#493e42")
 	var seat_stone: Color = Color("#32292d")
 	var velvet: Color = Color("#6c313d")
@@ -457,6 +504,8 @@ func _add_greenhouse_entrance(center: Vector2) -> void:
 	amber.emission_energy_multiplier = 0.26
 	for side: float in [-1.0, 1.0]:
 		var point: Vector2 = center + Vector2(side * 50.0, 108.0)
+		var mount_name: String = "LanternWest" if side < 0.0 else "LanternEast"
+		_add_marker(grove_mounts, mount_name, ground_point(point, 0.45) + Vector3(0.0, 0.0, 0.15))
 		add_prop(grove_3d, box_mesh, ground_point(point, 0.21), Vector3(0.34, 0.42, 0.34), Color("#62635c"))
 		add_prop(grove_3d, box_mesh, ground_point(point, 0.45), Vector3(0.30, 0.10, 0.30), Color("#514a40"))
 		var glass: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(point, 0.56), Vector3(0.20, 0.14, 0.20), amber.albedo_color)
@@ -530,6 +579,8 @@ func _build_altar_plaza() -> void:
 
 
 func _detail_harvest_altar() -> void:
+	_add_marker(grove_mounts, "HarvestAltar", ground_point(GroveMap.ALTAR, 0.02))
+	_add_marker(grove_mounts, "HarvestAltarBowl", ground_point(GroveMap.ALTAR, 0.28))
 	var stone: Color = Color("#71695c")
 	var bronze: Color = Color("#998464")
 	var basin: Color = Color("#4e3c4e")
@@ -623,16 +674,22 @@ func _add_altar_spawn_markers() -> void:
 
 func _add_spawn_markers(parent: Node3D, prefix: String, points: Array[Vector2]) -> void:
 	for index: int in points.size():
-		var marker: Marker3D = Marker3D.new()
-		marker.name = "%s%d" % [prefix, index + 1]
-		marker.position = ground_point(points[index])
-		parent.add_child(marker)
+		_add_marker(parent, "%s%d" % [prefix, index + 1], ground_point(points[index]))
+
+
+func _add_marker(parent: Node3D, marker_name: String, position_3d: Vector3) -> Marker3D:
+	var marker: Marker3D = Marker3D.new()
+	marker.name = marker_name
+	marker.position = position_3d
+	parent.add_child(marker)
+	return marker
 
 
 func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int], thorns_visible: bool, thorns_active: bool) -> void:
 	grove_3d.visible = not in_throne
 	throne_3d.visible = in_throne
 	portal_light.visible = portal_open
+	portal_ring.visible = portal_open
 	if not in_throne:
 		return
 	for index: int in pillar_visuals.size():

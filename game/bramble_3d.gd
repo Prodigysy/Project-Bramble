@@ -5,6 +5,8 @@ const WORLD_SCALE: float = PrototypeWorld.WORLD_SCALE
 const CAMERA_PITCH_DEGREES: float = 50.0
 const THRONE_CAMERA_PITCH_DEGREES: float = 44.0
 const CAMERA_DISTANCE: float = 21.63
+const GARRUK_HALF_TURN_TIME: float = 0.25
+const GARRUK_TURN_SPEED: float = PI / GARRUK_HALF_TURN_TIME
 const THRONE_CAMERA_LEAD: float = 36.0
 const THRONE_INTRO_CAMERA_LEAD: float = 52.0
 const THRONE_PORTAL_FADE: float = 1.05
@@ -24,6 +26,7 @@ var camera_3d: Camera3D = Camera3D.new()
 var actor: Node3D = Node3D.new()
 var placeholder_actor: Node3D = Node3D.new()
 var garruk_actor: Garruk3DVisual = Garruk3DVisual.new()
+var garruk_slash_turn_left: float = 0.0
 var female_actors: Dictionary[Heroes.Kind, QuaterniusHeroVisual] = {}
 var ranged_attack_started: bool = false
 var screen_effects: Node2D = Node2D.new()
@@ -80,7 +83,7 @@ func _physics_process(delta: float) -> void:
 	var was_playing: bool = menu == Menu.NONE
 	super(delta)
 	if was_playing:
-		_sync_presentation()
+		_sync_presentation(delta)
 		metrics_left -= delta
 		if metrics_left <= 0.0:
 			metrics_left = 0.35
@@ -96,6 +99,12 @@ func _physics_process(delta: float) -> void:
 	for visual: QuaterniusHeroVisual in female_actors.values():
 		if visual != null:
 			visual.set_animating(visual.visible and animating)
+
+
+func _show_run_result(record: RunHistory.Record) -> void:
+	if not record.won and hp <= 0.0 and hero == Heroes.Kind.GARRUK:
+		await garruk_actor.play_death()
+	super(record)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -170,7 +179,7 @@ func _queue_combat_redraw() -> void:
 	screen_effects.queue_redraw()
 
 
-func _sync_presentation() -> void:
+func _sync_presentation(delta: float = 0.0) -> void:
 	world.update_stage(
 		queen != null,
 		stage == Stage.PORTAL,
@@ -178,18 +187,22 @@ func _sync_presentation() -> void:
 		stage == Stage.THRONE and phase == 3,
 		_throne_hazard_active(),
 	)
-	_sync_actor()
+	_sync_actor(delta)
 	_sync_enemies()
 	_sync_pickups_and_shots()
 	screen_effects.queue_redraw()
 
 
-func _sync_actor() -> void:
+func _sync_actor(delta: float) -> void:
 	var next_position: Vector3 = PrototypeWorld.ground_point(player)
 	var displacement: Vector3 = next_position - actor.position
 	var moving: bool = displacement.length_squared() > 0.00001
 	actor.position = next_position
 	var using_garruk: bool = hero == Heroes.Kind.GARRUK
+	var smooth_turn: bool = using_garruk and garruk_actor.visible and delta > 0.0
+	garruk_slash_turn_left = maxf(0.0, garruk_slash_turn_left - delta)
+	if using_garruk and slash_time > 0.0:
+		garruk_slash_turn_left = slash_time + maxf(0.0, GARRUK_HALF_TURN_TIME - SLASH_DURATION)
 	var female_model: QuaterniusHeroVisual
 	if not using_garruk:
 		female_model = _female_visual(hero)
@@ -201,7 +214,7 @@ func _sync_actor() -> void:
 	var facing: Vector2 = aim
 	if dash_time > 0.0:
 		facing = dash_direction
-	elif using_garruk and slash_time > 0.0:
+	elif using_garruk and garruk_slash_turn_left > 0.0:
 		facing = slash_aim
 	elif moving and not ranged_attack_started:
 		facing = Vector2(displacement.x, displacement.z)
@@ -211,7 +224,11 @@ func _sync_actor() -> void:
 		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST)
 	else:
 		actor_body.material_override = world.material_for(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
-	actor.rotation.y = atan2(-facing.x, -facing.y)
+	var target_yaw: float = atan2(-facing.x, -facing.y)
+	if smooth_turn:
+		actor.rotation.y = rotate_toward(actor.rotation.y, target_yaw, GARRUK_TURN_SPEED * delta)
+	else:
+		actor.rotation.y = target_yaw
 	ranged_attack_started = false
 
 
@@ -305,9 +322,7 @@ func _draw_projected_combat() -> void:
 		return
 	if stage == Stage.THRONE and queen_intro_left > 0.0:
 		_draw_throne_arrival(QUEEN_INTRO_DURATION - queen_intro_left)
-	if stage == Stage.PORTAL:
-		_ring(PORTAL, 40.0, WARD, 2.5)
-	elif stage == Stage.GROVE and time >= ALTAR_START and not altar_done:
+	if stage == Stage.GROVE and time >= ALTAR_START and not altar_done:
 		_ring(ALTAR, GroveMap.ALTAR_RADIUS, INK, 7.0)
 		_ring(ALTAR, GroveMap.ALTAR_RADIUS, Color(GOLD, 0.6), 2.5)
 		if altar_charge > 0.0:

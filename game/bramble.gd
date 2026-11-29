@@ -2636,6 +2636,10 @@ func _finish(won: bool) -> void:
 	record.build.append("Общие навыки · %s" % (equipped if not equipped.is_empty() else "Нет"))
 	record.damage.assign(skill_damage)
 	run_history.add(record)
+	_show_run_result(record)
+
+
+func _show_run_result(record: RunHistory.Record) -> void:
 	hud.show_results(record)
 
 
