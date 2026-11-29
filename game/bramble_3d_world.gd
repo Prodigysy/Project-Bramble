@@ -10,6 +10,17 @@ const WET_PATH: Color = Color("#51584b")
 const ALTAR_PATH: Color = Color("#5a5546")
 const GREENHOUSE_PATH: Color = Color("#505b56")
 const PORTAL_PATH: Color = Color("#514d58")
+const ROYAL_DAIS = preload("res://art/environment/throne/royal_dais.glb")
+const BRIAR_THRONE = preload("res://art/environment/throne/briar_throne.glb")
+const ROSE_WINDOW = preload("res://art/environment/throne/rose_window.glb")
+const BRIAR_STANDARD = preload("res://art/environment/throne/briar_standard.glb")
+const SLATE_CANDLES = preload("res://art/environment/throne/slate_candles.glb")
+const PILLAR_STATES: Array[PackedScene] = [
+	preload("res://art/environment/throne/pillar_0.glb"),
+	preload("res://art/environment/throne/pillar_1.glb"),
+	preload("res://art/environment/throne/pillar_2.glb"),
+	preload("res://art/environment/throne/pillar_3.glb"),
+]
 const THRONE_CIRCLE_SEGMENTS: int = 96
 const THRONE_STONE: Color = Color("#414650")
 const THRONE_BRONZE: Color = Color("#75634e")
@@ -139,15 +150,10 @@ func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: 
 	_build_throne_perimeter(center, radius)
 	_build_royal_dais(throne_seat)
 
-	var shaft: CylinderMesh = CylinderMesh.new()
-	shaft.top_radius = 0.43
-	shaft.bottom_radius = 0.5
-	shaft.height = 1.0
-	shaft.radial_segments = 8
 	for index: int in pillars.size():
-		var pillar_position: Vector2 = pillars[index]
-		_add_marker(throne_mounts, "Pillar%d" % (index + 1), ground_point(pillar_position, -0.021))
-		_build_throne_pillar(pillar_position, center.direction_to(pillar_position), shaft)
+		var point: Vector2 = pillars[index]
+		var mount: Marker3D = _add_marker(throne_mounts, "Pillar%d" % (index + 1), ground_point(point, -0.021))
+		_build_throne_pillar(mount, center.direction_to(point))
 	_build_thorn_floor(center, safe_radius, radius)
 
 
@@ -190,7 +196,7 @@ func _detail_throne_floor(center: Vector2, radius: float, pillars: Array[Vector2
 func _build_throne_perimeter(center: Vector2, radius: float) -> void:
 	for degrees: float in [-162.0, -124.0, -56.0, -18.0]:
 		var radial: Vector2 = Vector2.from_angle(deg_to_rad(degrees))
-		_build_throne_arch(center + radial * (radius + 25.0), radial.orthogonal(), false)
+		_build_throne_arch(center + radial * (radius + 25.0), radial.orthogonal())
 
 	var roots: Color = Color("#504247")
 	for side: float in [-1.0, 1.0]:
@@ -214,70 +220,43 @@ func _build_throne_gallery(center: Vector2, radius: float, side: float) -> void:
 		add_prop(throne_3d, box_mesh, ground_point(foot, 1.26), Vector3(0.46, 2.18, 0.63), dark_stone)
 		add_prop(throne_3d, box_mesh, ground_point(foot, 2.33), Vector3(0.60, 0.14, 0.77), THRONE_STONE)
 		var cloth: Vector2 = foot + Vector2.LEFT * side * 13.0
-		add_prop(throne_3d, box_mesh, ground_point(cloth, 1.54), Vector3(0.045, 1.17, 0.51), Color("#532832"))
-		add_prop(throne_3d, box_mesh, ground_point(cloth, 2.13), Vector3(0.10, 0.045, 0.64), THRONE_BRONZE)
-		add_prop(throne_3d, box_mesh, ground_point(cloth + Vector2.LEFT * side, 1.27), Vector3(0.018, 0.15, 0.03), THRONE_BRONZE)
+		var banner: Node3D = _add_throne_model(BRIAR_STANDARD, throne_3d, ground_point(cloth, 2.13))
+		banner.rotation.y = -side * PI / 2.0
+		banner.scale = Vector3.ONE * 1.30
 
 
 func _build_royal_dais(point: Vector2) -> void:
-	_add_marker(throne_mounts, "Dais", ground_point(point, -0.02))
-	_add_marker(throne_mounts, "Throne", ground_point(point, 0.34))
-	var stone: Color = Color("#493e42")
-	var seat_stone: Color = Color("#32292d")
-	var velvet: Color = Color("#6c313d")
-	var bark: Color = Color("#492c34")
-	var window: Vector2 = point + Vector2.UP * 28.0
-	add_prop(throne_3d, box_mesh, ground_point(window + Vector2.DOWN * 16.0, -0.29), Vector3(4.60, 0.28, 2.85), seat_stone)
-	_build_throne_arch(window, Vector2.RIGHT, true)
-	for lane: int in range(-1, 2):
-		var pane: Vector2 = window + Vector2(float(lane) * 19.0, -3.0)
-		var glass_height: float = 2.40 - absf(float(lane)) * 0.55
-		add_prop(throne_3d, box_mesh, ground_point(pane, glass_height * 0.39), Vector3(0.35, glass_height * 0.78, 0.08), Color("#8b5f70"))
-		add_prop(throne_3d, gem_mesh, ground_point(pane, glass_height * 0.83), Vector3(0.35, glass_height * 0.24, 0.08), Color("#a17481"))
-
-	for step: int in 4:
-		var stair: Vector2 = point + Vector2.DOWN * (35.0 - float(step) * 8.0)
-		var height: float = 0.125 + float(step) * 0.11
-		add_prop(throne_3d, box_mesh, ground_point(stair, -0.15 + height * 0.5), Vector3(3.18 - float(step) * 0.18, height, 0.38), stone)
-	add_prop(throne_3d, box_mesh, ground_point(point, 0.095), Vector3(2.64, 0.49, 0.87), stone)
-	add_prop(throne_3d, box_mesh, ground_point(point, 0.48), Vector3(1.08, 0.28, 0.71), seat_stone)
-	add_prop(throne_3d, box_mesh, ground_point(point + Vector2.DOWN * 3.0, 0.64), Vector3(0.78, 0.07, 0.53), velvet)
-	var back: Vector2 = point + Vector2.UP * 5.0
-	add_prop(throne_3d, box_mesh, ground_point(back, 1.17), Vector3(0.95, 1.34, 0.24), seat_stone)
-	add_prop(throne_3d, gem_mesh, ground_point(back, 1.88), Vector3(0.95, 0.40, 0.28), seat_stone)
-	add_prop(throne_3d, box_mesh, ground_point(back + Vector2.DOWN * 7.0, 1.21), Vector3(0.55, 1.08, 0.046), velvet)
+	var dais: Marker3D = _add_marker(throne_mounts, "Dais", ground_point(point, -0.02))
+	var throne: Marker3D = _add_marker(throne_mounts, "Throne", ground_point(point, 0.34))
+	_add_throne_model(ROYAL_DAIS, dais)
+	_add_throne_model(BRIAR_THRONE, throne)
+	var window: Vector2 = point + Vector2.UP * 49.0
+	_add_throne_model(ROSE_WINDOW, throne_mounts, ground_point(window, 0.31))
 	for side: float in [-1.0, 1.0]:
-		var arm: Vector2 = point + Vector2(side * 24.0, 3.0)
-		add_prop(throne_3d, box_mesh, ground_point(arm, 0.58), Vector3(0.22, 0.51, 0.52), seat_stone)
-		add_prop(throne_3d, box_mesh, ground_point(arm, 0.85), Vector3(0.25, 0.06, 0.56), THRONE_BRONZE)
-		var root: Vector3 = ground_point(back + Vector2(side * 52.0, 9.0), 0.38)
-		var joint: Vector3 = ground_point(back + Vector2(side * 33.0, 0.0), 1.28)
-		var prong: Vector3 = ground_point(back + Vector2(side * 29.0, 4.0), 2.04)
-		_add_beam(branch_mesh, root, joint, 0.34, bark, throne_3d)
-		_add_beam(branch_mesh, joint, prong, 0.24, bark, throne_3d)
-		_add_beam(branch_mesh, joint, ground_point(back + Vector2(side * 56.0, 8.0), 1.68), 0.13, bark, throne_3d)
-		var standard: Vector2 = window + Vector2(side * 92.0, 16.0)
-		add_prop(throne_3d, box_mesh, ground_point(standard, 0.88), Vector3(0.47, 2.04, 0.48), stone)
-		var banner: Vector2 = standard + Vector2.DOWN * 13.0
-		add_prop(throne_3d, box_mesh, ground_point(banner, 1.43), Vector3(0.44, 0.76, 0.045), velvet)
-		add_prop(throne_3d, box_mesh, ground_point(banner, 1.82), Vector3(0.50, 0.05, 0.07), THRONE_BRONZE)
-		var shelf: Vector2 = point + Vector2(side * 59.0, 26.0)
-		add_prop(throne_3d, box_mesh, ground_point(shelf, 0.025), Vector3(0.50, 0.35, 0.32), stone)
-		for index: int in 3:
-			var candle: Vector2 = point + Vector2(side * (51.0 + float(index) * 8.0), 24.0 + float(index % 2) * 6.0)
-			var height: float = 0.10 + float(index) * 0.035
-			add_prop(throne_3d, disc_mesh, ground_point(candle, 0.20 + height * 0.5), Vector3(0.075, height, 0.075), Color("#a98b71"))
-			add_prop(throne_3d, gem_mesh, ground_point(candle, 0.22 + height), Vector3(0.051, 0.071, 0.047), Color("#c69768"))
+		var wing: Vector2 = window + Vector2(side * 104.0, -3.0)
+		var side_window: Node3D = _add_throne_model(ROSE_WINDOW, throne_mounts, ground_point(wing, 0.06))
+		side_window.scale = Vector3.ONE * 0.76
+		var banner: Vector2 = point + Vector2(side * 89.0, -31.0)
+		_add_throne_model(BRIAR_STANDARD, throne_mounts, ground_point(banner, 1.98))
+		var candles: Vector2 = point + Vector2(side * 68.0, 28.0)
+		_add_throne_model(SLATE_CANDLES, throne_mounts, ground_point(candles, 0.31))
 
 
-func _build_throne_arch(point: Vector2, tangent: Vector2, central: bool) -> void:
+func _add_throne_model(scene: PackedScene, parent: Node3D, position_3d: Vector3 = Vector3.ZERO) -> Node3D:
+	var model: Node3D = scene.instantiate() as Node3D
+	model.position = position_3d
+	parent.add_child(model)
+	return model
+
+
+func _build_throne_arch(point: Vector2, tangent: Vector2) -> void:
 	for side: float in [-1.0, 1.0]:
 		var side_point: Vector2 = point + tangent * side * 41.0
 		var footing: Vector3 = ground_point(side_point, -0.06)
 		var shoulder: Vector3 = ground_point(side_point, 1.47)
 		var bend: Vector3 = ground_point(point + tangent * side * 27.0, 2.20)
-		var reach: float = 0.0 if central else (11.0 if side < 0.0 else 21.0)
-		var tip_height: float = 2.82 if central else (2.65 if side < 0.0 else 2.37)
+		var reach: float = 11.0 if side < 0.0 else 21.0
+		var tip_height: float = 2.65 if side < 0.0 else 2.37
 		var tip: Vector3 = ground_point(point + tangent * side * reach, tip_height)
 		var trim_offset: Vector3 = ground_point(tangent.orthogonal() * 7.7)
 		add_prop(throne_3d, disc_mesh, footing, Vector3(0.68, 0.18, 0.68), THRONE_STONE)
@@ -286,44 +265,17 @@ func _build_throne_arch(point: Vector2, tangent: Vector2, central: bool) -> void
 		_add_beam(box_mesh, bend, tip, 0.21, THRONE_STONE, throne_3d)
 		_add_beam(box_mesh, shoulder + trim_offset, bend + trim_offset, 0.07, THRONE_BRONZE, throne_3d)
 		var fragment: Vector2 = point + tangent * side * 27.0
-		var glass: MeshInstance3D = add_prop(throne_3d, gem_mesh, ground_point(fragment, 0.49), Vector3(0.43, 1.18, 0.09), Color("#425c63") if central else Color("#514959"))
+		var glass: MeshInstance3D = add_prop(throne_3d, gem_mesh, ground_point(fragment, 0.49), Vector3(0.43, 1.18, 0.09), Color("#514959"))
 		glass.rotation.y = -tangent.angle()
 		glass.rotation.z = side * 0.17
 
 
-func _build_throne_pillar(point: Vector2, outward: Vector2, shaft: CylinderMesh) -> void:
-	var pillar: Node3D = Node3D.new()
-	throne_3d.add_child(pillar)
-	pillar_visuals.append(pillar)
-	var stone: Color = Color("#666773")
-	var roots: Color = Color("#74515b")
-	for health: int in 4:
-		var state: Node3D = Node3D.new()
-		pillar.add_child(state)
-		state.visible = health == 3
-		if health == 0:
-			for index: int in 3:
-				var offset: Vector2 = Vector2.from_angle(float(index) * TAU / 3.0) * 13.0
-				var shard: MeshInstance3D = add_prop(state, gem_mesh, ground_point(point + offset, 0.013), Vector3(0.29, 0.067, 0.22), THRONE_STONE)
-				shard.rotation.y = float(index)
-			continue
-
-		var height: float = 1.02 if health == 1 else (2.15 if health == 2 else 3.10)
-		add_prop(state, shaft, ground_point(point, 0.069), Vector3(1.20, 0.18, 1.20), THRONE_STONE)
-		add_prop(state, shaft, ground_point(point, 0.15 + height * 0.5), Vector3(0.95, height, 0.95), stone)
-		if health == 3:
-			add_prop(state, shaft, ground_point(point, 0.11 + height), Vector3(1.02, 0.13, 1.02), THRONE_STONE)
-			add_prop(state, shaft, ground_point(point, 0.22 + height), Vector3(1.12, 0.18, 1.12), THRONE_BRONZE)
-			var spring: Vector3 = ground_point(point, height + 0.28)
-			var bend: Vector3 = ground_point(point + outward * 9.0, height + 0.55)
-			var fracture_tip: Vector3 = ground_point(point + outward * 21.0, height + 0.67)
-			_add_beam(box_mesh, spring, bend, 0.31, stone, state)
-			_add_beam(box_mesh, bend, fracture_tip, 0.25, THRONE_STONE, state)
-		else:
-			var fracture: MeshInstance3D = add_prop(state, gem_mesh, ground_point(point + Vector2(-10.0, 3.0), 0.19 + height), Vector3(0.52, 0.33, 0.52), stone)
-			fracture.rotation.y = 0.48
-			_add_beam(branch_mesh, ground_point(point + Vector2(15.0, 12.0), 0.19), ground_point(point + Vector2(8.0, 16.0), height + 0.26), 0.14, roots, state)
-			_add_beam(branch_mesh, ground_point(point + Vector2(8.0, 16.0), height * 0.64), ground_point(point + Vector2(-9.0, 22.0), height + 0.13), 0.09, roots, state)
+func _build_throne_pillar(mount: Marker3D, outward: Vector2) -> void:
+	pillar_visuals.append(mount)
+	mount.rotation.y = atan2(outward.x, outward.y)
+	for health: int in PILLAR_STATES.size():
+		var state: Node3D = _add_throne_model(PILLAR_STATES[health], mount)
+		state.visible = health == PILLAR_STATES.size() - 1
 
 
 func _build_thorn_floor(center: Vector2, safe_radius: float, radius: float) -> void:
