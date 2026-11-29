@@ -1,8 +1,8 @@
 extends Node3D
 
-const WARRIOR_PATH: String = "res://art/heroes/garruk/warrior-animated.glb"
-const WARRIOR_IDLE: StringName = &"Idle"
-const WARRIOR_RUN: StringName = &"Run"
+const WARRIOR_IDLE_PATH: String = "res://game/models/heroes/warrior-idle-grounded.glb"
+const WARRIOR_RUN_PATH: String = "res://game/models/heroes/warrior-run-v2.glb"
+const WARRIOR_RUN: StringName = &"locomotion/Run"
 const WARRIOR_DEATH_PATH: String = "res://game/models/heroes/warrior-death-grounded-v2.glb"
 const FALLBACK_PATH: String = "res://art/prototype/kaykit-adventurers/Barbarian.glb"
 const IDLE: StringName = &"2H_Melee_Idle"
@@ -14,20 +14,21 @@ const UNUSED_PROPS: Array[String] = ["1H_Axe", "1H_Axe_Offhand", "Barbarian_Roun
 
 var animator: AnimationPlayer
 var clip: StringName = &""
-var warrior_skeleton: Skeleton3D
 var warrior_model: Node3D
-var warrior_has_idle: bool = false
+var warrior_idle: StringName = &""
 var death_started: bool = false
 
 
 func _ready() -> void:
-	var warrior: Node3D = _load_warrior()
+	var warrior: Node3D = _load_warrior(WARRIOR_IDLE_PATH)
 	if warrior != null:
-		warrior_model = warrior
-		warrior.rotation.y = PI
-		add_child(warrior)
-		_setup_warrior_animation(warrior)
-		return
+		if _setup_warrior_animation(warrior):
+			warrior_model = warrior
+			warrior.rotation.y = PI
+			add_child(warrior)
+			_play(warrior_idle)
+			return
+		warrior.free()
 	var fallback: PackedScene = load(FALLBACK_PATH) as PackedScene
 	if fallback == null:
 		return
@@ -46,49 +47,66 @@ func _ready() -> void:
 	_play(IDLE)
 
 
-func _load_warrior() -> Node3D:
-	if ResourceLoader.exists(WARRIOR_PATH, "PackedScene"):
-		var scene: PackedScene = load(WARRIOR_PATH) as PackedScene
+func _load_warrior(path: String) -> Node3D:
+	if ResourceLoader.exists(path, "PackedScene"):
+		var scene: PackedScene = load(path) as PackedScene
 		if scene != null:
 			return scene.instantiate() as Node3D
-	if not FileAccess.file_exists(WARRIOR_PATH):
+	if not FileAccess.file_exists(path):
 		return null
 	var document: GLTFDocument = GLTFDocument.new()
 	var state: GLTFState = GLTFState.new()
-	if document.append_from_file(WARRIOR_PATH, state) != OK:
+	if document.append_from_file(path, state) != OK:
 		return null
 	return document.generate_scene(state, 30.0, false, false) as Node3D
 
 
-func _setup_warrior_animation(warrior: Node3D) -> void:
-	var players: Array[Node] = warrior.find_children("*", "AnimationPlayer", true, false)
-	var skeletons: Array[Node] = warrior.find_children("*", "Skeleton3D", true, false)
-	if players.is_empty() or skeletons.is_empty():
-		return
-	var player: AnimationPlayer = players[0] as AnimationPlayer
-	if not player.has_animation(WARRIOR_RUN):
-		return
+func _setup_warrior_animation(warrior: Node3D) -> bool:
+	var player: AnimationPlayer = _find_warrior_player(warrior)
+	var idle: StringName = _find_warrior_clip(player, "Idle_12")
+	if idle == &"":
+		return false
+	var run_model: Node3D = _load_warrior(WARRIOR_RUN_PATH)
+	if run_model == null:
+		return false
+	var run_player: AnimationPlayer = _find_warrior_player(run_model)
+	var run_name: StringName = _find_warrior_clip(run_player, "run_fast_10_inplace")
+	var run: Animation
+	if run_name != &"":
+		run = run_player.get_animation(run_name).duplicate() as Animation
+	run_model.free()
+	if run == null:
+		return false
+
+	var library: AnimationLibrary = AnimationLibrary.new()
+	run.loop_mode = Animation.LOOP_LINEAR
+	library.add_animation(&"Run", run)
+	if player.add_animation_library(&"locomotion", library) != OK:
+		return false
+	player.get_animation(idle).loop_mode = Animation.LOOP_LINEAR
 	animator = player
-	warrior_skeleton = skeletons[0] as Skeleton3D
-	animator.get_animation(WARRIOR_RUN).loop_mode = Animation.LOOP_LINEAR
-	warrior_has_idle = animator.has_animation(WARRIOR_IDLE) and animator.get_animation(WARRIOR_IDLE).get_track_count() > 0
-	if warrior_has_idle:
-		animator.get_animation(WARRIOR_IDLE).loop_mode = Animation.LOOP_LINEAR
-		_play(WARRIOR_IDLE)
+	warrior_idle = idle
+	return true
+
+
+func _find_warrior_player(model: Node3D) -> AnimationPlayer:
+	var players: Array[Node] = model.find_children("*", "AnimationPlayer", true, false)
+	return players[0] as AnimationPlayer if not players.is_empty() else null
+
+
+func _find_warrior_clip(player: AnimationPlayer, name_fragment: String) -> StringName:
+	if player != null:
+		for candidate: String in player.get_animation_list():
+			if candidate.contains(name_fragment):
+				return StringName(candidate)
+	return &""
 
 
 func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool) -> void:
 	if animator == null or death_started:
 		return
-	if warrior_skeleton != null:
-		if moving and not fallen:
-			_play(WARRIOR_RUN)
-		elif warrior_has_idle:
-			_play(WARRIOR_IDLE)
-		elif clip == WARRIOR_RUN:
-			animator.stop()
-			warrior_skeleton.reset_bone_poses()
-			clip = &""
+	if warrior_model != null:
+		_play(WARRIOR_RUN if moving and not fallen else warrior_idle)
 		return
 	if fallen:
 		_play(DEATH)
@@ -114,16 +132,8 @@ func play_death() -> void:
 		if death_scene == null:
 			return
 		var death_model: Node3D = death_scene.instantiate() as Node3D
-		var players: Array[Node] = death_model.find_children("*", "AnimationPlayer", true, false)
-		if players.is_empty():
-			death_model.free()
-			return
-		var death_animator: AnimationPlayer = players[0] as AnimationPlayer
-		death_clip = &""
-		for candidate: String in death_animator.get_animation_list():
-			if candidate.contains("Dead"):
-				death_clip = StringName(candidate)
-				break
+		var death_animator: AnimationPlayer = _find_warrior_player(death_model)
+		death_clip = _find_warrior_clip(death_animator, "Dead")
 		if death_clip == &"":
 			death_model.free()
 			return
