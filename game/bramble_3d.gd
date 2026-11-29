@@ -5,6 +5,7 @@ const WORLD_SCALE: float = PrototypeWorld.WORLD_SCALE
 const CAMERA_PITCH_DEGREES: float = 50.0
 const THRONE_CAMERA_PITCH_DEGREES: float = 44.0
 const CAMERA_DISTANCE: float = 21.63
+const GARRUK_TURN_SPEED: float = TAU / 0.30
 const THRONE_CAMERA_LEAD: float = 36.0
 const THRONE_INTRO_CAMERA_LEAD: float = 52.0
 const THRONE_PORTAL_FADE: float = 1.05
@@ -80,7 +81,7 @@ func _physics_process(delta: float) -> void:
 	var was_playing: bool = menu == Menu.NONE
 	super(delta)
 	if was_playing:
-		_sync_presentation()
+		_sync_presentation(delta)
 		metrics_left -= delta
 		if metrics_left <= 0.0:
 			metrics_left = 0.35
@@ -176,7 +177,7 @@ func _queue_combat_redraw() -> void:
 	screen_effects.queue_redraw()
 
 
-func _sync_presentation() -> void:
+func _sync_presentation(delta: float = 0.0) -> void:
 	world.update_stage(
 		queen != null,
 		stage == Stage.PORTAL,
@@ -184,18 +185,19 @@ func _sync_presentation() -> void:
 		stage == Stage.THRONE and phase == 3,
 		_throne_hazard_active(),
 	)
-	_sync_actor()
+	_sync_actor(delta)
 	_sync_enemies()
 	_sync_pickups_and_shots()
 	screen_effects.queue_redraw()
 
 
-func _sync_actor() -> void:
+func _sync_actor(delta: float) -> void:
 	var next_position: Vector3 = PrototypeWorld.ground_point(player)
 	var displacement: Vector3 = next_position - actor.position
 	var moving: bool = displacement.length_squared() > 0.00001
 	actor.position = next_position
 	var using_garruk: bool = hero == Heroes.Kind.GARRUK
+	var smooth_turn: bool = using_garruk and garruk_actor.visible and delta > 0.0
 	var female_model: QuaterniusHeroVisual
 	if not using_garruk:
 		female_model = _female_visual(hero)
@@ -217,7 +219,11 @@ func _sync_actor() -> void:
 		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST)
 	else:
 		actor_body.material_override = world.material_for(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
-	actor.rotation.y = atan2(-facing.x, -facing.y)
+	var target_yaw: float = atan2(-facing.x, -facing.y)
+	if smooth_turn:
+		actor.rotation.y = rotate_toward(actor.rotation.y, target_yaw, GARRUK_TURN_SPEED * delta)
+	else:
+		actor.rotation.y = target_yaw
 	ranged_attack_started = false
 
 
