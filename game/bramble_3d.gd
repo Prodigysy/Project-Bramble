@@ -311,9 +311,7 @@ func _draw_projected_combat() -> void:
 		return
 	if stage == Stage.THRONE and queen_intro_left > 0.0:
 		_draw_throne_arrival(QUEEN_INTRO_DURATION - queen_intro_left)
-	if stage == Stage.PORTAL:
-		_ring(PORTAL, 40.0, WARD, 2.5)
-	elif stage == Stage.GROVE and time >= ALTAR_START and not altar_done:
+	if stage == Stage.GROVE and time >= ALTAR_START and not altar_done:
 		_ring(ALTAR, GroveMap.ALTAR_RADIUS, INK, 7.0)
 		_ring(ALTAR, GroveMap.ALTAR_RADIUS, Color(GOLD, 0.6), 2.5)
 		if altar_charge > 0.0:
