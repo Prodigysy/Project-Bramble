@@ -44,7 +44,6 @@ var pillar_visuals: Array[Node3D] = []
 var thorn_floor: MeshInstance3D
 var thorn_veins: MeshInstance3D
 var portal_light: Node3D
-var portal_ring: MeshInstance3D
 
 
 func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
@@ -100,19 +99,6 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 
 func _build_portal() -> void:
 	var mount: Marker3D = _add_marker(grove_mounts, "PortalFrame", ground_point(GroveMap.PORTAL, -0.02))
-	var ring_mesh: TorusMesh = TorusMesh.new()
-	var ring_radius: float = 40.0 * WORLD_SCALE
-	ring_mesh.inner_radius = ring_radius - 0.025
-	ring_mesh.outer_radius = ring_radius + 0.025
-	ring_mesh.rings = 48
-	ring_mesh.ring_segments = 8
-	var ring_color: Color = Color("#b7a1ef")
-	var ring_material: StandardMaterial3D = StandardMaterial3D.new()
-	ring_material.albedo_color = ring_color
-	ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	portal_ring = add_prop(mount, ring_mesh, Vector3(0.0, 0.04, 0.0), Vector3.ONE, ring_color)
-	portal_ring.material_override = ring_material
-	portal_ring.hide()
 	if ResourceLoader.exists(PORTAL_ARCH_PATH, "PackedScene") and ResourceLoader.exists(PORTAL_FIELD_MESH_PATH, "PackedScene"):
 		var arch: PackedScene = load(PORTAL_ARCH_PATH) as PackedScene
 		var field: PackedScene = load(PORTAL_FIELD_PATH) as PackedScene
@@ -641,7 +627,6 @@ func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int],
 	grove_3d.visible = not in_throne
 	throne_3d.visible = in_throne
 	portal_light.visible = portal_open
-	portal_ring.visible = portal_open
 	if not in_throne:
 		return
 	for index: int in pillar_visuals.size():
