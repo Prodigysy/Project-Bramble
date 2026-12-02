@@ -110,6 +110,7 @@ class Enemy:
 	var attack_direction := Vector2.RIGHT
 	var charge_left: float = 0.0
 	var charge_hit: bool = false
+	var bite_sequence: int = 0
 	var guard_source_left: float = 0.0
 	var guard_source_position: Vector2 = Vector2.ZERO
 	var heal_pulse_left: float = 0.0
@@ -1802,6 +1803,9 @@ func _update_enemies(delta: float) -> void:
 			continue
 		if enemy.attack <= 0.0:
 			if enemy.kind == Foe.CRAWLER and distance <= CRAWLER_REACH:
+				if not direction.is_zero_approx():
+					enemy.attack_direction = direction
+				enemy.bite_sequence += 1
 				_hurt(8.0, "Укус ползуна")
 				enemy.attack = 0.56
 				continue

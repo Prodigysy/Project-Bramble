@@ -1,3 +1,13 @@
 /.godot/
 /build/
 /AGENTS.md
+/art/heroes/vesper/vesper.glb.import
+/art/heroes/vesper/vesper_*.png
+/art/heroes/vesper/vesper_*.png.import
+/art/heroes/mira/mira.glb.import
+/art/heroes/mira/mira_*.png
+/art/heroes/mira/mira_*.png.import
+/art/enemies/*/*.glb.import
+/art/enemies/*/*_albedo.png*
+/art/enemies/*/*_normal.png*
+/art/enemies/*/*_orm.png*

@@ -13,8 +13,34 @@ const THRONE_PORTAL_FADE: float = 1.05
 const STRESS_FOES: int = 65
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
-const VESPER_MODEL: String = "res://art/prototype/quaternius-women/Vesper.glb"
-const MIRA_MODEL: String = "res://art/prototype/quaternius-women/Mira.glb"
+const BrambleEnemyVisual = preload("res://game/bramble_enemy_visual.gd")
+const VESPER_MODEL: String = "res://art/heroes/vesper/vesper.glb"
+const VESPER_FALLBACK_MODEL: String = "res://art/prototype/quaternius-women/Vesper.glb"
+const HERO_MODEL_SCALE: float = 0.81
+const HERO_CLIPS: Dictionary[String, String] = {
+	QuaterniusHeroVisual.IDLE: "idle",
+	QuaterniusHeroVisual.RUN: "run",
+	QuaterniusHeroVisual.CAST: "throw",
+	QuaterniusHeroVisual.DASH: "dash",
+	QuaterniusHeroVisual.DEATH: "death",
+}
+const MIRA_MODEL: String = "res://art/heroes/mira/mira.glb"
+const MIRA_FALLBACK_MODEL: String = "res://art/prototype/quaternius-women/Mira.glb"
+const ENEMY_MODELS: Dictionary[int, PackedScene] = {
+	Foe.CRAWLER: preload("res://art/enemies/crawler/crawler.glb"),
+	Foe.SHOOTER: preload("res://art/enemies/shooter/shooter.glb"),
+	Foe.ROGACH: preload("res://art/enemies/rogach/rogach.glb"),
+	Foe.GOLEM: preload("res://art/enemies/golem/golem.glb"),
+}
+const ENEMY_MODEL_SCALE: Dictionary[int, float] = {
+	Foe.CRAWLER: 1.0, Foe.SHOOTER: 0.92, Foe.ROGACH: 0.94, Foe.GOLEM: 0.88,
+}
+const ENEMY_ATTACK_CLIP: Dictionary[int, StringName] = {
+	Foe.CRAWLER: &"bite", Foe.SHOOTER: &"attack", Foe.ROGACH: &"charge_windup", Foe.GOLEM: &"sweep",
+}
+const ENEMY_ATTACK_CONTACT: Dictionary[int, float] = {
+	Foe.CRAWLER: 0.12, Foe.SHOOTER: 0.20, Foe.ROGACH: ROGACH_WINDUP, Foe.GOLEM: 0.89,
+}
 const FOE_COLORS: Array[Color] = [
 	Color("#739653"), Color("#c17a95"), Color("#8e856e"), Color("#c585e0"),
 	Color("#5a9f8b"), Color("#9c7046"), Color("#b59466"),
@@ -33,6 +59,12 @@ var screen_effects: Node2D = Node2D.new()
 var metrics: Label = Label.new()
 var capsule_mesh: CapsuleMesh = CapsuleMesh.new()
 var enemy_visuals: Array[MeshInstance3D] = []
+var animated_enemy_root: Node3D = Node3D.new()
+var animated_enemies: Dictionary[Enemy, BrambleEnemyVisual] = {}
+var enemy_model_pool: Dictionary[int, Array] = {}
+var unavailable_enemy_models: Array[Foe] = []
+var enemy_hit_overlay: StandardMaterial3D
+var enemy_ward_overlay: StandardMaterial3D
 var shot_visuals: Array[MeshInstance3D] = []
 var gem_visuals: Array[MeshInstance3D] = []
 var actor_body: MeshInstance3D
@@ -69,6 +101,9 @@ func _setup_world() -> void:
 	capsule_mesh.rings = 4
 
 	world.build(CENTER, THRONE_RADIUS, THRONE_SAFE_RADIUS, pillars, THRONE_SEAT)
+	world.add_child(animated_enemy_root)
+	enemy_hit_overlay = _enemy_overlay(Color(1.0, 0.95, 0.78, 0.58))
+	enemy_ward_overlay = _enemy_overlay(Color(0.62, 0.58, 0.91, 0.28))
 
 	world.add_child(actor)
 	world.add_prop(actor, world.disc_mesh, Vector3(0.0, 0.025, 0.0), Vector3(0.85, 0.04, 0.85), Color("#26323a"))
@@ -95,6 +130,9 @@ func _physics_process(delta: float) -> void:
 			metrics.text = "3D-проба  ·  %d FPS  ·  Врагов: %d%s" % [Engine.get_frames_per_second(), count, load_hint]
 	metrics.visible = menu == Menu.NONE
 	var animating: bool = menu == Menu.NONE or stage == Stage.LOST
+	var enemy_process: Node.ProcessMode = Node.PROCESS_MODE_INHERIT if menu == Menu.NONE else Node.PROCESS_MODE_DISABLED
+	if animated_enemy_root.process_mode != enemy_process:
+		animated_enemy_root.process_mode = enemy_process
 	garruk_actor.set_animating(garruk_actor.visible and animating)
 	for visual: QuaterniusHeroVisual in female_actors.values():
 		if visual != null:
@@ -102,8 +140,12 @@ func _physics_process(delta: float) -> void:
 
 
 func _show_run_result(record: RunHistory.Record) -> void:
-	if not record.won and hp <= 0.0 and hero == Heroes.Kind.GARRUK:
-		await garruk_actor.play_death()
+	if not record.won and hp <= 0.0:
+		if hero == Heroes.Kind.GARRUK:
+			await garruk_actor.play_death()
+		elif female_actors.get(hero) != null:
+			var visual: QuaterniusHeroVisual = female_actors[hero]
+			await visual.play_defeat()
 	super(record)
 
 
@@ -237,22 +279,32 @@ func _female_visual(kind: Heroes.Kind) -> QuaterniusHeroVisual:
 		return female_actors[kind]
 	var visual: QuaterniusHeroVisual = QuaterniusHeroVisual.new()
 	actor.add_child(visual)
-	var path: String = VESPER_MODEL if kind == Heroes.Kind.VESPER else MIRA_MODEL
-	if not visual.load_model(path):
-		push_warning("Не удалось загрузить модель прототипа: " + path)
-		actor.remove_child(visual)
-		visual.free()
-		female_actors[kind] = null
-		return null
-	female_actors[kind] = visual
-	return visual
+	var model_path: String = VESPER_MODEL if kind == Heroes.Kind.VESPER else MIRA_MODEL
+	var fallback_path: String = VESPER_FALLBACK_MODEL if kind == Heroes.Kind.VESPER else MIRA_FALLBACK_MODEL
+	var cast_contact: float = 0.09 if kind == Heroes.Kind.MIRA else 0.0
+	var loaded: bool = visual.load_model(model_path, HERO_CLIPS, HERO_MODEL_SCALE, cast_contact)
+	if not loaded:
+		push_warning("Не удалось загрузить новую модель: " + model_path)
+		loaded = visual.load_model(fallback_path)
+	if loaded:
+		female_actors[kind] = visual
+		return visual
+	push_warning("Не удалось загрузить модель героя: " + hero_data.name)
+	actor.remove_child(visual)
+	visual.free()
+	female_actors[kind] = null
+	return null
 
 
 func _sync_enemies() -> void:
+	_release_enemy_models()
 	_resize_pool(enemy_visuals, enemies.size())
 	for index: int in enemies.size():
 		var enemy: Enemy = enemies[index]
 		var visual: MeshInstance3D = enemy_visuals[index]
+		if _sync_enemy_model(enemy):
+			visual.hide()
+			continue
 		var diameter: float = enemy.radius * WORLD_SCALE * 2.0
 		var is_prop: bool = enemy.kind in [Foe.BARREL, Foe.ROOT]
 		var height: float = diameter * (0.84 if is_prop else 1.34)
@@ -281,6 +333,56 @@ func _sync_enemies() -> void:
 		elif _is_protected(enemy):
 			color = Color("#9e9ddd")
 		visual.material_override = world.material_for(color)
+
+
+func _sync_enemy_model(enemy: Enemy) -> bool:
+	if not ENEMY_MODELS.has(enemy.kind) or enemy.kind in unavailable_enemy_models:
+		return false
+	var spot: Vector3 = PrototypeWorld.ground_point(enemy.pos)
+	var model: BrambleEnemyVisual = animated_enemies.get(enemy)
+	if model == null:
+		var pool: Array = enemy_model_pool.get_or_add(enemy.kind, [])
+		if not pool.is_empty():
+			model = pool.pop_back() as BrambleEnemyVisual
+		else:
+			model = BrambleEnemyVisual.new()
+			var movement: StringName = &"run" if enemy.kind == Foe.CRAWLER else &"walk"
+			if not model.setup(ENEMY_MODELS[enemy.kind], ENEMY_MODEL_SCALE[enemy.kind], movement, ENEMY_ATTACK_CLIP[enemy.kind], ENEMY_ATTACK_CONTACT[enemy.kind]):
+				model.free()
+				unavailable_enemy_models.append(enemy.kind)
+				push_warning("Не удалось загрузить анимации врага: %s" % Foe.find_key(enemy.kind))
+				return false
+			animated_enemy_root.add_child(model)
+		model.spawn_at(spot)
+		animated_enemies[enemy] = model
+	var facing: Vector2 = enemy.pos.direction_to(player)
+	if enemy.windup > 0.0 or enemy.charge_left > 0.0 or model.is_attacking() or (
+		enemy.kind == Foe.CRAWLER and enemy.bite_sequence != model.last_bite
+	):
+		facing = enemy.attack_direction
+	model.sync_pose(spot, facing, enemy.windup, enemy.charge_left, enemy.bite_sequence)
+	var overlay_material: Material = enemy_hit_overlay if enemy.flash > 0.0 else (enemy_ward_overlay if _is_protected(enemy) else null)
+	model.set_overlay(overlay_material)
+	return true
+
+
+func _release_enemy_models() -> void:
+	for key: Enemy in animated_enemies.keys():
+		if key in enemies:
+			continue
+		var model: BrambleEnemyVisual = animated_enemies[key]
+		model.release()
+		var pool: Array = enemy_model_pool[key.kind]
+		pool.append(model)
+		animated_enemies.erase(key)
+
+
+func _enemy_overlay(color: Color) -> StandardMaterial3D:
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = color
+	return material
 
 
 func _sync_pickups_and_shots() -> void:

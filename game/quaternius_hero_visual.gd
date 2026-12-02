@@ -9,9 +9,11 @@ const DEATH: String = "female_death"
 var animator: AnimationPlayer
 var clips: Dictionary[String, StringName] = {}
 var active_clip: String = ""
+var cast_contact: float = 0.0
 
 
-func load_model(path: String) -> bool:
+func load_model(path: String, clip_names: Dictionary[String, String] = {}, model_scale: float = 0.36, release_frame: float = 0.0) -> bool:
+	clips.clear()
 	var model: Node3D
 	if ResourceLoader.exists(path, "PackedScene"):
 		var scene: PackedScene = load(path) as PackedScene
@@ -33,13 +35,15 @@ func load_model(path: String) -> bool:
 	for imported_name: String in animator.get_animation_list():
 		var normalized: String = imported_name.to_lower()
 		for suffix: String in [IDLE, RUN, CAST, DASH, DEATH]:
-			if normalized.ends_with(suffix):
+			var expected_name: String = clip_names.get(suffix, suffix)
+			if normalized.ends_with(expected_name):
 				clips[suffix] = StringName(imported_name)
 	if clips.size() != 5:
 		animator = null
 		model.free()
 		return false
-	model.scale = Vector3.ONE * 0.36
+	model.scale = Vector3.ONE * model_scale
+	cast_contact = release_frame
 	model.rotation.y = PI
 	add_child(model)
 	animator.get_animation(clips[IDLE]).loop_mode = Animation.LOOP_LINEAR
@@ -54,7 +58,7 @@ func sync_pose(moving: bool, casting: bool, dashing: bool, fallen: bool) -> void
 	elif dashing:
 		_play(DASH, 0.27)
 	elif casting:
-		_play(CAST, 0.33)
+		_play(CAST, 0.33, cast_contact)
 	elif active_clip not in [DASH, CAST] or not animator.is_playing():
 		_play(RUN if moving else IDLE)
 
@@ -63,10 +67,20 @@ func set_animating(value: bool) -> void:
 	animator.speed_scale = 1.0 if value else 0.0
 
 
-func _play(clip: String, duration: float = 0.0) -> void:
+func play_defeat() -> void:
+	animator.speed_scale = 1.0
+	animator.get_animation(clips[DEATH]).loop_mode = Animation.LOOP_NONE
+	_play(DEATH, 1.15)
+	await animator.animation_finished
+
+
+func _play(clip: String, duration: float = 0.0, start_time: float = 0.0) -> void:
 	if clip == active_clip:
 		return
 	active_clip = clip
 	var name_in_model: StringName = clips[clip]
-	var speed: float = animator.get_animation(name_in_model).length / duration if duration > 0.0 else 1.0
-	animator.play(name_in_model, 0.06, speed)
+	var length: float = animator.get_animation(name_in_model).length
+	var speed: float = (length - start_time) / duration if duration > 0.0 else 1.0
+	animator.play(name_in_model, 0.025 if start_time > 0.0 else 0.06, speed)
+	if start_time > 0.0:
+		animator.seek(start_time, true)
