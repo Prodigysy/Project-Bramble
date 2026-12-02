@@ -221,6 +221,7 @@ var spore_traps: SporeTraps = SporeTraps.new(GroveMap.NESTS[GroveEncounters.Dist
 var rng := RandomNumberGenerator.new()
 var stage: Stage = Stage.GROVE
 var menu: Menu = Menu.HOME
+var run_started: bool = false
 var default_auto_aim: bool = true
 var fullscreen: bool = false
 var settings_from_pause: bool = false
@@ -361,9 +362,8 @@ func _ready() -> void:
 		_show_home()
 
 
-func _reset(select_hero: bool) -> void:
-	if select_hero:
-		get_tree().root.set_meta(SELECT_HERO_ON_RELOAD, true)
+func _reset() -> void:
+	get_tree().root.set_meta(SELECT_HERO_ON_RELOAD, true)
 	get_tree().reload_current_scene()
 
 
@@ -512,13 +512,18 @@ func _pause() -> void:
 
 func _choose(index: int) -> void:
 	if menu == Menu.RESULT:
-		_reset(index == 0)
+		if index == 0:
+			_reset()
+		else:
+			_show_home()
 		return
 	if menu == Menu.PAUSE and index > 0:
 		if index == 1:
 			_show_settings()
+		elif index == 2:
+			_reset()
 		else:
-			_reset(index == 2)
+			_show_home()
 		return
 	if menu == Menu.HISTORY:
 		if index == run_history.runs.size():
@@ -539,7 +544,10 @@ func _choose(index: int) -> void:
 	if menu == Menu.HOME:
 		match index:
 			0:
-				_show_hero_selection()
+				if run_started:
+					_reset()
+				else:
+					_show_hero_selection()
 			1:
 				_show_glossary(0)
 			2:
@@ -578,6 +586,7 @@ func _choose(index: int) -> void:
 		if index == Heroes.profiles.size():
 			_show_home()
 			return
+		run_started = true
 		hero = Heroes.Kind.values()[index]
 		hero_data = Heroes.profile(hero)
 		max_hp = hero_data.health

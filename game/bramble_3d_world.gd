@@ -105,6 +105,7 @@ func _build_portal() -> void:
 		if arch != null and field != null:
 			var assembly: Node3D = Node3D.new()
 			assembly.name = "PortalModel"
+			assembly.rotation_degrees.y = -25.0
 			assembly.scale = Vector3.ONE * 0.8
 			mount.add_child(assembly)
 			assembly.add_child(arch.instantiate())
