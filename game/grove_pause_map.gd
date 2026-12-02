@@ -39,16 +39,18 @@ func _draw() -> void:
 	if scale_factor <= 0.0:
 		return
 	var chart: Rect2 = Rect2((size - GroveMap.BOUNDS.size * scale_factor) * 0.5, GroveMap.BOUNDS.size * scale_factor)
+	if not compact and player_in_grove:
+		chart.position = size * 0.5 - (player_position - GroveMap.BOUNDS.position) * scale_factor
 	if compact:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#10151ee0"))
-	draw_rect(chart, Color("#283833") if compact else Color("#14282224"))
-	var channel_color: Color = Color("#5783a290") if compact else Color("#5783a24a")
+	draw_rect(chart, Color("#283833") if compact else Color("#1428221b"))
+	var channel_color: Color = Color("#5783a290") if compact else Color("#5783a23b")
 	draw_rect(Rect2(_point(GroveMap.CHANNEL.position, chart, scale_factor), GroveMap.CHANNEL.size * scale_factor), channel_color)
 	for bridge: Rect2 in GroveMap.BRIDGES:
 		var bridge_box: Rect2 = Rect2(_point(bridge.position, chart, scale_factor), bridge.size * scale_factor)
-		draw_rect(bridge_box, Color("#a17a558f") if compact else Color("#a17a5550"))
-		draw_rect(bridge_box, Color("#d9ac7d"), false, 1.0)
-	draw_rect(chart, Color("#b6cbb8") if compact else Color("#b6cbb89c"), false, 1.0 if compact else 2.0)
+		draw_rect(bridge_box, Color("#a17a558f") if compact else Color("#a17a5540"))
+		draw_rect(bridge_box, Color("#d9ac7d") if compact else Color("#d9ac7dd4"), false, 1.0)
+	draw_rect(chart, Color("#b6cbb8") if compact else Color("#b6cbb87d"), false, 1.0 if compact else 2.0)
 
 	for index: int in district_remaining.size():
 		var district: Dictionary = GroveMap.NESTS[index]
@@ -57,7 +59,7 @@ func _draw() -> void:
 		var progress: int = mini(district_remaining[index], 0) if portal_open else district_remaining[index]
 		var accent: Color = district_color(progress)
 		if not compact:
-			draw_circle(center, 29.0, Color(accent, 0.07), true, -1.0, true)
+			draw_circle(center, 29.0, Color(accent, 0.055), true, -1.0, true)
 		var caption: String = district.name
 		if progress < 0:
 			caption += " · зачищено"
@@ -100,7 +102,7 @@ func _point(position: Vector2, chart: Rect2, scale_factor: float) -> Vector2:
 
 func _marker(point: Vector2, symbol: String, accent: Color, caption: String) -> void:
 	var radius: float = 6.5 if compact else 11.0
-	draw_circle(point, radius, Color("#151822"), true, -1.0, true)
+	draw_circle(point, radius, Color("#151822") if compact else Color("#151822d9"), true, -1.0, true)
 	draw_arc(point, radius, 0.0, TAU, 24, accent, 1.5, true)
 	var font: Font = ThemeDB.fallback_font
 	var label_size: int = 9 if compact else 13
@@ -110,5 +112,5 @@ func _marker(point: Vector2, symbol: String, accent: Color, caption: String) -> 
 		var caption_size: int = 16
 		var caption_width: float = font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_size).x
 		var origin: Vector2 = point + Vector2(-caption_width * 0.5, 30.0)
-		draw_string_outline(font, origin, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_size, 5, Color("#10151ed9"))
+		draw_string_outline(font, origin, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_size, 5, Color("#10151eb8"))
 		draw_string(font, origin, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, caption_size, accent)
