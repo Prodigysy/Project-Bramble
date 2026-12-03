@@ -65,6 +65,7 @@ var enemy_model_pool: Dictionary[int, Array] = {}
 var unavailable_enemy_models: Array[Foe] = []
 var enemy_hit_overlay: StandardMaterial3D
 var enemy_ward_overlay: StandardMaterial3D
+var crawler_pack_overlay: ShaderMaterial = ShaderMaterial.new()
 var shot_visuals: Array[MeshInstance3D] = []
 var gem_visuals: Array[MeshInstance3D] = []
 var actor_body: MeshInstance3D
@@ -104,6 +105,7 @@ func _setup_world() -> void:
 	world.add_child(animated_enemy_root)
 	enemy_hit_overlay = _enemy_overlay(Color(1.0, 0.95, 0.78, 0.58))
 	enemy_ward_overlay = _enemy_overlay(Color(0.62, 0.58, 0.91, 0.28))
+	crawler_pack_overlay.shader = preload("res://game/crawler_pack_glow.gdshader")
 
 	world.add_child(actor)
 	world.add_prop(actor, world.disc_mesh, Vector3(0.0, 0.025, 0.0), Vector3(0.85, 0.04, 0.85), Color("#26323a"))
@@ -302,7 +304,8 @@ func _sync_enemies() -> void:
 	for index: int in enemies.size():
 		var enemy: Enemy = enemies[index]
 		var visual: MeshInstance3D = enemy_visuals[index]
-		if _sync_enemy_model(enemy):
+		var pack_guard: bool = enemy.kind == Foe.CRAWLER and _crawler_in_pack(enemy)
+		if _sync_enemy_model(enemy, pack_guard):
 			visual.hide()
 			continue
 		var diameter: float = enemy.radius * WORLD_SCALE * 2.0
@@ -333,9 +336,10 @@ func _sync_enemies() -> void:
 		elif _is_protected(enemy):
 			color = Color("#9e9ddd")
 		visual.material_override = world.material_for(color)
+		visual.material_overlay = crawler_pack_overlay if pack_guard and enemy.flash <= 0.0 else null
 
 
-func _sync_enemy_model(enemy: Enemy) -> bool:
+func _sync_enemy_model(enemy: Enemy, pack_guard: bool) -> bool:
 	if not ENEMY_MODELS.has(enemy.kind) or enemy.kind in unavailable_enemy_models:
 		return false
 	var spot: Vector3 = PrototypeWorld.ground_point(enemy.pos)
@@ -361,7 +365,13 @@ func _sync_enemy_model(enemy: Enemy) -> bool:
 	):
 		facing = enemy.attack_direction
 	model.sync_pose(spot, facing, enemy.windup, enemy.charge_left, enemy.bite_sequence)
-	var overlay_material: Material = enemy_hit_overlay if enemy.flash > 0.0 else (enemy_ward_overlay if _is_protected(enemy) else null)
+	var overlay_material: Material = null
+	if enemy.flash > 0.0:
+		overlay_material = enemy_hit_overlay
+	elif pack_guard:
+		overlay_material = crawler_pack_overlay
+	elif _is_protected(enemy):
+		overlay_material = enemy_ward_overlay
 	model.set_overlay(overlay_material)
 	return true
 

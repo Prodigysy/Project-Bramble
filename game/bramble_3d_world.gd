@@ -10,6 +10,16 @@ const WET_PATH: Color = Color("#51584b")
 const ALTAR_PATH: Color = Color("#5a5546")
 const GREENHOUSE_PATH: Color = Color("#505b56")
 const PORTAL_PATH: Color = Color("#514d58")
+const GROVE_OAK: PackedScene = preload("res://art/environment/grove/tree_oak_dark.glb")
+const GROVE_TREE: PackedScene = preload("res://art/environment/grove/tree_detailed_dark.glb")
+const OLD_STUMP: PackedScene = preload("res://art/environment/grove/stump_old.glb")
+const SPLIT_TRUNK: PackedScene = preload("res://art/environment/grove/stump_oldTall.glb")
+const MOSSY_ROCK: PackedScene = preload("res://art/environment/grove/rock_largeA.glb")
+const SPORE_CLUSTER: PackedScene = preload("res://art/environment/grove/mushroom_tanGroup.glb")
+const GREENHOUSE_FLOWERS: PackedScene = preload("res://art/environment/grove/flower_purpleB.glb")
+const STONE_ALTAR: PackedScene = preload("res://art/environment/grove/altar-stone.glb")
+const OFFERING_BOWL: PackedScene = preload("res://art/environment/grove/detail-bowl.glb")
+const GLASS_LANTERN: PackedScene = preload("res://art/environment/grove/lantern-glass.glb")
 const ROYAL_DAIS = preload("res://art/environment/throne/royal_dais.glb")
 const BRIAR_THRONE = preload("res://art/environment/throne/briar_throne.glb")
 const ROSE_WINDOW = preload("res://art/environment/throne/rose_window.glb")
@@ -30,11 +40,13 @@ const PORTAL_ARCH_PATH: String = "res://game/models/props/portal-arch-v2.glb"
 const PORTAL_FIELD_PATH: String = "res://game/models/props/portal_field-v2.tscn"
 const PORTAL_FIELD_MESH_PATH: String = "res://game/models/props/portal_field-v2.glb"
 
+static var portal_arch_scene: PackedScene
+static var portal_field_scene: PackedScene
+
 var box_mesh: BoxMesh = BoxMesh.new()
 var disc_mesh: CylinderMesh = CylinderMesh.new()
 var gem_mesh: PrismMesh = PrismMesh.new()
 var branch_mesh: CylinderMesh = CylinderMesh.new()
-var cap_mesh: CylinderMesh = CylinderMesh.new()
 var grove_3d: Node3D = Node3D.new()
 var throne_3d: Node3D = Node3D.new()
 var grove_mounts: Node3D = Node3D.new()
@@ -61,10 +73,6 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 	branch_mesh.bottom_radius = 0.5
 	branch_mesh.height = 1.0
 	branch_mesh.radial_segments = 7
-	cap_mesh.top_radius = 0.28
-	cap_mesh.bottom_radius = 0.5
-	cap_mesh.height = 1.0
-	cap_mesh.radial_segments = 10
 
 	var lighting: WorldEnvironment = WorldEnvironment.new()
 	lighting.environment = Environment.new()
@@ -100,16 +108,18 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 func _build_portal() -> void:
 	var mount: Marker3D = _add_marker(grove_mounts, "PortalFrame", ground_point(GroveMap.PORTAL, -0.02))
 	if ResourceLoader.exists(PORTAL_ARCH_PATH, "PackedScene") and ResourceLoader.exists(PORTAL_FIELD_MESH_PATH, "PackedScene"):
-		var arch: PackedScene = load(PORTAL_ARCH_PATH) as PackedScene
-		var field: PackedScene = load(PORTAL_FIELD_PATH) as PackedScene
-		if arch != null and field != null:
+		if portal_arch_scene == null:
+			portal_arch_scene = load(PORTAL_ARCH_PATH) as PackedScene
+		if portal_field_scene == null:
+			portal_field_scene = load(PORTAL_FIELD_PATH) as PackedScene
+		if portal_arch_scene != null and portal_field_scene != null:
 			var assembly: Node3D = Node3D.new()
 			assembly.name = "PortalModel"
 			assembly.rotation_degrees.y = -25.0
 			assembly.scale = Vector3.ONE * 0.8
 			mount.add_child(assembly)
-			assembly.add_child(arch.instantiate())
-			portal_light = field.instantiate() as Node3D
+			assembly.add_child(portal_arch_scene.instantiate())
+			portal_light = portal_field_scene.instantiate() as Node3D
 			portal_light.hide()
 			assembly.add_child(portal_light)
 			return
@@ -376,10 +386,7 @@ func _build_roots(center: Vector2) -> void:
 	var stump: Vector2 = center + Vector2(-66.0, -148.0)
 	var bark: Color = Color("#594c42")
 	var wet_bark: Color = Color("#45463b")
-	var crown: Vector3 = ground_point(stump + Vector2(-9.0, -11.0), 1.96)
-	_add_beam(branch_mesh, ground_point(stump), crown, 0.96, bark)
-	_add_beam(branch_mesh, crown - Vector3(0.0, 0.47, 0.0), crown + Vector3(0.49, 0.48, 0.16), 0.21, bark)
-	_add_beam(branch_mesh, crown - Vector3(0.0, 0.66, 0.0), crown + Vector3(-0.58, 0.08, -0.42), 0.29, wet_bark)
+	_add_grove_model(SPLIT_TRUNK, stump, 3.1, -0.5)
 
 	var spreads: Array[Vector2] = [Vector2(-85.0, 42.0), Vector2(78.0, -30.0), Vector2(96.0, 49.0), Vector2(-47.0, -64.0)]
 	for offset: Vector2 in spreads:
@@ -388,7 +395,7 @@ func _build_roots(center: Vector2) -> void:
 		_add_beam(branch_mesh, joint, ground_point(stump + offset), 0.24, wet_bark)
 		_add_beam(branch_mesh, joint, ground_point(stump + offset * 0.76 + offset.orthogonal() * 0.27), 0.14, bark)
 	var gravel: Vector2 = center + Vector2(-155.0, 102.0)
-	_add_rubble(gravel, Color("#56655b"))
+	_add_rubble(gravel)
 
 
 func _build_greenhouse(center: Vector2) -> void:
@@ -427,29 +434,21 @@ func _build_greenhouse(center: Vector2) -> void:
 				var shoulder: Vector3 = foot + Vector3(-side * 0.14, 0.97, 0.0)
 				_add_beam(box_mesh, foot, shoulder, 0.12, metal)
 				_add_beam(box_mesh, shoulder, shoulder + Vector3(-side * 0.57, 0.52, 0.0), 0.10, metal)
-		_add_rubble(center + Vector2(side * 203.0, 80.0), stone)
+		_add_rubble(center + Vector2(side * 203.0, 80.0))
 		var bed: Vector2 = center + Vector2(side * 109.0, -161.0)
 		add_prop(grove_3d, box_mesh, ground_point(bed, 0.049), Vector3(1.50, 0.13, 0.59), stone)
 		add_prop(grove_3d, box_mesh, ground_point(bed, 0.108), Vector3(1.26, 0.032, 0.44), Color("#445848"))
-		_add_beam(branch_mesh, ground_point(bed + Vector2(-27.0, -4.0), 0.14), ground_point(bed + Vector2(42.0, 9.0), 0.03), 0.15, Color("#505444"))
+		_add_grove_model(GREENHOUSE_FLOWERS, bed, 1.65, side * 0.7, 0.125)
 	_add_greenhouse_entrance(center)
 
 
 func _add_greenhouse_entrance(center: Vector2) -> void:
-	var amber: StandardMaterial3D = StandardMaterial3D.new()
-	amber.albedo_color = Color("#c78243")
-	amber.emission_enabled = true
-	amber.emission = Color("#e6a85d")
-	amber.emission_energy_multiplier = 0.26
 	for side: float in [-1.0, 1.0]:
 		var point: Vector2 = center + Vector2(side * 50.0, 108.0)
 		var mount_name: String = "LanternWest" if side < 0.0 else "LanternEast"
 		_add_marker(grove_mounts, mount_name, ground_point(point, 0.45) + Vector3(0.0, 0.0, 0.15))
 		add_prop(grove_3d, box_mesh, ground_point(point, 0.21), Vector3(0.34, 0.42, 0.34), Color("#62635c"))
-		add_prop(grove_3d, box_mesh, ground_point(point, 0.45), Vector3(0.30, 0.10, 0.30), Color("#514a40"))
-		var glass: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(point, 0.56), Vector3(0.20, 0.14, 0.20), amber.albedo_color)
-		glass.material_override = amber
-		add_prop(grove_3d, box_mesh, ground_point(point, 0.67), Vector3(0.25, 0.08, 0.25), Color("#514a40"))
+		_add_grove_model(GLASS_LANTERN, point, 0.95, side * 0.25, 0.42)
 
 
 func _build_spore_garden(center: Vector2) -> void:
@@ -460,24 +459,14 @@ func _build_spore_garden(center: Vector2) -> void:
 	for offset: Vector2 in groves:
 		var clump: Vector2 = center + offset
 		add_prop(grove_3d, disc_mesh, ground_point(clump, -0.009), Vector3(1.74, 0.036, 1.06), Color("#474c4b"))
-		_add_mushroom(clump, 0.74, 0.89, Color("#675667"))
-		_add_mushroom(clump + Vector2(29.0, 10.0), 0.39, 0.53, Color("#746176"))
-		_add_mushroom(clump + Vector2(-26.0, 16.0), 0.28, 0.43, Color("#5c515f"))
-		_add_rubble(clump + Vector2(21.0, -26.0), Color("#555a53"))
+		_add_grove_model(SPORE_CLUSTER, clump, 3.1, offset.angle())
+		_add_grove_model(SPORE_CLUSTER, clump + Vector2(29.0, 10.0), 1.75, -offset.angle())
+		_add_rubble(clump + Vector2(21.0, -26.0))
 
 
-func _add_mushroom(point: Vector2, height: float, width: float, color: Color) -> void:
-	var stem: Color = Color("#666051")
-	_add_beam(branch_mesh, ground_point(point), ground_point(point + Vector2(5.0, 0.0), height), width * 0.26, stem)
-	add_prop(grove_3d, cap_mesh, ground_point(point + Vector2(5.0, 0.0), height), Vector3(width, width * 0.34, width), color)
-
-
-func _add_rubble(point: Vector2, color: Color) -> void:
-	for index: int in 3:
-		var size: float = 0.46 - float(index) * 0.10
-		var piece: Vector2 = point + Vector2(float(index - 1) * 21.0, float(index % 2) * 11.0)
-		var rock: MeshInstance3D = add_prop(grove_3d, gem_mesh, ground_point(piece, size * 0.16), Vector3(size, size * 0.42, size * 0.78), color)
-		rock.rotation.y = float(index) * 1.4
+func _add_rubble(point: Vector2) -> void:
+	_add_grove_model(MOSSY_ROCK, point, 0.78, point.angle())
+	_add_grove_model(MOSSY_ROCK, point + Vector2(24.0, 11.0), 0.42, 1.4)
 
 
 func _add_beam(mesh: Mesh, start: Vector3, finish: Vector3, width: float, color: Color, parent: Node3D = null) -> void:
@@ -519,15 +508,9 @@ func _build_altar_plaza() -> void:
 
 func _detail_harvest_altar() -> void:
 	_add_marker(grove_mounts, "HarvestAltar", ground_point(GroveMap.ALTAR, 0.02))
-	_add_marker(grove_mounts, "HarvestAltarBowl", ground_point(GroveMap.ALTAR, 0.28))
-	var stone: Color = Color("#71695c")
-	var bronze: Color = Color("#998464")
-	var basin: Color = Color("#4e3c4e")
-	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.10), Vector3(1.55, 0.16, 1.55), stone)
-	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.23), Vector3(0.83, 0.18, 0.83), stone)
-	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.36), Vector3(1.18, 0.16, 1.18), basin)
-	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.44), Vector3(1.28, 0.06, 1.28), bronze)
-	add_prop(grove_3d, disc_mesh, ground_point(GroveMap.ALTAR, 0.474), Vector3(0.98, 0.015, 0.98), basin)
+	_add_marker(grove_mounts, "HarvestAltarBowl", ground_point(GroveMap.ALTAR, 0.70))
+	_add_grove_model(STONE_ALTAR, GroveMap.ALTAR, 1.35, 0.0, 0.046)
+	_add_grove_model(OFFERING_BOWL, GroveMap.ALTAR + Vector2(14.0, -14.0), 2.8, 0.0, 0.704)
 
 	for index: int in 8:
 		var angle: float = PI * 0.125 + TAU * float(index) / 8.0
@@ -645,32 +628,36 @@ func _make_scenery() -> void:
 	var scenery_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	scenery_rng.seed = 731
 	var bounds: Rect2 = GroveMap.BOUNDS
-	var foliage: Array[Color] = [Color("#40534a"), Color("#485f53"), Color("#3c514a")]
-	var bark: Color = Color("#4c4540")
-	var undergrowth: Color = Color("#3c5147")
 	for side: float in [-1.0, 1.0]:
 		for column: int in 10:
 			var spot: Vector2 = Vector2(bounds.position.x + 114.0 + float(column) * 247.0, bounds.get_center().y + side * 623.0)
 			spot += Vector2(scenery_rng.randf_range(-27.0, 27.0), scenery_rng.randf_range(-26.0, 22.0))
 			if spot.x > GroveMap.CHANNEL.position.x - 76.0 and spot.x < GroveMap.CHANNEL.end.x + 76.0:
 				continue
-			_add_tree_group(spot, side, foliage[column % foliage.size()], bark, undergrowth)
+			_add_tree_group(spot, side, column)
 		for row: int in 5:
 			var spot: Vector2 = Vector2(bounds.get_center().x + side * 1140.0, bounds.position.y + 205.0 + float(row) * 231.0)
 			spot.x += scenery_rng.randf_range(-26.0, 26.0)
-			_add_tree_group(spot, -side, foliage[row % foliage.size()], bark, undergrowth)
+			_add_tree_group(spot, -side, row)
 
 
-func _add_tree_group(point: Vector2, side: float, foliage: Color, bark: Color, undergrowth: Color) -> void:
-	add_prop(grove_3d, disc_mesh, ground_point(point, -0.019), Vector3(2.7, 0.025, 2.2), undergrowth)
-	for index: int in 2:
-		var offset: Vector2 = Vector2(-29.0, 8.0) if index == 0 else Vector2(26.0, -21.0)
-		var base: Vector2 = point + offset * Vector2(1.0, side)
-		var height: float = 1.28 if index == 0 else 0.91
-		var crown: Vector3 = ground_point(base + offset * 0.12, height)
-		_add_beam(branch_mesh, ground_point(base), crown, 0.25, bark)
-		var tree_top: MeshInstance3D = add_prop(grove_3d, gem_mesh, crown + Vector3(0.0, 0.16, 0.0), Vector3(0.9, height, 0.83), foliage)
-		tree_top.rotation.y = side * (0.5 + float(index))
+func _add_tree_group(point: Vector2, side: float, index: int) -> void:
+	add_prop(grove_3d, disc_mesh, ground_point(point, -0.019), Vector3(2.7, 0.025, 2.2), Color("#3c5147"))
+	var yaw: float = side * float(index) * 0.83
+	_add_grove_model(GROVE_OAK, point + Vector2(-29.0, side * 8.0), 1.7, yaw)
+	var second: Vector2 = point + Vector2(26.0, -side * 21.0)
+	if index % 4 == 2:
+		_add_grove_model(OLD_STUMP, second, 1.9, yaw)
+	else:
+		_add_grove_model(GROVE_TREE, second, 1.12, yaw + 1.2)
+
+
+func _add_grove_model(scene: PackedScene, point: Vector2, size: float, yaw: float, elevation: float = 0.0) -> void:
+	var model: Node3D = scene.instantiate() as Node3D
+	model.position = ground_point(point, elevation)
+	model.rotation.y = yaw
+	model.scale = Vector3.ONE * size
+	grove_3d.add_child(model)
 
 
 func _ground_box(parent: Node3D, area: Rect2, elevation: float, thickness: float, color: Color) -> void:

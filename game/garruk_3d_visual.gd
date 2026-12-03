@@ -12,6 +12,9 @@ const RAM: StringName = &"Dodge_Forward"
 const DEATH: StringName = &"Death_A"
 const UNUSED_PROPS: Array[String] = ["1H_Axe", "1H_Axe_Offhand", "Barbarian_Round_Shield", "Mug"]
 
+static var warrior_idle_scene: PackedScene
+static var warrior_run_animation: Animation
+
 var animator: AnimationPlayer
 var clip: StringName = &""
 var warrior_model: Node3D
@@ -48,10 +51,13 @@ func _ready() -> void:
 
 
 func _load_warrior(path: String) -> Node3D:
-	if ResourceLoader.exists(path, "PackedScene"):
-		var scene: PackedScene = load(path) as PackedScene
-		if scene != null:
-			return scene.instantiate() as Node3D
+	var scene: PackedScene = warrior_idle_scene if path == WARRIOR_IDLE_PATH else null
+	if scene == null and ResourceLoader.exists(path, "PackedScene"):
+		scene = load(path) as PackedScene
+		if path == WARRIOR_IDLE_PATH:
+			warrior_idle_scene = scene
+	if scene != null:
+		return scene.instantiate() as Node3D
 	if not FileAccess.file_exists(path):
 		return null
 	var document: GLTFDocument = GLTFDocument.new()
@@ -66,21 +72,21 @@ func _setup_warrior_animation(warrior: Node3D) -> bool:
 	var idle: StringName = _find_warrior_clip(player, "Idle_12")
 	if idle == &"":
 		return false
-	var run_model: Node3D = _load_warrior(WARRIOR_RUN_PATH)
-	if run_model == null:
-		return false
-	var run_player: AnimationPlayer = _find_warrior_player(run_model)
-	var run_name: StringName = _find_warrior_clip(run_player, "run_fast_10_inplace")
-	var run: Animation
-	if run_name != &"":
-		run = run_player.get_animation(run_name).duplicate() as Animation
-	run_model.free()
-	if run == null:
-		return false
+	if warrior_run_animation == null:
+		var run_model: Node3D = _load_warrior(WARRIOR_RUN_PATH)
+		if run_model == null:
+			return false
+		var run_player: AnimationPlayer = _find_warrior_player(run_model)
+		var run_name: StringName = _find_warrior_clip(run_player, "run_fast_10_inplace")
+		if run_name != &"":
+			warrior_run_animation = run_player.get_animation(run_name).duplicate() as Animation
+		run_model.free()
+		if warrior_run_animation == null:
+			return false
+		warrior_run_animation.loop_mode = Animation.LOOP_LINEAR
 
 	var library: AnimationLibrary = AnimationLibrary.new()
-	run.loop_mode = Animation.LOOP_LINEAR
-	library.add_animation(&"Run", run)
+	library.add_animation(&"Run", warrior_run_animation)
 	if player.add_animation_library(&"locomotion", library) != OK:
 		return false
 	player.get_animation(idle).loop_mode = Animation.LOOP_LINEAR

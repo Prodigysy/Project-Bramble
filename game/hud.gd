@@ -109,6 +109,8 @@ class BuildRow extends HBoxContainer:
 		return panel
 
 
+static var ui_textures: Dictionary[String, Texture2D] = {}
+
 var status := Control.new()
 var hero_name := Label.new()
 var health_text := Label.new()
@@ -894,15 +896,18 @@ func _hero_portrait(data: Heroes.Profile, square: bool = false) -> AtlasTexture:
 
 
 func _load_ui_texture(path: String) -> Texture2D:
-	var texture: Texture2D
-	if ResourceLoader.exists(path, "Texture2D"):
-		texture = load(path) as Texture2D
+	var texture: Texture2D = ui_textures.get(path)
 	if texture != null:
 		return texture
-	var bitmap: Image = Image.load_from_file(path)
-	if bitmap == null or bitmap.is_empty():
-		return null
-	return ImageTexture.create_from_image(bitmap)
+	if ResourceLoader.exists(path, "Texture2D"):
+		texture = load(path) as Texture2D
+	if texture == null:
+		var bitmap: Image = Image.load_from_file(path)
+		if bitmap == null or bitmap.is_empty():
+			return null
+		texture = ImageTexture.create_from_image(bitmap)
+	ui_textures[path] = texture
+	return texture
 
 
 func _add_hero_ability(card: VBoxContainer, caption: String, description: String) -> void:

@@ -6,6 +6,8 @@ const CAST: String = "female_punch"
 const DASH: String = "female_runningjump"
 const DEATH: String = "female_death"
 
+static var model_scenes: Dictionary[String, PackedScene] = {}
+
 var animator: AnimationPlayer
 var clips: Dictionary[String, StringName] = {}
 var active_clip: String = ""
@@ -15,10 +17,11 @@ var cast_contact: float = 0.0
 func load_model(path: String, clip_names: Dictionary[String, String] = {}, model_scale: float = 0.36, release_frame: float = 0.0) -> bool:
 	clips.clear()
 	var model: Node3D
-	if ResourceLoader.exists(path, "PackedScene"):
-		var scene: PackedScene = load(path) as PackedScene
-		if scene != null:
-			model = scene.instantiate() as Node3D
+	var scene: PackedScene = model_scenes.get(path)
+	if scene == null and ResourceLoader.exists(path, "PackedScene"):
+		scene = load(path) as PackedScene
+	if scene != null:
+		model = scene.instantiate() as Node3D
 	if model == null:
 		var document: GLTFDocument = GLTFDocument.new()
 		var state: GLTFState = GLTFState.new()
@@ -42,6 +45,8 @@ func load_model(path: String, clip_names: Dictionary[String, String] = {}, model
 		animator = null
 		model.free()
 		return false
+	if scene != null:
+		model_scenes[path] = scene
 	model.scale = Vector3.ONE * model_scale
 	cast_contact = release_frame
 	model.rotation.y = PI
