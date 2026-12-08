@@ -10,6 +10,7 @@ enum Menu {
 
 const GroveMap = preload("res://game/grove_map.gd")
 const GroveEncounters = preload("res://game/grove_encounters.gd")
+const GroveNavigation = preload("res://game/grove_navigation.gd")
 const CENTER := Vector2(640, 372)
 const HALF_SCREEN := Vector2(640, 360)
 const GROVE_ZOOM: float = 1.15
@@ -102,6 +103,7 @@ class Enemy:
 	var hp: float
 	var max_hp: float
 	var radius: float
+	var terrain_radius: float
 	var speed: float
 	var attack: float = 1.4
 	var flash: float
@@ -131,6 +133,10 @@ class Enemy:
 	var district := -1
 	var district_objective := false
 	var healing_barrel := false
+	var route: PackedVector2Array = []
+	var route_index: int = 0
+	var route_goal: Vector2 = Vector2.ZERO
+	var route_retry_at: float = 0.0
 
 	func _init(type: Foe, origin: Vector2, health: float, size: float, pace: float) -> void:
 		kind = type
@@ -138,6 +144,7 @@ class Enemy:
 		hp = health
 		max_hp = health
 		radius = size
+		terrain_radius = 32.0 if type == Foe.GOLEM else size
 		speed = pace
 
 
@@ -229,9 +236,9 @@ var settings_from_pause: bool = false
 var player := GroveMap.SPAWN
 var grove_trunks: Array[Vector3] = []
 var active_root_obstacles: Array[Vector3] = []
-var grove_walls: Array[Rect2] = []
 var river_banks: Array[Rect2] = GroveMap.river_obstacles()
-var no_obstacles: Array[Vector3] = []
+var grove_walls: Array[Rect2] = river_banks
+var grove_navigation: GroveNavigation = GroveNavigation.new()
 var barrel_count := 0
 var aim := Vector2.RIGHT
 var dash_direction := Vector2.RIGHT
@@ -565,6 +572,8 @@ func _choose(index: int) -> void:
 				_show_settings()
 			3:
 				_show_history()
+			4:
+				get_tree().quit()
 		return
 	if menu == Menu.GLOSSARY:
 		if index == Glossary.SECTIONS.size():
@@ -787,8 +796,7 @@ func _update_player(delta: float) -> void:
 				var away := offset.normalized() if offset != Vector2.ZERO else Vector2.DOWN
 				player = pillars[index] + away * 36.0
 	else:
-		var obstacles: Array[Vector3] = grove_trunks if active_root_obstacles.is_empty() else grove_trunks + active_root_obstacles
-		player = GroveMap.walk(previous, player, PLAYER_RADIUS, obstacles, grove_walls)
+		player = GroveMap.walk(previous, player, PLAYER_RADIUS, grove_navigation.circles, grove_walls)
 	if active_strip != null:
 		if dash_time > 0.0:
 			active_strip.end = player
@@ -1660,6 +1668,7 @@ func _update_grove(delta: float) -> void:
 		stage = Stage.PORTAL
 		grove_encounters.close()
 		active_root_obstacles.clear()
+		_refresh_grove_navigation()
 		for index in range(enemies.size() - 1, -1, -1):
 			if enemies[index].kind != Foe.BARREL:
 				enemies.remove_at(index)
@@ -1752,6 +1761,7 @@ func _spawn_district_foe(kind: GroveEncounters.Spawn, point: Vector2, district: 
 	enemy.district_objective = objective
 	if enemy.kind == Foe.ROOT:
 		active_root_obstacles.append(Vector3(point.x, point.y, enemy.radius))
+		_refresh_grove_navigation()
 
 
 func _spawn(kind: Foe, spot: Vector2) -> Enemy:
@@ -1779,7 +1789,8 @@ func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 	if stage == Stage.GROVE and wave_index == WAVES.size() - 1 and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER, Foe.GUARDIAN]:
 		enemy.speed *= 1.12
 	if stage in [Stage.GROVE, Stage.PORTAL] and enemy.kind not in [Foe.BARREL, Foe.ROOT]:
-		enemy.pos = GroveMap.bank_spawn(enemy.pos, enemy.radius, river_banks)
+		var bank: Vector2 = GroveMap.bank_spawn(enemy.pos, enemy.terrain_radius, river_banks)
+		enemy.pos = grove_navigation.spawn_position(bank, enemy.terrain_radius)
 	enemies.append(enemy)
 	return enemy
 
@@ -1875,11 +1886,34 @@ func _update_enemies(delta: float) -> void:
 			if stage == Stage.THRONE:
 				enemy.pos += direction * enemy.speed * pace * delta
 			else:
-				var pursuit: Vector2 = GroveMap.walking_target(enemy.pos, player, enemy.radius)
-				var step: Vector2 = enemy.pos.move_toward(pursuit, enemy.speed * pace * delta)
-				enemy.pos = GroveMap.walk(enemy.pos, step, enemy.radius, no_obstacles, river_banks)
+				_pursue_in_grove(enemy, enemy.speed * pace * delta)
 		if enemy.kind == Foe.GUARDIAN and distance < enemy.radius + PLAYER_RADIUS:
 			_hurt(12.0, "Столкновение с лозой-хранителем")
+
+
+func _pursue_in_grove(enemy: Enemy, stride: float) -> void:
+	if enemy.route_index < enemy.route.size() and enemy.route_goal.distance_squared_to(player) > 96.0 * 96.0:
+		enemy.route.clear()
+		enemy.route_index = 0
+	while enemy.route_index < enemy.route.size() and enemy.pos.distance_squared_to(enemy.route[enemy.route_index]) < 4.0:
+		enemy.route_index += 1
+	var pursuit: Vector2 = GroveMap.walking_target(enemy.pos, player, enemy.terrain_radius)
+	if enemy.route_index < enemy.route.size():
+		pursuit = enemy.route[enemy.route_index]
+	var previous: Vector2 = enemy.pos
+	var step: Vector2 = previous.move_toward(pursuit, stride)
+	enemy.pos = GroveMap.walk(previous, step, enemy.terrain_radius, grove_navigation.circles, grove_walls)
+	var requested: Vector2 = step - previous
+	if time >= enemy.route_retry_at and (enemy.pos - previous).dot(requested) < requested.length_squared() * 0.5:
+		enemy.route = grove_navigation.route(enemy.pos, player, enemy.terrain_radius)
+		enemy.route_index = 0
+		enemy.route_goal = player
+		enemy.route_retry_at = time + 0.45
+
+
+func _refresh_grove_navigation() -> void:
+	var circles: Array[Vector3] = grove_trunks if active_root_obstacles.is_empty() else grove_trunks + active_root_obstacles
+	grove_navigation.set_obstacles(circles, grove_walls)
 
 
 func _start_enemy_windup(enemy: Enemy, direction: Vector2, distance: float) -> bool:
@@ -1928,7 +1962,7 @@ func _update_rogach_charge(enemy: Enemy, delta: float) -> void:
 	var speed: float = lerpf(ROGACH_START_SPEED, ROGACH_END_SPEED, progress)
 	var previous: Vector2 = enemy.pos
 	var destination: Vector2 = previous + enemy.attack_direction * speed * step
-	enemy.pos = GroveMap.walk(previous, destination, enemy.radius, no_obstacles, river_banks)
+	enemy.pos = GroveMap.walk(previous, destination, enemy.terrain_radius, grove_navigation.circles, grove_walls)
 	if not enemy.charge_hit and _hit_segment(player, previous, enemy.pos, enemy.radius + PLAYER_RADIUS):
 		enemy.charge_hit = true
 		_hurt(24.0, "Таран Рогача")
@@ -2123,7 +2157,7 @@ func _push_small_foe(enemy: Enemy, motion: Vector2) -> void:
 	if stage == Stage.THRONE:
 		enemy.pos = CENTER + (enemy.pos + motion - CENTER).limit_length(THRONE_RADIUS - enemy.radius)
 	else:
-		enemy.pos = GroveMap.walk(enemy.pos, enemy.pos + motion, enemy.radius, no_obstacles, river_banks)
+		enemy.pos = GroveMap.walk(enemy.pos, enemy.pos + motion, enemy.terrain_radius, grove_navigation.circles, grove_walls)
 
 
 func _update_common_effects(delta: float) -> void:
@@ -2293,6 +2327,7 @@ func _reward(enemy: Enemy) -> void:
 		grove_encounters.report_objective_defeated(enemy.district, enemy.pos)
 	if enemy.kind == Foe.ROOT:
 		active_root_obstacles.erase(Vector3(enemy.pos.x, enemy.pos.y, enemy.radius))
+		_refresh_grove_navigation()
 		return
 	if mira_prologue != null:
 		mira_prologue.enemy_defeated(enemy.pos)
@@ -2723,8 +2758,6 @@ func _draw_heal_feedback(canvas: CanvasItem) -> void:
 
 
 func _draw_attack_feedback(canvas: CanvasItem, ground: Callable = Callable(), air: Callable = Callable()) -> void:
-	if stage == Stage.GROVE or stage == Stage.PORTAL:
-		spore_traps.draw(canvas, ground if ground.is_valid() else _project_position)
 	for shot: Shot in shots:
 		if shot.dart_effect:
 			AttackEffects.draw_dart(canvas, shot.pos, shot.velocity, shot.age, shot.critical, shot.secondary, air)

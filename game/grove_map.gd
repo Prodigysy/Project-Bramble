@@ -73,6 +73,19 @@ static func bank_spawn(point: Vector2, radius: float, banks: Array[Rect2]) -> Ve
 	return point
 
 
+static func can_stand(point: Vector2, radius: float, circles: Array[Vector3], walls: Array[Rect2]) -> bool:
+	if not BOUNDS.grow(-radius + 0.02).has_point(point):
+		return false
+	for wall: Rect2 in walls:
+		if wall.grow(radius - 0.02).has_point(point):
+			return false
+	for circle: Vector3 in circles:
+		var clearance: float = radius + circle.z - 0.02
+		if point.distance_squared_to(Vector2(circle.x, circle.y)) < clearance * clearance:
+			return false
+	return true
+
+
 static func walk(start: Vector2, target: Vector2, radius: float, circles: Array[Vector3], walls: Array[Rect2]) -> Vector2:
 	if start == target:
 		return start
@@ -82,10 +95,12 @@ static func walk(start: Vector2, target: Vector2, radius: float, circles: Array[
 	var point: Vector2 = start
 	for index: int in steps:
 		var next: Vector2 = (point + step).clamp(bounds.position, bounds.end)
+		var obstructed: bool = false
 		for circle: Vector3 in circles:
 			var center: Vector2 = Vector2(circle.x, circle.y)
 			var clearance: float = radius + circle.z
 			if next.distance_squared_to(center) < clearance * clearance:
+				obstructed = true
 				var normal: Vector2 = center.direction_to(next)
 				if normal == Vector2.ZERO:
 					normal = -step.normalized()
@@ -95,7 +110,9 @@ static func walk(start: Vector2, target: Vector2, radius: float, circles: Array[
 			if next.x <= expanded.position.x or next.x >= expanded.end.x or next.y <= expanded.position.y or next.y >= expanded.end.y:
 				continue
 			next = _stop_at_wall(point, next, expanded)
-		point = next
+			obstructed = true
+		if not obstructed or can_stand(next, radius, circles, walls):
+			point = next
 	return point
 
 

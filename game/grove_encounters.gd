@@ -15,7 +15,7 @@ const GARDEN_DURATION := 14.0
 const PULSE_RADIUS := 65.0
 const PULSE_PERIOD := 1.65
 const PULSE_WARNING := 0.82
-const PULSE_FLASH := 0.22
+const PULSE_CLOUD_DURATION: float = 1.10
 const PULSE_OFFSETS := [
 	Vector2(-62, -33), Vector2(60, 32), Vector2(18, -66),
 	Vector2(-23, 67), Vector2(72, -24), Vector2(-70, 22),
@@ -28,13 +28,14 @@ var open := true
 var garden_hold := 0.0
 var pulse_timer := 0.0
 var pulse_index := 0
-var flash_left := 0.0
-var flash_position := Vector2.ZERO
+var cloud_left: float = 0.0
+var cloud_position: Vector2 = Vector2.ZERO
 
 
 func advance(delta: float, player: Vector2, player_radius: float) -> void:
 	if not open:
 		return
+	cloud_left = maxf(0.0, cloud_left - delta)
 	for index in GroveMap.NESTS.size():
 		if remaining[index] == 0 and player.distance_squared_to(GroveMap.NESTS[index].position) <= RADIUS * RADIUS:
 			_activate(index)
@@ -44,6 +45,7 @@ func advance(delta: float, player: Vector2, player_radius: float) -> void:
 
 func close() -> void:
 	open = false
+	cloud_left = 0.0
 
 
 func report_objective_defeated(district: int, point: Vector2) -> void:
@@ -85,18 +87,16 @@ func _advance_garden(delta: float, player: Vector2, player_radius: float) -> voi
 	if player.distance_squared_to(center) <= RADIUS * RADIUS:
 		garden_hold += delta
 		if garden_hold >= GARDEN_DURATION:
-			flash_left = 0.0
 			_complete(District.GARDEN, center)
 			return
-	flash_left = maxf(0.0, flash_left - delta)
 	pulse_timer -= delta
 	if pulse_timer > 0.0:
 		return
-	flash_position = center + PULSE_OFFSETS[pulse_index]
-	flash_left = PULSE_FLASH
+	cloud_position = center + PULSE_OFFSETS[pulse_index]
+	cloud_left = PULSE_CLOUD_DURATION
 	pulse_index = (pulse_index + 1) % PULSE_OFFSETS.size()
 	pulse_timer += PULSE_PERIOD
-	if player.distance_to(flash_position) <= PULSE_RADIUS + player_radius:
+	if player.distance_to(cloud_position) <= PULSE_RADIUS + player_radius:
 		damage_requested.emit(19.0, "Выброс спор в саду")
 
 

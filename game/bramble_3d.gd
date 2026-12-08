@@ -47,7 +47,10 @@ const FOE_COLORS: Array[Color] = [
 	Color("#c47c56"), Color("#62ceb0"),
 ]
 
+const SporeVisuals = preload("res://game/spore_visuals.gd")
+
 var world: PrototypeWorld = PrototypeWorld.new()
+var spore_visuals: SporeVisuals = SporeVisuals.new()
 var camera_3d: Camera3D = Camera3D.new()
 var actor: Node3D = Node3D.new()
 var placeholder_actor: Node3D = Node3D.new()
@@ -102,8 +105,11 @@ func _setup_world() -> void:
 	capsule_mesh.rings = 4
 
 	world.build(CENTER, THRONE_RADIUS, THRONE_SAFE_RADIUS, pillars, THRONE_SEAT)
+	world.grove_3d.add_child(spore_visuals)
+	spore_visuals.setup(spore_traps, WORLD_SCALE)
 	grove_trunks = world.trunk_circles
 	grove_walls = world.grove_walls
+	_refresh_grove_navigation()
 	world.add_child(animated_enemy_root)
 	enemy_hit_overlay = _enemy_overlay(Color(1.0, 0.95, 0.78, 0.58))
 	enemy_ward_overlay = _enemy_overlay(Color(0.62, 0.58, 0.91, 0.28))
@@ -242,6 +248,8 @@ func _sync_presentation(delta: float = 0.0) -> void:
 		)
 	if queen == null and world.grove_trees != null:
 		world.grove_trees.update_hero(PrototypeWorld.ground_point(player))
+	if queen == null:
+		spore_visuals.sync(spore_traps, grove_encounters, GroveMap.NESTS[GroveEncounters.District.GARDEN].position, stage == Stage.GROVE)
 	_sync_actor(delta)
 	_sync_enemies()
 	_sync_pickups_and_shots()
@@ -561,12 +569,6 @@ func _draw_district_progress() -> void:
 	var garden: Vector2 = GroveMap.NESTS[GroveEncounters.District.GARDEN].position
 	if world.capture_visuals == null:
 		_ring(garden, GroveEncounters.RADIUS, Color("#a585a5"), 3.0)
-	if grove_encounters.pulse_timer <= GroveEncounters.PULSE_WARNING:
-		var spore: Vector2 = garden + GroveEncounters.PULSE_OFFSETS[grove_encounters.pulse_index]
-		_ring(spore, GroveEncounters.PULSE_RADIUS, INK, 7.0)
-		_ring(spore, GroveEncounters.PULSE_RADIUS, DANGER, 3.0)
-	if grove_encounters.flash_left > 0.0:
-		_ring(grove_encounters.flash_position, GroveEncounters.PULSE_RADIUS, Color(DANGER, grove_encounters.flash_left / GroveEncounters.PULSE_FLASH), 7.0)
 
 
 func _draw_progress_label(point: Vector2, label: String) -> void:

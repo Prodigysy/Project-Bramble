@@ -9,7 +9,7 @@ var surfaces: Array[ShaderMaterial] = []
 
 func replace_trees(map_model: Node3D, flooded_roots: Vector3, spore_garden: Vector3, world_scale: float) -> Array[Vector3]:
 	var dead_tree_meshes: Array[Mesh] = _variants(DEAD)
-	var twisted_tree_meshes: Array[Mesh] = _variants(TWISTED)
+	var bare_twisted_meshes: Array[Mesh] = _variants(TWISTED)
 	var random: RandomNumberGenerator = RandomNumberGenerator.new()
 	random.seed = 85636
 	var circles: Array[Vector3] = []
@@ -19,7 +19,7 @@ func replace_trees(map_model: Node3D, flooded_roots: Vector3, spore_garden: Vect
 		var garden_foreground: bool = anchor.z > spore_garden.z and anchor.distance_to(spore_garden) < 5.2
 		var dry: bool = random.randf() < 0.32
 		var dead: bool = anchor.distance_to(flooded_roots) < 6.8 or garden_foreground or dry
-		var choices: Array[Mesh] = dead_tree_meshes if dead else twisted_tree_meshes
+		var choices: Array[Mesh] = dead_tree_meshes if dead else bare_twisted_meshes
 		var mesh: Mesh = choices[random.randi_range(0, choices.size() - 1)]
 		var height: float = random.randf_range(3.0, 4.65) if dead else random.randf_range(3.65, 5.20)
 		var scale_factor: float = height / mesh.get_aabb().end.y
@@ -47,18 +47,20 @@ func _variants(pack: PackedScene) -> Array[Mesh]:
 	var materials: Dictionary[Texture2D, ShaderMaterial] = {}
 	for item: Node in catalog.find_children("*", "MeshInstance3D", true, false):
 		var source: MeshInstance3D = item as MeshInstance3D
-		var mesh: Mesh = source.mesh.duplicate() as Mesh
-		for index: int in mesh.get_surface_count():
-			var original: StandardMaterial3D = source.get_active_material(index) as StandardMaterial3D
-			var texture: Texture2D = original.albedo_texture
-			if not materials.has(texture):
-				var surface: ShaderMaterial = ShaderMaterial.new()
-				surface.shader = TREE_SURFACE
-				surface.set_shader_parameter("source_texture", texture)
-				surface.set_shader_parameter("foliage", index > 0)
-				materials[texture] = surface
-				surfaces.append(surface)
-			mesh.surface_set_material(index, materials[texture])
+		var mesh: ArrayMesh = source.mesh.duplicate() as ArrayMesh
+		if mesh.get_surface_count() > 1:
+			mesh.shadow_mesh = null
+			for index: int in range(mesh.get_surface_count() - 1, 0, -1):
+				mesh.surface_remove(index)
+		var original: StandardMaterial3D = source.get_active_material(0) as StandardMaterial3D
+		var texture: Texture2D = original.albedo_texture
+		if not materials.has(texture):
+			var surface: ShaderMaterial = ShaderMaterial.new()
+			surface.shader = TREE_SURFACE
+			surface.set_shader_parameter("source_texture", texture)
+			materials[texture] = surface
+			surfaces.append(surface)
+		mesh.surface_set_material(0, materials[texture])
 		variants.append(mesh)
 	catalog.free()
 	return variants

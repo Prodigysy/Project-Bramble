@@ -30,6 +30,7 @@ const HOME_ACTION_RECTS: Array[Rect2] = [
 	Rect2(658.0, 696.0, 356.0, 58.0),
 	Rect2(658.0, 758.0, 356.0, 58.0),
 	Rect2(658.0, 820.0, 356.0, 58.0),
+	Rect2(658.0, 882.0, 356.0, 58.0),
 ]
 const THRONE_TRIM: Color = Color("#ac6971")
 const THRONE_INK: Color = Color("#201619f4")
@@ -363,7 +364,7 @@ func show_home() -> void:
 	_clear_options()
 	menu.hide()
 	home_screen.show()
-	var labels: Array[String] = ["Играть", "Глоссарий", "Настройки", "История забегов"]
+	var labels: Array[String] = ["Играть", "Глоссарий", "Настройки", "История забегов", "Выйти из игры"]
 	for index: int in labels.size():
 		var primary: bool = index == 0
 		var accent: Color = Color("#e1818c")
