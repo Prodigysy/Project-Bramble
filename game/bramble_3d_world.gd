@@ -10,26 +10,39 @@ const WET_PATH: Color = Color("#51584b")
 const ALTAR_PATH: Color = Color("#5a5546")
 const GREENHOUSE_PATH: Color = Color("#505b56")
 const PORTAL_PATH: Color = Color("#514d58")
-const GROVE_OAK: PackedScene = preload("res://art/environment/grove/tree_oak_dark.glb")
-const GROVE_TREE: PackedScene = preload("res://art/environment/grove/tree_detailed_dark.glb")
-const OLD_STUMP: PackedScene = preload("res://art/environment/grove/stump_old.glb")
-const SPLIT_TRUNK: PackedScene = preload("res://art/environment/grove/stump_oldTall.glb")
-const MOSSY_ROCK: PackedScene = preload("res://art/environment/grove/rock_largeA.glb")
-const SPORE_CLUSTER: PackedScene = preload("res://art/environment/grove/mushroom_tanGroup.glb")
-const GREENHOUSE_FLOWERS: PackedScene = preload("res://art/environment/grove/flower_purpleB.glb")
-const STONE_ALTAR: PackedScene = preload("res://art/environment/grove/altar-stone.glb")
-const OFFERING_BOWL: PackedScene = preload("res://art/environment/grove/detail-bowl.glb")
-const GLASS_LANTERN: PackedScene = preload("res://art/environment/grove/lantern-glass.glb")
-const ROYAL_DAIS = preload("res://art/environment/throne/royal_dais.glb")
-const BRIAR_THRONE = preload("res://art/environment/throne/briar_throne.glb")
-const ROSE_WINDOW = preload("res://art/environment/throne/rose_window.glb")
-const BRIAR_STANDARD = preload("res://art/environment/throne/briar_standard.glb")
-const SLATE_CANDLES = preload("res://art/environment/throne/slate_candles.glb")
+const GROVE_OAK: PackedScene = preload("res://art/environment/grove/forest/tree_oak_dark.glb")
+const GROVE_TREE: PackedScene = preload("res://art/environment/grove/forest/tree_detailed_dark.glb")
+const OLD_STUMP: PackedScene = preload("res://art/environment/grove/forest/stump_old.glb")
+const MOSSY_ROCK: PackedScene = preload("res://art/environment/grove/forest/rock_largeA.glb")
+const GLASS_LANTERN: PackedScene = preload("res://art/environment/grove/greenhouse/lantern-glass.glb")
+const GROVE_MAP_SCENE: PackedScene = preload("res://art/environment/grove/scenes/bramble-grove-v2.glb")
+const SPLIT_TRUNK: PackedScene = preload("res://art/environment/grove/roots/roots-split-stump.glb")
+const ROOT_FORK: PackedScene = preload("res://art/environment/grove/roots/roots-fork.glb")
+const SPORE_CLUSTER: PackedScene = preload("res://art/environment/grove/spore-garden/spore-plum-cap.glb")
+const MYCELIUM_LOG: PackedScene = preload("res://art/environment/grove/spore-garden/spore-mycelium-log.glb")
+const GREENHOUSE_RIB: PackedScene = preload("res://art/environment/grove/greenhouse/greenhouse-rib.glb")
+const GREENHOUSE_PIER: PackedScene = preload("res://art/environment/grove/greenhouse/greenhouse-pier.glb")
+const PLANTER: PackedScene = preload("res://art/environment/grove/greenhouse/greenhouse-planter.glb")
+const STONE_ALTAR: PackedScene = preload("res://art/environment/grove/altar/harvest-altar.glb")
+const ALTAR_RING: PackedScene = preload("res://art/environment/grove/altar/harvest-ring.glb")
+const ARCADE_BAY: PackedScene = preload("res://art/environment/throne/architecture/arcade-bay.glb")
+const THRONE_HALL: PackedScene = preload("res://art/environment/throne/scenes/throne-hall.glb")
+const GroveCaptureVisuals = preload("res://game/grove_capture_visuals.gd")
+const GroveTerrain = preload("res://game/grove_terrain.gd")
+const GroveTrees = preload("res://game/grove_trees.gd")
+const ROOT_BARREL: PackedScene = preload("res://art/environment/grove/roots/barrel-body.glb")
+const ROOT_LID: PackedScene = preload("res://art/environment/grove/roots/barrel-plain-lid.glb")
+const ASCENSION_SEAL: PackedScene = preload("res://art/environment/grove/roots/ascension-seal.glb")
+const ROYAL_DAIS = preload("res://art/environment/throne/architecture/royal_dais.glb")
+const BRIAR_THRONE = preload("res://art/environment/throne/architecture/briar_throne.glb")
+const ROSE_WINDOW = preload("res://art/environment/throne/architecture/rose_window.glb")
+const BRIAR_STANDARD = preload("res://art/environment/throne/decoration/briar_standard.glb")
+const SLATE_CANDLES = preload("res://art/environment/throne/decoration/slate_candles.glb")
 const PILLAR_STATES: Array[PackedScene] = [
-	preload("res://art/environment/throne/pillar_0.glb"),
-	preload("res://art/environment/throne/pillar_1.glb"),
-	preload("res://art/environment/throne/pillar_2.glb"),
-	preload("res://art/environment/throne/pillar_3.glb"),
+	preload("res://art/environment/throne/cover/pillar_0.glb"),
+	preload("res://art/environment/throne/cover/pillar_1.glb"),
+	preload("res://art/environment/throne/cover/pillar_2.glb"),
+	preload("res://art/environment/throne/cover/pillar_3.glb"),
 ]
 const THRONE_CIRCLE_SEGMENTS: int = 96
 const THRONE_STONE: Color = Color("#414650")
@@ -43,6 +56,13 @@ const PORTAL_FIELD_MESH_PATH: String = "res://game/models/props/portal_field-v2.
 static var portal_arch_scene: PackedScene
 static var portal_field_scene: PackedScene
 
+var trunk_circles: Array[Vector3] = []
+var grove_walls: Array[Rect2] = GroveMap.river_obstacles()
+var capture_visuals: GroveCaptureVisuals
+var barrel_models: Dictionary[Vector2, Node3D] = {}
+var root_models: Dictionary[Vector2, Node3D] = {}
+var grove_river: AnimationPlayer
+var grove_trees: GroveTrees
 var box_mesh: BoxMesh = BoxMesh.new()
 var disc_mesh: CylinderMesh = CylinderMesh.new()
 var gem_mesh: PrismMesh = PrismMesh.new()
@@ -56,6 +76,9 @@ var pillar_visuals: Array[Node3D] = []
 var thorn_floor: MeshInstance3D
 var thorn_veins: MeshInstance3D
 var portal_light: Node3D
+var world_environment: WorldEnvironment
+var world_key: DirectionalLight3D
+var throne_lighting: bool = false
 
 
 func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
@@ -75,34 +98,189 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 	branch_mesh.radial_segments = 7
 
 	var lighting: WorldEnvironment = WorldEnvironment.new()
+	world_environment = lighting
 	lighting.environment = Environment.new()
 	lighting.environment.background_mode = Environment.BG_COLOR
 	lighting.environment.background_color = Color("#121822")
 	lighting.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	lighting.environment.ambient_light_color = Color("#b9d6e1")
-	lighting.environment.ambient_light_energy = 0.65
+	lighting.environment.ambient_light_color = Color("#a3b9b6")
+	lighting.environment.ambient_light_energy = 0.60
 	add_child(lighting)
 	var key_light: DirectionalLight3D = DirectionalLight3D.new()
+	world_key = key_light
 	key_light.rotation_degrees = Vector3(-58.0, -32.0, 0.0)
-	key_light.light_color = Color("#fff0d2")
-	key_light.light_energy = 1.1
+	key_light.light_color = Color("#e8e4ce")
+	key_light.light_energy = 0.99
 	add_child(key_light)
 
+	if not _build_imported_grove():
+		_build_procedural_grove()
+	_add_altar_spawn_markers()
+
+	_build_throne(arena_center, arena_radius, safe_radius, pillars, throne_seat)
+
+
+func _build_imported_grove() -> bool:
+	var map_model: Node3D = GROVE_MAP_SCENE.instantiate() as Node3D
+	grove_3d.add_child(map_model)
+	var spawn_marker: Node3D = map_model.find_child("Player_Spawn", true, false) as Node3D
+	var frame: Node3D = map_model.find_child("East_Throne_Portal", true, false) as Node3D
+	portal_light = map_model.find_child("portal_field-v2*", true, false) as Node3D
+	if portal_light == null:
+		portal_light = map_model.find_child("portal_field_v2*", true, false) as Node3D
+	if spawn_marker == null or frame == null or portal_light == null:
+		map_model.free()
+		return false
+	map_model.global_position += ground_point(GroveMap.SPAWN) - spawn_marker.global_position
+	frame.rotation_degrees.y = -25.0
+	var portal_plinth: Node3D = frame.find_child("Violet portal plinth*", true, false) as Node3D
+	if portal_plinth != null:
+		portal_plinth.hide()
+	if portal_field_scene == null and ResourceLoader.exists(PORTAL_FIELD_MESH_PATH, "PackedScene"):
+		portal_field_scene = load(PORTAL_FIELD_PATH) as PackedScene
+	if portal_field_scene != null:
+		var animated_field: Node3D = portal_field_scene.instantiate() as Node3D
+		animated_field.transform = portal_light.transform
+		portal_light.get_parent().add_child(animated_field)
+		portal_light.free()
+		portal_light = animated_field
+	portal_light.hide()
+	var seal_preview: Node3D = map_model.find_child("Ascension_Seal_Preview", true, false) as Node3D
+	if seal_preview != null:
+		seal_preview.hide()
+	for index: int in GroveMap.BARRELS.size():
+		var barrel: Node3D = map_model.find_child("Barrel_%02d" % (index + 1), true, false) as Node3D
+		if barrel != null:
+			barrel_models[GroveMap.BARRELS[index]] = barrel
+	grove_trees = GroveTrees.new()
+	grove_3d.add_child(grove_trees)
+	trunk_circles.append_array(grove_trees.replace_trees(
+		map_model,
+		ground_point(GroveMap.NESTS[GroveEncounters.District.ROOTS].position),
+		ground_point(GroveMap.NESTS[GroveEncounters.District.GARDEN].position),
+		WORLD_SCALE,
+	))
+	var stump: Node3D = map_model.find_child("roots-split-stump", true, false) as Node3D
+	if stump != null:
+		_register_trunk(stump, 0.28)
+	_setup_grove_landmarks(map_model)
+	var terrain: GroveTerrain = GroveTerrain.new()
+	grove_3d.add_child(terrain)
+	terrain.setup(map_model, GroveMap.ALTAR * WORLD_SCALE, GroveMap.NESTS[GroveEncounters.District.GARDEN].position * WORLD_SCALE, GroveMap.PORTAL * WORLD_SCALE,
+		Rect2(GroveMap.CHANNEL.position * WORLD_SCALE, GroveMap.CHANNEL.size * WORLD_SCALE).grow(0.16), [
+		Rect2(GroveMap.ALTAR * WORLD_SCALE - Vector2.ONE * 2.45, Vector2.ONE * 4.9),
+		Rect2(GroveMap.NESTS[GroveEncounters.District.GREENHOUSE].position * WORLD_SCALE - Vector2(4.3, 3.9), Vector2(8.65, 6.5)),
+		Rect2(GroveMap.NESTS[GroveEncounters.District.GARDEN].position * WORLD_SCALE - Vector2(3.9, 3.4), Vector2(8.4, 7.7)),
+	])
+	grove_river = map_model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if grove_river != null and grove_river.has_animation("river_flow"):
+		grove_river.get_animation("river_flow").loop_mode = Animation.LOOP_LINEAR
+		grove_river.play("river_flow")
+	return true
+
+
+func _register_trunk(trunk: Node3D, radius: float) -> void:
+	var pivot: Vector3 = trunk.global_position / WORLD_SCALE
+	var width: float = trunk.global_basis.x.length()
+	trunk_circles.append(Vector3(pivot.x, pivot.z, radius * width / WORLD_SCALE))
+
+
+func _setup_grove_landmarks(map_model: Node3D) -> void:
+	var ring: Node3D = map_model.find_child("harvest-ring", true, false) as Node3D
+	var altar: Node3D = map_model.find_child("harvest-altar", true, false) as Node3D
+	var bowl: Node3D
+	if altar != null:
+		bowl = altar.find_child("Bowl*", true, false) as Node3D
+		_register_trunk(altar, 0.57)
+	var caps: Array[MeshInstance3D] = []
+	for pattern: String in ["Raised mushroom bed*", "Dark slate spore clearing*"]:
+		for node: Node in map_model.find_children(pattern, "Node3D", true, false):
+			(node as Node3D).hide()
+	for pattern: String in ["spore-plum-cap*", "spore-shelf-fan*", "spore-pale-bells*"]:
+		for node: Node in map_model.find_children(pattern, "Node3D", true, false):
+			(node as Node3D).position.y -= 0.09
+	_tint_grove_meshes(map_model, "Plum cap*", Color("#845266"), 0.58)
+	_tint_grove_meshes(map_model, "Cool paving*", Color("#52615b"), 0.37)
+	_tint_grove_meshes(map_model, "Wet braided root*", Color("#54413a"), 0.48)
+	for node: Node in map_model.find_children("spore-plum-cap*", "Node3D", true, false):
+		var mushroom: Node3D = node as Node3D
+		_register_trunk(mushroom, 0.27)
+		for cap: Node in mushroom.find_children("Plum cap*", "MeshInstance3D", true, false):
+			caps.append(cap as MeshInstance3D)
+	for node: Node in map_model.find_children("greenhouse-pier*", "Node3D", true, false):
+		_register_trunk(node as Node3D, 0.26)
+	for node: Node in map_model.find_children("greenhouse-lantern*", "Node3D", true, false):
+		_register_trunk(node as Node3D, 0.18)
+	for node: Node in map_model.find_children("*Bollard*", "Node3D", true, false):
+		_register_trunk(node as Node3D, 0.18)
+	for node: Node in map_model.find_children("South timber post*", "Node3D", true, false):
+		_register_trunk(node as Node3D, 0.17)
+	for node: Node in map_model.find_children("roots-fork*", "Node3D", true, false):
+		var fork: Node3D = node as Node3D
+		_register_trunk(fork, 0.235)
+		for offset: float in [-0.39, 0.44]:
+			var joint: Vector3 = fork.to_global(Vector3(offset, 0, 0)) / WORLD_SCALE
+			trunk_circles.append(Vector3(joint.x, joint.z, 7.0))
+	for node: Node in map_model.find_children("greenhouse-planter*", "Node3D", true, false):
+		_register_grove_wall(node as Node3D, Vector2(0.58, 0.23))
+	for node: Node in map_model.find_children("spore-mycelium-log*", "Node3D", true, false):
+		var log_model: Node3D = node as Node3D
+		for offset: float in [-0.62, 0.0, 0.62]:
+			var spot: Vector3 = log_model.to_global(Vector3(offset, 0, 0)) / WORLD_SCALE
+			trunk_circles.append(Vector3(spot.x, spot.z, 0.30 / WORLD_SCALE))
+	var greenhouse: Vector2 = GroveMap.NESTS[GroveEncounters.District.GREENHOUSE].position
+	for side: float in [-1.0, 1.0]:
+		var edge: Vector2 = greenhouse + Vector2(180.0 * side, -37.0)
+		grove_walls.append(Rect2(edge - Vector2(9.0, 87.0), Vector2(18.0, 174.0)))
+		var back: Vector2 = greenhouse + Vector2(121.0 * side, -177.0)
+		grove_walls.append(Rect2(back - Vector2(66.0, 9.0), Vector2(132.0, 18.0)))
+	capture_visuals = GroveCaptureVisuals.new()
+	add_child(capture_visuals)
+	capture_visuals.setup(ring, bowl, caps, ground_point(GroveMap.NESTS[GroveEncounters.District.GARDEN].position))
+	for point: Vector2 in GroveEncounters.ROOT_NODES:
+		var barrel: Node3D = _add_throne_model(ROOT_BARREL, grove_3d, ground_point(point))
+		barrel.scale = Vector3.ONE * 1.36
+		_add_throne_model(ROOT_LID, barrel, Vector3.UP * 0.59)
+		var seal: Node3D = _add_throne_model(ASCENSION_SEAL, barrel, Vector3.UP * 0.64)
+		seal.scale = Vector3.ONE * 1.32
+		barrel.hide()
+		root_models[point] = barrel
+
+
+func _tint_grove_meshes(map_model: Node3D, pattern: String, tint: Color, strength: float) -> void:
+	var palette: Dictionary[Material, StandardMaterial3D] = {}
+	for item: Node in map_model.find_children(pattern, "MeshInstance3D", true, false):
+		var mesh: MeshInstance3D = item as MeshInstance3D
+		for index: int in mesh.mesh.get_surface_count():
+			var source: StandardMaterial3D = mesh.get_active_material(index) as StandardMaterial3D
+			if source == null:
+				continue
+			if not palette.has(source):
+				var grade: StandardMaterial3D = source.duplicate() as StandardMaterial3D
+				grade.albedo_color = grade.albedo_color.lerp(tint, strength)
+				palette[source] = grade
+			mesh.set_surface_override_material(index, palette[source])
+
+
+func _register_grove_wall(node: Node3D, half_size: Vector2) -> void:
+	var center: Vector3 = node.global_position / WORLD_SCALE
+	var basis: Basis = node.global_basis
+	var extent: Vector2 = (Vector2(basis.x.x, basis.x.z).abs() * half_size.x
+		+ Vector2(basis.z.x, basis.z.z).abs() * half_size.y) / WORLD_SCALE
+	grove_walls.append(Rect2(Vector2(center.x, center.z) - extent, extent * 2.0))
+
+
+func _build_procedural_grove() -> void:
 	_ground_box(grove_3d, GroveMap.BOUNDS, -0.22, 0.4, Color("#344740"))
 	var roots: Vector2 = GroveMap.NESTS[GroveEncounters.District.ROOTS].position
-	var greenhouse: Vector2 = GroveMap.NESTS[GroveEncounters.District.GREENHOUSE].position
-	var garden: Vector2 = GroveMap.NESTS[GroveEncounters.District.GARDEN].position
 	_build_channel(roots)
 	_build_roots(roots)
-	_build_greenhouse(greenhouse)
-	_build_spore_garden(garden)
+	_build_greenhouse(GroveMap.NESTS[GroveEncounters.District.GREENHOUSE].position)
+	_build_spore_garden(GroveMap.NESTS[GroveEncounters.District.GARDEN].position)
 	_build_altar_plaza()
-	_add_altar_spawn_markers()
 	_build_portal()
 	_add_portal_approach()
 	_make_scenery()
-
-	_build_throne(arena_center, arena_radius, safe_radius, pillars, throne_seat)
 
 
 func _build_portal() -> void:
@@ -132,26 +310,168 @@ func _build_portal() -> void:
 
 
 func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
+	var hall: Node3D = THRONE_HALL.instantiate() as Node3D
+	hall.position = ground_point(center)
+	throne_3d.add_child(hall)
+	var static_cover: Node3D = hall.find_child("Four_Cover_Mounts", true, false) as Node3D
+	if static_cover != null:
+		static_cover.hide()
+		_finish_imported_hall(hall, center)
+	else:
+		hall.free()
+		_build_procedural_throne(center, radius, pillars, throne_seat)
+	_build_conservatory(center, radius, hall if static_cover != null else null)
+	for index: int in pillars.size():
+		var point: Vector2 = pillars[index]
+		var mount: Marker3D = _add_marker(throne_mounts, "Pillar%d" % (index + 1), ground_point(point, -0.021))
+		_build_throne_pillar(mount, center.direction_to(point))
+	_build_thorn_floor(center, safe_radius, radius)
+
+
+func _build_procedural_throne(center: Vector2, radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
 	var floor_mesh: CylinderMesh = CylinderMesh.new()
 	floor_mesh.top_radius = 0.5
 	floor_mesh.bottom_radius = 0.5
 	floor_mesh.height = 1.0
 	floor_mesh.radial_segments = THRONE_CIRCLE_SEGMENTS
 	var diameter: float = radius * WORLD_SCALE * 2.0
-	var plinth_diameter: float = (radius + 45.0) * WORLD_SCALE * 2.0
-	add_prop(throne_3d, floor_mesh, ground_point(center, -0.34), Vector3(plinth_diameter, 0.36, plinth_diameter), Color("#252a34"))
-	add_prop(throne_3d, floor_mesh, ground_point(center, -0.19), Vector3(diameter, 0.34, diameter), Color("#28262b"))
+	var pavement: MeshInstance3D = add_prop(throne_3d, floor_mesh, ground_point(center, -0.19), Vector3(diameter, 0.34, diameter), Color("#28262b"))
+	var stone: ShaderMaterial = ShaderMaterial.new()
+	stone.shader = preload("res://game/throne_stone.gdshader")
+	pavement.material_override = stone
 	_add_throne_band(center, radius - 11.0, radius, 0.025, THRONE_STONE)
 	_add_throne_band(center, radius - 7.0, radius - 5.0, 0.027, Color("#5a514a"))
 	_detail_throne_floor(center, radius, pillars)
 	_build_throne_perimeter(center, radius)
 	_build_royal_dais(throne_seat)
 
-	for index: int in pillars.size():
-		var point: Vector2 = pillars[index]
-		var mount: Marker3D = _add_marker(throne_mounts, "Pillar%d" % (index + 1), ground_point(point, -0.021))
-		_build_throne_pillar(mount, center.direction_to(point))
-	_build_thorn_floor(center, safe_radius, radius)
+
+func _build_conservatory(center: Vector2, radius: float, hall: Node3D) -> void:
+	var imported_hall: bool = hall != null
+	var plate: MeshInstance3D = MeshInstance3D.new()
+	var quad: QuadMesh = QuadMesh.new()
+	quad.size = Vector2(38.0, 22.0)
+	var painted: StandardMaterial3D = StandardMaterial3D.new()
+	painted.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	painted.albedo_texture = preload("res://art/environment/throne/backdrop/conservatory.webp")
+	quad.material = painted
+	plate.mesh = quad
+	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	plate.rotation_degrees.x = -44.0
+	plate.position = ground_point(center + Vector2.UP * 150.0) - plate.basis.z * 22.0
+	throne_3d.add_child(plate)
+	if imported_hall:
+		_open_gallery_bay(hall, "West_Bay_06")
+		_open_gallery_bay(hall, "East_Bay_06")
+	_build_throne_ground(center, radius, plate, quad.size, painted.albedo_texture, imported_hall)
+	var sunlight: SpotLight3D = SpotLight3D.new()
+	throne_3d.add_child(sunlight)
+	sunlight.position = ground_point(center + Vector2(18, -415), 7.8)
+	sunlight.look_at(ground_point(center + Vector2(0, -235)), Vector3.UP)
+	sunlight.light_color = Color("#ffc0a2")
+	sunlight.light_energy = 4.1
+	sunlight.spot_range = 22.0
+	sunlight.spot_angle = 47.0
+	sunlight.spot_attenuation = 0.8
+	_add_candle_light(ground_point(center + Vector2(0, -422), 3.40), 4.5, 9.2)
+	for side: float in [-1.0, 1.0]:
+		for i: int in (0 if imported_hall else 3):
+			var angle: float = side * (0.50 + i * 0.30)
+			var radial: Vector2 = Vector2(sin(angle), -cos(angle))
+			var footing: Vector2 = center + radial * (radius + 86.0)
+			var bay: Node3D = _add_throne_model(ARCADE_BAY, throne_3d, ground_point(footing, -0.28))
+			bay.rotation.y = -angle
+			bay.scale = Vector3.ONE * 1.25
+			var support: MeshInstance3D = add_prop(throne_3d, box_mesh, ground_point(footing, -0.52), Vector3(3.2, 0.5, 1.28), Color("#424b40"))
+			support.rotation.y = bay.rotation.y
+		var root: Node3D = _add_throne_model(ROOT_FORK, throne_3d, ground_point(center + Vector2(side * 177.0, -radius - 85.0), 0.15))
+		root.rotation_degrees = Vector3(0, side * 34, side * 48)
+		root.scale = Vector3.ONE * 2.4
+
+
+func _build_throne_ground(center: Vector2, radius: float, backdrop: Node3D, backdrop_size: Vector2, texture: Texture2D, imported_hall: bool) -> void:
+	var ground: PlaneMesh = PlaneMesh.new()
+	ground.size = Vector2.ONE * (radius * WORLD_SCALE * 2.0 + 10.0)
+	var surface: ShaderMaterial = ShaderMaterial.new()
+	surface.shader = preload("res://game/throne_ground.gdshader")
+	surface.set_shader_parameter("conservatory", texture)
+	surface.set_shader_parameter("backdrop_center", backdrop.global_position)
+	surface.set_shader_parameter("backdrop_up", backdrop.global_basis.y)
+	surface.set_shader_parameter("backdrop_size", backdrop_size)
+	surface.set_shader_parameter("arena_radius", radius * WORLD_SCALE)
+	var foundation: MeshInstance3D = MeshInstance3D.new()
+	foundation.mesh = ground
+	foundation.material_override = surface
+	foundation.position = ground_point(center, -0.13 if imported_hall else -0.20)
+	foundation.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	throne_3d.add_child(foundation)
+
+	var entrance: Vector2 = center + Vector2.DOWN * radius
+	for index: int in (0 if imported_hall else 4):
+		var distance: float = float(index)
+		var step: Vector2 = entrance + Vector2.DOWN * (16.0 + distance * 19.0)
+		var color: Color = Color("#544944").lerp(Color("#3d4739"), distance / 3.0)
+		add_prop(throne_3d, box_mesh, ground_point(step, -0.15 - distance * 0.035), Vector3(2.6 + distance * 0.16, 0.22, 0.44), color)
+	for side: float in [-1.0, 1.0]:
+		for index: int in 5:
+			var angle: float = side * (0.25 + float(index) * 0.19)
+			var radial: Vector2 = Vector2(sin(angle), cos(angle))
+			var edge: Vector2 = center + radial * (radius + 18.0 + 29.0 * sin(float(index) * 6.8))
+			var stone: MeshInstance3D = add_prop(throne_3d, box_mesh, ground_point(edge, -0.16), Vector3(0.46, 0.19, 0.39), Color("#535447"))
+			stone.rotation.y = angle + float(index) * 0.21
+		if imported_hall:
+			continue
+		var moss: Color = Color("#404633")
+		var root_tip: Vector3 = ground_point(center + Vector2(side * 226.0, radius - 64.0), -0.13)
+		var root_knee: Vector3 = ground_point(center + Vector2(side * 271.0, radius - 48.0), -0.06)
+		var root_base: Vector3 = ground_point(center + Vector2(side * 343.0, radius + 16.0), -0.28)
+		_add_beam(branch_mesh, root_base, root_knee, 0.37, moss, throne_3d)
+		_add_beam(branch_mesh, root_knee, root_tip, 0.25, moss, throne_3d)
+		for offset: Vector2 in [Vector2(318.0, -257.0), Vector2(405.0, -58.0), Vector2(332.0, 245.0)]:
+			_add_candle_light(ground_point(center + Vector2(side * offset.x, offset.y), 0.85))
+
+
+func _add_candle_light(at: Vector3, energy: float = 1.85, reach: float = 5.2) -> void:
+	var candle: OmniLight3D = OmniLight3D.new()
+	candle.position = at
+	candle.light_color = Color("#ffc082")
+	candle.light_energy = energy
+	candle.omni_range = reach
+	candle.omni_attenuation = 1.1
+	throne_3d.add_child(candle)
+
+
+func _finish_imported_hall(hall: Node3D, center: Vector2) -> void:
+	var floor: Node3D = hall.find_child("Slate_Arena_Floor", true, false) as Node3D
+	if floor != null:
+		var marble: Dictionary[Color, ShaderMaterial] = {}
+		for node: Node in floor.find_children("*", "MeshInstance3D", true, false):
+			var tile: MeshInstance3D = node as MeshInstance3D
+			if not String(tile.name).begins_with("Arena Stone") and not String(tile.name).begins_with("Arena_Stone"):
+				continue
+			for index: int in tile.mesh.get_surface_count():
+				var stone: StandardMaterial3D = tile.get_active_material(index) as StandardMaterial3D
+				if stone == null:
+					continue
+				var color: Color = stone.albedo_color
+				if not marble.has(color):
+					var surface: ShaderMaterial = ShaderMaterial.new()
+					surface.shader = preload("res://game/throne_marble.gdshader")
+					surface.set_shader_parameter("stone_color", color)
+					surface.set_shader_parameter("arena_center", center * WORLD_SCALE)
+					marble[color] = surface
+				tile.set_surface_override_material(index, marble[color])
+
+
+func _open_gallery_bay(hall: Node3D, bay_name: String) -> void:
+	var bay: Node3D = hall.find_child(bay_name, true, false) as Node3D
+	if bay == null:
+		return
+	for pattern: String in ["Niche Backing Course*", "Recess", "Briar_Sweep*", "Briar_Leaf*", "Thorn*", "briar_standard*", "Balustrade*"]:
+		for piece: Node in bay.find_children(pattern, "Node3D", false, false):
+			(piece as Node3D).hide()
+	var threshold: MeshInstance3D = add_prop(bay, box_mesh, Vector3(0, -0.07, 0), Vector3(1.48, 0.18, 1.65), Color("#5d5145"))
+	threshold.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _detail_throne_floor(center: Vector2, radius: float, pillars: Array[Vector2]) -> void:
@@ -277,6 +597,10 @@ func _build_throne_pillar(mount: Marker3D, outward: Vector2) -> void:
 
 func _build_thorn_floor(center: Vector2, safe_radius: float, radius: float) -> void:
 	thorn_floor = _add_throne_band(center, safe_radius, radius, 0.014, Color("#302932"))
+	var hazard: StandardMaterial3D = material_for(Color("#302932")).duplicate() as StandardMaterial3D
+	hazard.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hazard.albedo_color = Color("#40192888")
+	thorn_floor.material_override = hazard
 	var veins: SurfaceTool = SurfaceTool.new()
 	veins.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for index: int in 32:
@@ -287,7 +611,7 @@ func _build_thorn_floor(center: Vector2, safe_radius: float, radius: float) -> v
 		_throne_floor_triangle(veins, base + tangent * 4.0, tip, base - tangent * 4.0)
 		var fork: Vector2 = base.lerp(tip, 0.38)
 		_throne_floor_triangle(veins, fork + tangent * 1.7, fork - direction * 31.0 - tangent * 17.0, fork - tangent * 2.2)
-	thorn_veins = add_prop(throne_3d, veins.commit(), ground_point(center, 0.017), Vector3.ONE, THORNS_WARNING)
+	thorn_veins = add_prop(throne_3d, veins.commit(), ground_point(center, 0.023), Vector3.ONE, THORNS_WARNING)
 	thorn_floor.hide()
 	thorn_veins.hide()
 
@@ -386,7 +710,7 @@ func _build_roots(center: Vector2) -> void:
 	var stump: Vector2 = center + Vector2(-66.0, -148.0)
 	var bark: Color = Color("#594c42")
 	var wet_bark: Color = Color("#45463b")
-	_add_grove_model(SPLIT_TRUNK, stump, 3.1, -0.5)
+	_add_grove_model(SPLIT_TRUNK, stump, 1.8, -0.5)
 
 	var spreads: Array[Vector2] = [Vector2(-85.0, 42.0), Vector2(78.0, -30.0), Vector2(96.0, 49.0), Vector2(-47.0, -64.0)]
 	for offset: Vector2 in spreads:
@@ -410,8 +734,6 @@ func _build_greenhouse(center: Vector2) -> void:
 	_add_path_inlays(turn, center + Vector2.DOWN * 115.0, 5, Color("#60665f"))
 	_add_path_inlays(east_edge, ruins, 3, Color("#61655f"))
 	_add_path_inlays(portal_turn, GroveMap.PORTAL, 6, Color("#645b69"))
-	var stone: Color = Color("#5a625e")
-	var metal: Color = Color("#756a54")
 	var foundation: Rect2 = Rect2(center - Vector2(213.0, 192.0), Vector2(418.0, 315.0))
 	_ground_box(grove_3d, foundation, -0.023, 0.045, Color("#414d4a"))
 	var slabs: Array[Transform3D] = []
@@ -427,18 +749,12 @@ func _build_greenhouse(center: Vector2) -> void:
 		var footing: Vector2 = center + Vector2(side * 180.0, -124.0)
 		for index: int in 3:
 			var pier: Vector2 = footing + Vector2(0.0, float(index) * 58.0)
-			var height: float = 0.39 if index == 2 else 0.67 - float(index) * 0.12
-			add_prop(grove_3d, box_mesh, ground_point(pier, height * 0.5), Vector3(0.48, height, 1.04), stone)
+			_add_grove_model(GREENHOUSE_PIER, pier, 1.1, 0.0)
 			if index < 2:
-				var foot: Vector3 = ground_point(pier, height)
-				var shoulder: Vector3 = foot + Vector3(-side * 0.14, 0.97, 0.0)
-				_add_beam(box_mesh, foot, shoulder, 0.12, metal)
-				_add_beam(box_mesh, shoulder, shoulder + Vector3(-side * 0.57, 0.52, 0.0), 0.10, metal)
+				_add_grove_model(GREENHOUSE_RIB, pier, 1.15, PI if side > 0 else 0.0, 0.35)
 		_add_rubble(center + Vector2(side * 203.0, 80.0))
 		var bed: Vector2 = center + Vector2(side * 109.0, -161.0)
-		add_prop(grove_3d, box_mesh, ground_point(bed, 0.049), Vector3(1.50, 0.13, 0.59), stone)
-		add_prop(grove_3d, box_mesh, ground_point(bed, 0.108), Vector3(1.26, 0.032, 0.44), Color("#445848"))
-		_add_grove_model(GREENHOUSE_FLOWERS, bed, 1.65, side * 0.7, 0.125)
+		_add_grove_model(PLANTER, bed, 1.25, side * 0.13)
 	_add_greenhouse_entrance(center)
 
 
@@ -459,7 +775,8 @@ func _build_spore_garden(center: Vector2) -> void:
 	for offset: Vector2 in groves:
 		var clump: Vector2 = center + offset
 		add_prop(grove_3d, disc_mesh, ground_point(clump, -0.009), Vector3(1.74, 0.036, 1.06), Color("#474c4b"))
-		_add_grove_model(SPORE_CLUSTER, clump, 3.1, offset.angle())
+		_add_grove_model(MYCELIUM_LOG, clump, 1.15, offset.angle())
+		_add_grove_model(SPORE_CLUSTER, clump + Vector2(-30, 18), 1.6, offset.angle())
 		_add_grove_model(SPORE_CLUSTER, clump + Vector2(29.0, 10.0), 1.75, -offset.angle())
 		_add_rubble(clump + Vector2(21.0, -26.0))
 
@@ -469,10 +786,11 @@ func _add_rubble(point: Vector2) -> void:
 	_add_grove_model(MOSSY_ROCK, point + Vector2(24.0, 11.0), 0.42, 1.4)
 
 
-func _add_beam(mesh: Mesh, start: Vector3, finish: Vector3, width: float, color: Color, parent: Node3D = null) -> void:
+func _add_beam(mesh: Mesh, start: Vector3, finish: Vector3, width: float, color: Color, parent: Node3D = null) -> MeshInstance3D:
 	var direction: Vector3 = finish - start
 	var beam: MeshInstance3D = add_prop(parent if parent != null else grove_3d, mesh, start.lerp(finish, 0.5), Vector3(width, direction.length(), width), color)
 	beam.quaternion = Quaternion(Vector3.UP, direction.normalized())
+	return beam
 
 
 func _add_instances(mesh: Mesh, transforms: Array[Transform3D], color: Color) -> void:
@@ -510,14 +828,7 @@ func _detail_harvest_altar() -> void:
 	_add_marker(grove_mounts, "HarvestAltar", ground_point(GroveMap.ALTAR, 0.02))
 	_add_marker(grove_mounts, "HarvestAltarBowl", ground_point(GroveMap.ALTAR, 0.70))
 	_add_grove_model(STONE_ALTAR, GroveMap.ALTAR, 1.35, 0.0, 0.046)
-	_add_grove_model(OFFERING_BOWL, GroveMap.ALTAR + Vector2(14.0, -14.0), 2.8, 0.0, 0.704)
-
-	for index: int in 8:
-		var angle: float = PI * 0.125 + TAU * float(index) / 8.0
-		var point: Vector2 = GroveMap.ALTAR + Vector2.from_angle(angle) * 91.0
-		var width: float = 0.56 if index % 2 == 0 else 0.4
-		var tile: MeshInstance3D = add_prop(grove_3d, box_mesh, ground_point(point, 0.039), Vector3(width, 0.015, 0.18), Color("#67675a"))
-		tile.rotation.y = -angle - PI * 0.5
+	_add_grove_model(ALTAR_RING, GroveMap.ALTAR, 1.35, 0.0, 0.046)
 
 
 func _add_portal_approach() -> void:
@@ -611,6 +922,14 @@ func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int],
 	grove_3d.visible = not in_throne
 	throne_3d.visible = in_throne
 	portal_light.visible = portal_open
+	if in_throne != throne_lighting:
+		throne_lighting = in_throne
+		world_environment.environment.ambient_light_color = Color("#a3a1c8") if in_throne else Color("#a3b9b6")
+		world_environment.environment.ambient_light_energy = 0.45 if in_throne else 0.60
+		world_key.light_color = Color("#b7c7e0") if in_throne else Color("#e8e4ce")
+		world_key.light_energy = 0.68 if in_throne else 0.99
+	if grove_river != null:
+		grove_river.active = not in_throne
 	if not in_throne:
 		return
 	for index: int in pillar_visuals.size():
@@ -653,6 +972,13 @@ func _add_tree_group(point: Vector2, side: float, index: int) -> void:
 
 
 func _add_grove_model(scene: PackedScene, point: Vector2, size: float, yaw: float, elevation: float = 0.0) -> void:
+	var trunk_radius: float = 0.0
+	if scene == GROVE_OAK or scene == GROVE_TREE:
+		trunk_radius = 0.105
+	elif scene == OLD_STUMP or scene == SPLIT_TRUNK:
+		trunk_radius = 0.28
+	if trunk_radius > 0.0:
+		trunk_circles.append(Vector3(point.x, point.y, trunk_radius * size / WORLD_SCALE))
 	var model: Node3D = scene.instantiate() as Node3D
 	model.position = ground_point(point, elevation)
 	model.rotation.y = yaw

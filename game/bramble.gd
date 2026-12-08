@@ -5,7 +5,7 @@ enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT, ROGACH, HEALER }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, GLOSSARY_BUILD, SETTINGS, HISTORY, HISTORY_RESULT,
-	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD,
+	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE,
 }
 
 const GroveMap = preload("res://game/grove_map.gd")
@@ -77,6 +77,7 @@ const DANGER := Color("#ff365f")
 const SWORD_EDGE: Color = Color("#edf2ef")
 const WARD := Color("#b7a1ef")
 const HUD = preload("res://game/hud.gd")
+const MiraPrologue = preload("res://game/mira_prologue.gd")
 const Glossary = preload("res://game/glossary.gd")
 const GrovePauseMap = preload("res://game/grove_pause_map.gd")
 const RunHistory = preload("res://game/run_history.gd")
@@ -215,6 +216,7 @@ class AcidPool:
 
 
 @onready var hud: HUD = $Interface/HUD
+var mira_prologue: MiraPrologue
 var grove_encounters: GroveEncounters = GroveEncounters.new()
 var spore_traps: SporeTraps = SporeTraps.new(GroveMap.NESTS[GroveEncounters.District.GARDEN].position)
 var rng := RandomNumberGenerator.new()
@@ -225,6 +227,11 @@ var default_auto_aim: bool = true
 var fullscreen: bool = false
 var settings_from_pause: bool = false
 var player := GroveMap.SPAWN
+var grove_trunks: Array[Vector3] = []
+var active_root_obstacles: Array[Vector3] = []
+var grove_walls: Array[Rect2] = []
+var river_banks: Array[Rect2] = GroveMap.river_obstacles()
+var no_obstacles: Array[Vector3] = []
 var barrel_count := 0
 var aim := Vector2.RIGHT
 var dash_direction := Vector2.RIGHT
@@ -447,6 +454,11 @@ func _on_audio_level_changed(channel: int, volume: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if menu == Menu.MIRA_PROLOGUE:
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			mira_prologue.close_comic()
+		return
 	if event.is_action_pressed("ui_cancel") and not event.is_echo():
 		match menu:
 			Menu.HERO_SELECT, Menu.GLOSSARY, Menu.HISTORY:
@@ -590,6 +602,20 @@ func _choose(index: int) -> void:
 		hero_data = Heroes.profile(hero)
 		max_hp = hero_data.health
 		hp = max_hp
+		if hero == Heroes.Kind.MIRA:
+			mira_prologue = MiraPrologue.new()
+			hud.add_child(mira_prologue)
+			mira_prologue.comic_closed.connect(_resume_play)
+			hud.overlay.visibility_changed.connect(_sync_prologue_visibility)
+			if mira_prologue.start_run():
+				menu = Menu.MIRA_PROLOGUE
+				hud.overlay.hide()
+				game_audio.set_menu_music(false)
+			if mira_prologue.waiting_for_enemy:
+				_spawn(Foe.CRAWLER, player + Vector2(156.0, -72.0))
+				spawn_cooldown = float(WAVES[0].interval)
+			if menu == Menu.MIRA_PROLOGUE:
+				return
 	elif menu == Menu.UPGRADE:
 		if index < branch_offers.size():
 			if not class_build.add_rank(hero, branch_offers[index]):
@@ -627,6 +653,10 @@ func _resume_play() -> void:
 	hud.overlay.hide()
 	_refresh_hud(true)
 	_queue_combat_redraw()
+
+
+func _sync_prologue_visibility() -> void:
+	mira_prologue.set_menu_open(hud.overlay.visible)
 
 
 func _show_skill_replacement(skill: RunSkills.Kind) -> void:
@@ -677,6 +707,8 @@ func _equip_common(skill: RunSkills.Kind, slot: int = -1) -> bool:
 func _physics_process(delta: float) -> void:
 	if menu != Menu.NONE:
 		return
+	if mira_prologue != null:
+		mira_prologue.tick(delta, _project_position, player)
 	if stage != Stage.THRONE:
 		time += delta
 	elif queen_intro_left <= 0.0:
@@ -744,8 +776,6 @@ func _update_player(delta: float) -> void:
 	touch_dash = false
 	var gale: float = RunSkills.GALE_BONUS if run_skills.ranks[RunSkills.Kind.GALE] > 0 and run_skills.gale_left > 0.0 else 0.0
 	var speed: float = hero_data.speed * (1.0 + gale)
-	if queen == null:
-		speed *= GroveMap.movement_factor(player)
 	var movement := dash_direction * 780.0 if dash_time > 0.0 else axis * speed
 	var previous := player
 	player += movement * delta
@@ -757,7 +787,8 @@ func _update_player(delta: float) -> void:
 				var away := offset.normalized() if offset != Vector2.ZERO else Vector2.DOWN
 				player = pillars[index] + away * 36.0
 	else:
-		player = player.clamp(GROVE.position + Vector2.ONE * PLAYER_RADIUS, GROVE.end - Vector2.ONE * PLAYER_RADIUS)
+		var obstacles: Array[Vector3] = grove_trunks if active_root_obstacles.is_empty() else grove_trunks + active_root_obstacles
+		player = GroveMap.walk(previous, player, PLAYER_RADIUS, obstacles, grove_walls)
 	if active_strip != null:
 		if dash_time > 0.0:
 			active_strip.end = player
@@ -1628,6 +1659,7 @@ func _update_grove(delta: float) -> void:
 	if time >= float(WAVES.back().until):
 		stage = Stage.PORTAL
 		grove_encounters.close()
+		active_root_obstacles.clear()
 		for index in range(enemies.size() - 1, -1, -1):
 			if enemies[index].kind != Foe.BARREL:
 				enemies.remove_at(index)
@@ -1718,6 +1750,8 @@ func _spawn_district_foe(kind: GroveEncounters.Spawn, point: Vector2, district: 
 	var enemy := _spawn(types[kind], point)
 	enemy.district = district
 	enemy.district_objective = objective
+	if enemy.kind == Foe.ROOT:
+		active_root_obstacles.append(Vector3(point.x, point.y, enemy.radius))
 
 
 func _spawn(kind: Foe, spot: Vector2) -> Enemy:
@@ -1744,6 +1778,8 @@ func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 			enemy = Enemy.new(kind, spot, QUEEN_HEALTH, 35, 0)
 	if stage == Stage.GROVE and wave_index == WAVES.size() - 1 and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER, Foe.GUARDIAN]:
 		enemy.speed *= 1.12
+	if stage in [Stage.GROVE, Stage.PORTAL] and enemy.kind not in [Foe.BARREL, Foe.ROOT]:
+		enemy.pos = GroveMap.bank_spawn(enemy.pos, enemy.radius, river_banks)
 	enemies.append(enemy)
 	return enemy
 
@@ -1836,7 +1872,12 @@ func _update_enemies(delta: float) -> void:
 				pace -= combat_stats.slow / 100.0
 			if enemy.frost_slow > 0.0:
 				pace = minf(pace, 0.55)
-			enemy.pos += direction * enemy.speed * pace * delta
+			if stage == Stage.THRONE:
+				enemy.pos += direction * enemy.speed * pace * delta
+			else:
+				var pursuit: Vector2 = GroveMap.walking_target(enemy.pos, player, enemy.radius)
+				var step: Vector2 = enemy.pos.move_toward(pursuit, enemy.speed * pace * delta)
+				enemy.pos = GroveMap.walk(enemy.pos, step, enemy.radius, no_obstacles, river_banks)
 		if enemy.kind == Foe.GUARDIAN and distance < enemy.radius + PLAYER_RADIUS:
 			_hurt(12.0, "Столкновение с лозой-хранителем")
 
@@ -1887,7 +1928,7 @@ func _update_rogach_charge(enemy: Enemy, delta: float) -> void:
 	var speed: float = lerpf(ROGACH_START_SPEED, ROGACH_END_SPEED, progress)
 	var previous: Vector2 = enemy.pos
 	var destination: Vector2 = previous + enemy.attack_direction * speed * step
-	enemy.pos = destination.clamp(GROVE.position + Vector2.ONE * enemy.radius, GROVE.end - Vector2.ONE * enemy.radius)
+	enemy.pos = GroveMap.walk(previous, destination, enemy.radius, no_obstacles, river_banks)
 	if not enemy.charge_hit and _hit_segment(player, previous, enemy.pos, enemy.radius + PLAYER_RADIUS):
 		enemy.charge_hit = true
 		_hurt(24.0, "Таран Рогача")
@@ -2079,11 +2120,10 @@ func _record_skill_damage(source: String, amount: float) -> void:
 
 
 func _push_small_foe(enemy: Enemy, motion: Vector2) -> void:
-	enemy.pos += motion
 	if stage == Stage.THRONE:
-		enemy.pos = CENTER + (enemy.pos - CENTER).limit_length(THRONE_RADIUS - enemy.radius)
+		enemy.pos = CENTER + (enemy.pos + motion - CENTER).limit_length(THRONE_RADIUS - enemy.radius)
 	else:
-		enemy.pos = enemy.pos.clamp(GROVE.position, GROVE.end)
+		enemy.pos = GroveMap.walk(enemy.pos, enemy.pos + motion, enemy.radius, no_obstacles, river_banks)
 
 
 func _update_common_effects(delta: float) -> void:
@@ -2252,7 +2292,10 @@ func _reward(enemy: Enemy) -> void:
 	if enemy.district_objective:
 		grove_encounters.report_objective_defeated(enemy.district, enemy.pos)
 	if enemy.kind == Foe.ROOT:
+		active_root_obstacles.erase(Vector3(enemy.pos.x, enemy.pos.y, enemy.radius))
 		return
+	if mira_prologue != null:
+		mira_prologue.enemy_defeated(enemy.pos)
 	if enemy.kind == Foe.GOLEM:
 		seal_position = enemy.pos
 		seal_available = true

@@ -102,6 +102,8 @@ func _setup_world() -> void:
 	capsule_mesh.rings = 4
 
 	world.build(CENTER, THRONE_RADIUS, THRONE_SAFE_RADIUS, pillars, THRONE_SEAT)
+	grove_trunks = world.trunk_circles
+	grove_walls = world.grove_walls
 	world.add_child(animated_enemy_root)
 	enemy_hit_overlay = _enemy_overlay(Color(1.0, 0.95, 0.78, 0.58))
 	enemy_ward_overlay = _enemy_overlay(Color(0.62, 0.58, 0.91, 0.28))
@@ -231,6 +233,15 @@ func _sync_presentation(delta: float = 0.0) -> void:
 		stage == Stage.THRONE and phase == 3,
 		_throne_hazard_active(),
 	)
+	if queen == null and world.capture_visuals != null:
+		world.capture_visuals.sync(
+			altar_charge / ALTAR_HOLD_TIME,
+			stage == Stage.GROVE and time >= ALTAR_START,
+			clampf(grove_encounters.garden_hold / GroveEncounters.GARDEN_DURATION, 0.0, 1.0),
+			grove_encounters.remaining[GroveEncounters.District.GARDEN] > 0,
+		)
+	if queen == null and world.grove_trees != null:
+		world.grove_trees.update_hero(PrototypeWorld.ground_point(player))
 	_sync_actor(delta)
 	_sync_enemies()
 	_sync_pickups_and_shots()
@@ -301,9 +312,21 @@ func _female_visual(kind: Heroes.Kind) -> QuaterniusHeroVisual:
 func _sync_enemies() -> void:
 	_release_enemy_models()
 	_resize_pool(enemy_visuals, enemies.size())
+	for barrel: Node3D in world.barrel_models.values():
+		barrel.hide()
+	for barrel: Node3D in world.root_models.values():
+		barrel.hide()
 	for index: int in enemies.size():
 		var enemy: Enemy = enemies[index]
 		var visual: MeshInstance3D = enemy_visuals[index]
+		if enemy.kind == Foe.BARREL and world.barrel_models.has(enemy.pos):
+			world.barrel_models[enemy.pos].show()
+			visual.hide()
+			continue
+		if enemy.kind == Foe.ROOT and world.root_models.has(enemy.pos):
+			world.root_models[enemy.pos].show()
+			visual.hide()
+			continue
 		var pack_guard: bool = enemy.kind == Foe.CRAWLER and _crawler_in_pack(enemy)
 		if _sync_enemy_model(enemy, pack_guard):
 			visual.hide()
@@ -430,11 +453,11 @@ func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
 
 
 func _draw_projected_combat() -> void:
-	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.GLOSSARY, Menu.GLOSSARY_BUILD, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT]:
+	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.MIRA_PROLOGUE, Menu.GLOSSARY, Menu.GLOSSARY_BUILD, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT]:
 		return
 	if stage == Stage.THRONE and queen_intro_left > 0.0:
 		_draw_throne_arrival(QUEEN_INTRO_DURATION - queen_intro_left)
-	if stage == Stage.GROVE and time >= ALTAR_START and not altar_done:
+	if stage == Stage.GROVE and time >= ALTAR_START and not altar_done and world.capture_visuals == null:
 		_ring(ALTAR, GroveMap.ALTAR_RADIUS, INK, 7.0)
 		_ring(ALTAR, GroveMap.ALTAR_RADIUS, Color(GOLD, 0.6), 2.5)
 		if altar_charge > 0.0:
@@ -536,18 +559,14 @@ func _draw_district_progress() -> void:
 	if grove_encounters.remaining[GroveEncounters.District.GARDEN] <= 0:
 		return
 	var garden: Vector2 = GroveMap.NESTS[GroveEncounters.District.GARDEN].position
-	var progress: float = grove_encounters.garden_hold / GroveEncounters.GARDEN_DURATION
-	_ring(garden, GroveEncounters.RADIUS, INK, 10.0)
-	_ring(garden, GroveEncounters.RADIUS, Color("#a585a5"), 3.0)
-	if progress > 0.0:
-		_ring(garden, GroveEncounters.RADIUS, MINT, 6.0, -PI / 2.0, TAU * progress)
+	if world.capture_visuals == null:
+		_ring(garden, GroveEncounters.RADIUS, Color("#a585a5"), 3.0)
 	if grove_encounters.pulse_timer <= GroveEncounters.PULSE_WARNING:
 		var spore: Vector2 = garden + GroveEncounters.PULSE_OFFSETS[grove_encounters.pulse_index]
 		_ring(spore, GroveEncounters.PULSE_RADIUS, INK, 7.0)
 		_ring(spore, GroveEncounters.PULSE_RADIUS, DANGER, 3.0)
 	if grove_encounters.flash_left > 0.0:
 		_ring(grove_encounters.flash_position, GroveEncounters.PULSE_RADIUS, Color(DANGER, grove_encounters.flash_left / GroveEncounters.PULSE_FLASH), 7.0)
-	_draw_progress_label(garden, "%.1f / %d с" % [grove_encounters.garden_hold, int(GroveEncounters.GARDEN_DURATION)])
 
 
 func _draw_progress_label(point: Vector2, label: String) -> void:

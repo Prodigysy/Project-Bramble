@@ -43,14 +43,19 @@ func _draw() -> void:
 		chart.position = size * 0.5 - (player_position - GroveMap.BOUNDS.position) * scale_factor
 	if compact:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#10151ee0"))
-	draw_rect(chart, Color("#283833") if compact else Color("#1428221b"))
+		draw_rect(chart, Color("#283833"))
+		draw_rect(chart, Color("#b6cbb8"), false, 1.0)
 	var channel_color: Color = Color("#5783a290") if compact else Color("#5783a23b")
 	draw_rect(Rect2(_point(GroveMap.CHANNEL.position, chart, scale_factor), GroveMap.CHANNEL.size * scale_factor), channel_color)
 	for bridge: Rect2 in GroveMap.BRIDGES:
 		var bridge_box: Rect2 = Rect2(_point(bridge.position, chart, scale_factor), bridge.size * scale_factor)
-		draw_rect(bridge_box, Color("#a17a558f") if compact else Color("#a17a5540"))
-		draw_rect(bridge_box, Color("#d9ac7d") if compact else Color("#d9ac7dd4"), false, 1.0)
-	draw_rect(chart, Color("#b6cbb8") if compact else Color("#b6cbb87d"), false, 1.0 if compact else 2.0)
+		if compact:
+			draw_rect(bridge_box, Color("#a17a558f"))
+			draw_rect(bridge_box, Color("#d9ac7d"), false, 1.0)
+		else:
+			var middle: Vector2 = bridge_box.get_center()
+			var deck: Vector2 = Vector2.RIGHT * bridge_box.size.x * 0.46
+			draw_line(middle - deck, middle + deck, Color("#d9ac7da6"), 5.0, true)
 
 	for index: int in district_remaining.size():
 		var district: Dictionary = GroveMap.NESTS[index]

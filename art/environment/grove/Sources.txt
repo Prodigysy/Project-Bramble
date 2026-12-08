@@ -5,3 +5,9 @@ Trees, stumps, mossy rock, mushroom group and flowers. Colors and origins adapte
 Graveyard Kit by Kenney, CC0 1.0
 https://kenney.nl/assets/graveyard-kit
 Stone altar, bowl, glass lantern and shared color map. Palette adapted for the Grove, with warm emission on the lantern.
+
+Stylized Nature MegaKit by Quaternius, CC0 1.0
+https://quaternius.com/packs/stylizednaturemegakit.html
+https://kitpile.com/en/assets/dead-trees-44
+https://kitpile.com/en/assets/twisted-trees-45
+Dead and twisted tree meshes. Grove materials, placement and scale set in Godot.
