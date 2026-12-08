@@ -71,6 +71,7 @@ const WAVES := [
 	{"until": 205.0, "name": "Последний натиск", "interval": 1.12, "count": 3, "cap": 65, "shooters": 0.35},
 ]
 const PLAYER_RADIUS := 13.0
+const MIRA_FLASK_RANGE: float = 375.0
 const INK := Color("#101520")
 const GOLD := Color("#efc67a")
 const MINT := Color("#68e0b9")
@@ -200,12 +201,25 @@ class Gem:
 		healing = recovery
 
 
+class Flask:
+	var origin: Vector2
+	var target: Vector2
+	var duration: float
+	var age: float = 0.0
+
+	func _init(start: Vector2, destination: Vector2, flight_time: float) -> void:
+		origin = start
+		target = destination
+		duration = flight_time
+
+
 class AcidPool:
 	var pos: Vector2
 	var end: Vector2
 	var strip: bool = false
 	var radius: float
 	var remaining: float
+	var age: float = 0.0
 	var tick_left := 0.0
 	var damage: float
 	var damage_skill: String = ""
@@ -308,6 +322,7 @@ var banner_time := 0.0
 var enemies: Array[Enemy] = []
 var shots: Array[Shot] = []
 var gems: Array[Gem] = []
+var flasks: Array[Flask] = []
 var acid_pools: Array[AcidPool] = []
 var ram_hits: Array[Enemy] = []
 var breakthrough_contacts: Array[Enemy] = []
@@ -727,6 +742,7 @@ func _physics_process(delta: float) -> void:
 	_update_ram_feedback(delta)
 	attack_effects.advance(delta)
 	_refresh_guardian_links()
+	_update_flasks(delta)
 	_update_player(delta)
 	var in_grove: bool = stage == Stage.GROVE or stage == Stage.PORTAL
 	if spore_traps.advance(delta, player, in_grove, _can_take_damage()):
@@ -1168,6 +1184,7 @@ func _reset_class_effects() -> void:
 			shot.class_center = false
 			shot.class_edge = 0.0
 	if hero == Heroes.Kind.MIRA:
+		flasks.clear()
 		acid_pools.clear()
 		active_strip = null
 		for enemy: Enemy in enemies:
@@ -1391,9 +1408,20 @@ func _update_ram_feedback(delta: float) -> void:
 
 
 func _throw_flask(target: Vector2) -> void:
-	_add_acid(player + (target - player).limit_length(375.0))
+	var offset: Vector2 = (target - player).limit_length(MIRA_FLASK_RANGE)
+	var flight_time: float = lerpf(0.14, 0.30, offset.length() / MIRA_FLASK_RANGE)
+	flasks.append(Flask.new(player, player + offset, flight_time))
 	_fire_thorn_volley()
 	fire_cooldown = combat_stats.interval
+
+
+func _update_flasks(delta: float) -> void:
+	for index: int in range(flasks.size() - 1, -1, -1):
+		var flask: Flask = flasks[index]
+		flask.age += delta
+		if flask.age >= flask.duration:
+			flasks.remove_at(index)
+			_add_acid(flask.target)
 
 
 func _add_acid(position: Vector2) -> void:
@@ -1488,6 +1516,7 @@ func _start_acid_strip(rank: int) -> void:
 	nearest.max_radius = 94.0 if mutation == Fusion.SPREAD else nearest.radius
 	nearest.strength = 0.52 if rank == ClassBuild.MAX_RANK else 0.0
 	nearest.remaining = 1.1 + 0.55 * rank
+	nearest.age = 0.0
 	nearest.tick_left = 0.0
 	active_strip = nearest
 
@@ -1496,6 +1525,7 @@ func _update_acid(delta: float) -> void:
 	carrier_ready = maxf(0.0, carrier_ready - delta)
 	for pool_index: int in range(acid_pools.size() - 1, -1, -1):
 		var pool: AcidPool = acid_pools[pool_index]
+		pool.age += delta
 		pool.remaining -= delta
 		if pool.remaining <= 0.0:
 			acid_pools.remove_at(pool_index)
@@ -1641,9 +1671,11 @@ func _transfer_venom(enemy: Enemy) -> void:
 
 
 func _detonate_pools() -> void:
+	var burst_radius: float = combat_stats.burst_radius
 	var burst_positions: Array[Vector2] = []
 	for pool: AcidPool in acid_pools:
 		burst_positions.append(pool.pos)
+		attack_effects.add_impact(AttackEffects.Kind.ACID_SPLASH, pool.pos, Vector2.RIGHT, burst_radius)
 		if class_build.fusion == Fusion.BOIL:
 			var source: String = _class_source(Branch.MYCELIUM)
 			var inner: ClassEffects.Field = class_effects.arm(pool.pos, pool.pos, pool.radius * 1.03, 30.0 + level * 3.0, source, 0.12)
@@ -1654,7 +1686,6 @@ func _detonate_pools() -> void:
 	active_strip = null
 	if burst_positions.is_empty():
 		return
-	var burst_radius: float = combat_stats.burst_radius
 	for index: int in range(enemies.size() - 1, -1, -1):
 		var enemy: Enemy = enemies[index]
 		for center: Vector2 in burst_positions:
@@ -1673,6 +1704,7 @@ func _update_grove(delta: float) -> void:
 			if enemies[index].kind != Foe.BARREL:
 				enemies.remove_at(index)
 		shots.clear()
+		flasks.clear()
 		acid_pools.clear()
 		active_strip = null
 		ram_hits.clear()

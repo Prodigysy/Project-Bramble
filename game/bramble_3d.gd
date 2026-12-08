@@ -48,9 +48,11 @@ const FOE_COLORS: Array[Color] = [
 ]
 
 const SporeVisuals = preload("res://game/spore_visuals.gd")
+const MiraAlchemyVisuals = preload("res://game/mira_alchemy_visuals.gd")
 
 var world: PrototypeWorld = PrototypeWorld.new()
 var spore_visuals: SporeVisuals = SporeVisuals.new()
+var mira_alchemy_visuals: MiraAlchemyVisuals = MiraAlchemyVisuals.new()
 var camera_3d: Camera3D = Camera3D.new()
 var actor: Node3D = Node3D.new()
 var placeholder_actor: Node3D = Node3D.new()
@@ -107,6 +109,7 @@ func _setup_world() -> void:
 	world.build(CENTER, THRONE_RADIUS, THRONE_SAFE_RADIUS, pillars, THRONE_SEAT)
 	world.grove_3d.add_child(spore_visuals)
 	spore_visuals.setup(spore_traps, WORLD_SCALE)
+	world.add_child(mira_alchemy_visuals)
 	grove_trunks = world.trunk_circles
 	grove_walls = world.grove_walls
 	_refresh_grove_navigation()
@@ -250,6 +253,7 @@ func _sync_presentation(delta: float = 0.0) -> void:
 		world.grove_trees.update_hero(PrototypeWorld.ground_point(player))
 	if queen == null:
 		spore_visuals.sync(spore_traps, grove_encounters, GroveMap.NESTS[GroveEncounters.District.GARDEN].position, stage == Stage.GROVE)
+	mira_alchemy_visuals.sync(acid_pools)
 	_sync_actor(delta)
 	_sync_enemies()
 	_sync_pickups_and_shots()
@@ -480,10 +484,7 @@ func _draw_projected_combat() -> void:
 	_draw_enemy_support(screen_effects)
 	_draw_ram_feedback(screen_effects)
 	_draw_heal_feedback(screen_effects)
-	for pool: AcidPool in acid_pools:
-		_ring(pool.pos, pool.radius, Color(MINT, 0.67), 2.0)
-		if pool.strip:
-			screen_effects.draw_line(_project_position(pool.pos), _project_position(pool.end), Color(MINT, 0.52), 15.0, true)
+	mira_alchemy_visuals.draw_flasks(screen_effects, camera_3d, flasks)
 	for enemy: Enemy in enemies:
 		if enemy.healing_barrel:
 			var marker: Vector2 = _project_position(enemy.pos) - Vector2(0.0, 23.0)

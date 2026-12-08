@@ -144,15 +144,19 @@ func _draw_critical_flash(canvas: CanvasItem, impact: Impact, project: Callable,
 
 
 func _draw_splash(canvas: CanvasItem, impact: Impact, project: Callable, progress: float, ease: float, fade: float) -> void:
-	var radius: float = lerpf(10.0, impact.radius * 0.86, ease)
-	_draw_ripple(canvas, impact.point, radius, Color(ACID, fade * 0.60), 2.0, project)
-	_draw_ripple(canvas, impact.point, radius * 0.64, Color(ACID_LIGHT, fade * 0.36), 1.4, project)
-	for index: int in 9:
-		var direction: Vector2 = Vector2.from_angle(float(index) * TAU / 9.0 + 0.22)
-		var throw_distance: float = radius * (0.66 + float(index % 3) * 0.12)
-		var lift: Vector2 = Vector2.UP * sin(progress * PI) * (6.0 + float(index % 3) * 3.0)
-		var point: Vector2 = _point(impact.point + direction * throw_distance, project) + lift
-		canvas.draw_circle(point, (2.0 + float(index % 3) * 0.5) * sqrt(fade), Color(ACID_LIGHT, fade * 0.70), true, -1.0, true)
+	var center: Vector2 = _point(impact.point, project)
+	canvas.draw_circle(center, lerpf(5.0, 17.0, ease), Color(ACID_LIGHT, fade * (1.0 - ease) * 0.69), true, -1.0, true)
+	for index: int in 14:
+		var variation: float = float(index % 4) / 3.0
+		var direction: Vector2 = Vector2.from_angle(float(index) * 2.39996)
+		var offset: Vector2 = direction * impact.radius * lerpf(0.39, 0.94, variation)
+		var lift: float = sin(progress * PI) * lerpf(9.0, 32.0, variation)
+		var point: Vector2 = _point(impact.point + offset * ease, project) + Vector2.UP * lift
+		var base: Vector2 = _point(impact.point + offset * maxf(0.0, ease - 0.11), project)
+		base += Vector2.UP * lift * 0.80
+		var tint: Color = ACID.lerp(ACID_LIGHT, variation)
+		canvas.draw_line(base, point, Color(tint, fade * 0.52), lerpf(1.0, 3.0, variation) * sqrt(fade), true)
+		canvas.draw_circle(point, lerpf(1.1, 3.2, variation) * sqrt(fade), Color(tint, fade), true, -1.0, true)
 
 
 func _draw_ripple(canvas: CanvasItem, center: Vector2, radius: float, tone: Color, width: float, project: Callable) -> void:
