@@ -1,0 +1,73 @@
+PROJECT BRAMBLE · КРЫЛО НАД КАНАЛОМ
+
+К первому запросу приложи canal-refuge-overview.png. Общий кадр задаёт планировку и материалы. Для Image to 3D бери отдельно нужный объект с canal-refuge-props.png. Лист читается слева направо. Сверху дверь, верстак, алтарь. Снизу стол с картой, ограда, покрытие сцены. Каждый блок ниже можно отправить отдельно.
+
+────────────────────────────────────────────────────────────
+ОБЩИЙ ПРОМТ ДЛЯ MESHY AGENT
+────────────────────────────────────────────────────────────
+
+Build a modular 3D environment kit for the playable refuge in Project Bramble, an original top-down dark-fantasy action roguelike. The attached “Wing Above the Canal” concept is the reference for composition, materials, and silhouettes. The scene is a surviving botanical laboratory with two wings on a stone terrace beside an old canal. This is a safe, enclosed place between runs.
+
+Preserve the following ground plan. Values are target dimensions for assembly in Godot, in meters. X runs from west to east, positive Z runs from north to south, and Y is up. All primary walking surfaces meet at Y=0. The whole walking footprint is about 30 by 19 m.
+
+01 ENTRY AND MAP
+Southwest vestibule occupies X 0.7–8.4, Z 10.5–18.5. The copper door sits in the south wall at X 3.2, Z 18.5, with a 2.4 m clear aperture and a flat threshold. Stone landing from the Grove continues south beyond the concept crop. Place the map table around X 6.4, Z 15.8, off the center of the entrance lane. Inside the door, leave X 3.8, Z 16.4 clear for the returning hero. A thin pale reagent stripe is applied as a floor decal. Keep a 3.6 m clear opening to the gallery in the east edge of the vestibule, centered on Z 14.0.
+
+02 MIRA’S LAB
+Northwest laboratory occupies X 0.7–8.4, Z 1.0–10.5. Face the long workbench toward the player at approximately X 3.8, Z 5.5. Use shelves at the north and west walls. Keep a 3.2 m clear opening in the east edge, centered on Z 7.0. The clamp and flask must be removable. The evidence shard will be placed into the clamp at runtime. Glass silhouettes and clean working space should remain visible from a camera pitched 50 degrees downward.
+
+03 GALLERY AND ALTAR
+Outdoor gallery occupies X 8.4–21.6, Z 4.0–17.2. Reserve an uninterrupted main path at least 4.5 m wide between the entry and the eastern hall. Locate the low Root Altar at X 15.0, Z 6.2. Leave its southern approach open. Put low guardrails on exposed terrace edges with the canal below the north rail. Use simple gray-brown slate pavement and a sparse worn botanical inlay. The stone retaining walls sit below the walking surface and meet the rock foundation. Their footings may be dressed with roots.
+
+04 DANCERS’ HALL AND TAPESTRY
+East wing occupies X 21.6–29.4, Z 3.0–15.4, with a 3.6 m clear west opening centered on Z 10.2. Keep the dance surface flush with the gallery. Use a roughly 4.8 by 4.8 m open area with a low-profile worn wine-red rug. Benches and small lamps belong against the back and east walls. Reserve a clear wall roughly 5.8 by 2.6 m for a separate textile: exactly six witnesses, Mira in gold and five in muted thread. Performers are existing separate game models.
+
+Art direction: Gothic botanical architecture, clean readable silhouettes, warm brown-gray slate, dark oak, restrained verdigris, worn brass and a few small amber glass accents. Make furniture and ornament readable from the gameplay camera. The lab uses cooler window light and the dance hall warmer lamps. Export textures and materials with each model. Keep actual illumination, water, floor decals and interactions for Godot. Keep the southern camera-facing walls and glass roof ribs independent for occlusion control.
+
+Deliver one textured GLB per clearly named module listed below. The map is assembled in Godot from those modules and engine-native floors, rail colliders and water. Keep flat contact surfaces, clean modular seams, no display plinth, no baked background, no characters, no scene-wide shadows or text baked into the models. Put the origin at the base center for freestanding objects, the hinge for moving leaves, and the left joining edge for straight repeating modules. Moving parts, glass and emissive inserts should be separate meshes or material slots. Dimensions are checked and rescaled on import. For the first generation, make only the stone doorway frame with its threshold. Generate the leaves separately using the next prompt.
+
+────────────────────────────────────────────────────────────
+ПРОМТЫ ДЛЯ ОТДЕЛЬНЫХ МОДУЛЕЙ
+────────────────────────────────────────────────────────────
+
+refuge-entry-frame.glb
+One freestanding shallow pointed Gothic stone doorway frame for a botanical laboratory, designed to insert flush into a slate wall. Clear opening 2.4 m wide and 2.8 m tall, overall 3.2 m wide, shallow 0.45 m depth, broad flush threshold. Chisel-worn warm gray slate with restrained ivy and copper fastenings. Keep the opening empty, both hinge surfaces vertical, and top sides structurally connected. No door leaf, lamps, floor patch, symbols or background.
+
+refuge-entry-leaf.glb
+One moving leaf for a double door, approximately 1.17 m wide, to fit the pointed doorway reference. A detachable panel of oxidized copper over dark oak, worn brass botanical ornament and readable metal hinge barrels. Real solid edge thickness, finished front and back, no wall or frame. Object pivot at the hinge axis on the outside edge. Generate a matching mirrored partner or mirror the placement in Godot while keeping handles near the center seam.
+
+mira-workbench.glb
+One sturdy dark-oak alchemist’s workbench, 2.4 m wide, 0.85 m deep and about 0.94 m high, chunky legs and short drawers with dull brass pulls. Worn plank top with open working surface and a fixed cloth runner on one corner. A few coherent botanical accents. No glassware, clamp, pedestal, floor or scene background.
+
+mira-clamp.glb
+One removable antique brass laboratory stand, base about 0.27 by 0.24 m, with an empty rounded narrow flask clamp, adjustable stem and thumb screw. Compact silhouette and darkened joints. The empty opening is easy to see from above, suitable for inserting a separate glass shard. Stand only, no glass, table or backdrop.
+
+mira-glass-retort.glb
+One squat green-gray glass alchemical retort with a curved narrow neck, subtle roughness and simple bronze support. Wide calm shape readable from a high camera. Keep bronze and glass as distinct surfaces. No particles, splashes, table or environment geometry.
+
+root-altar.glb
+One low circular slate altar, roughly 2.8 m overall diameter and 0.8 m height. Large gray stone slab with a weathered botanical relief and a handful of chunky mineralized roots grounded against its sides. Discreet sockets for removable amber stones along the top and base. Broad flat underside. No tree canopy, raised platform, candles, fog or surrounding terrain.
+
+root-altar-amber.glb
+One small translucent amber glass insert for a carved altar socket. Thick form with readable facets and an enclosed darker core. Single isolated piece about 0.15 m across, finished on all sides. Use a separate material for the subtle warm emission. No stand, glow halo or nearby roots.
+
+refuge-map-table.glb
+One 1.45 by 0.78 m dark-oak route table, height about 0.9 m, one worn unfolded parchment map with hand-drawn terrain contours and no legible words, a rolled map and a small brass compass. Four solid grounded legs. Distinct from the wider workbench through the parchment silhouette. No walls, chairs, floor or backdrop.
+
+canal-guardrail-span.glb
+One repeatable straight 2.4 m canal guardrail span, height about 0.96 m, muted verdigris bronze with a broad handrail and simple Gothic arches. Straight matching ends and level bottom, origin at the left join. Use a separate end post asset for the joints. No pavement, lamps, cliff or water.
+
+canal-guardrail-post.glb
+One square weathered slate post capped with bronze, around 0.28 m footprint and 1.06 m high. Matching left and right guardrail sockets at the same height. A shallow recess on the top for an independent lamp. Single upright module without railing, flame or floor.
+
+refuge-window-bay.glb
+One 2.4 m wide repeating upper laboratory wall bay in chisel-worn slate, pointed greenhouse window opening with a low sill, broad masonry supports and visibly separate oxidized bronze glazing ribs. Use a separate simple mesh and material for a few cracked surviving panes. Keep floor seams flat and wall ends aligned. No roof or background view baked into the glass.
+
+dance-floor-oak.glb
+One straight-edged 2 by 2 m dark-oak flooring module with a perfectly level walkable top and continuous seams. Fine plank marks and softly worn edges. Thin panel with no dais, carpet, steps, furnishings or backdrop.
+
+dance-rug.glb
+One flat woven wine-red rug, about 4.4 by 3.5 m, faded plant motifs with a restrained warm brass-colored trim. Keep the silhouette nearly rectangular with subtly irregular textile edges. Very thin, no ripples that would read as steps, no timber support or furniture.
+
+refuge-tapestry.glb
+One thin rectangular worn hanging textile, approximately 5.8 by 2.6 m, supported by a dark timber rod with brass finials. Keep the main textile surface uninterrupted so a separate painted illustration can be applied in Godot. Allow slight folds at the edges and bottom. Pattern artwork to apply later shows six witnesses, Mira in gold and five in muted thread. No figures modeled as geometry, wall, text, frame stand or backplate.

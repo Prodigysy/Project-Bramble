@@ -2,10 +2,13 @@ extends RefCounted
 
 
 static func add(parent: Node3D, source: PackedScene, at: Vector3, size: Vector3, keep_proportions: bool = false) -> Node3D:
+	return fit(parent, source.instantiate() as Node3D, at, size, keep_proportions)
+
+
+static func fit(parent: Node3D, model: Node3D, at: Vector3, size: Vector3, keep_proportions: bool = false) -> Node3D:
 	var holder: Node3D = Node3D.new()
 	holder.position = at
 	parent.add_child(holder)
-	var model: Node3D = source.instantiate() as Node3D
 	var meshes: Array[Node] = model.find_children("*", "MeshInstance3D", true, false)
 	if model is MeshInstance3D:
 		meshes.push_front(model)

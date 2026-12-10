@@ -268,6 +268,7 @@ func _finish(won: bool) -> void:
 
 
 func _open_throne_exit() -> void:
+	refuge_progress.reveal_amulet_trace()
 	_clear_arena_effects()
 	enemies.clear()
 	gems.clear()
@@ -769,7 +770,7 @@ func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
 
 
 func _draw_projected_combat() -> void:
-	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.MIRA_PROLOGUE, Menu.GLOSSARY, Menu.GLOSSARY_BUILD, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT]:
+	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.MIRA_PROLOGUE, Menu.GLOSSARY, Menu.GLOSSARY_BUILD, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT, Menu.REFUGE]:
 		return
 	if stage == Stage.THRONE and queen_intro_left > 0.0:
 		_draw_throne_arrival(QUEEN_INTRO_DURATION - queen_intro_left)

@@ -9,6 +9,7 @@ const Glossary = preload("res://game/glossary.gd")
 const GrovePauseMap = preload("res://game/grove_pause_map.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
+const RefugeView = preload("res://game/refuge_view.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
 const HOME_ART: String = "res://art/ui/main-menu/throne-hall-with-vines.png"
 const HOME_CANDLELIGHT: Shader = preload("res://game/throne_candlelight.gdshader")
@@ -24,6 +25,9 @@ const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
 const HOME_EXIT: int = 4
 const HOME_WATERWORKS: int = 5
 const HOME_CONTINUE: int = 6
+const HOME_REFUGE: int = 7
+const REFUGE_DEPART: int = 0
+const REFUGE_BACK: int = 1
 const HOME_BANNER_RECTS: Array[Rect2] = [Rect2(212, 107, 92, 338), Rect2(1380, 107, 91, 338)]
 const HOME_BANNER_REGIONS: Array[Rect2] = [Rect2(249, 14, 248, 993), Rect2(1034, 16, 252, 991)]
 const HOME_BANNER_PADDING: Vector2 = Vector2(17.0, 12.0)
@@ -36,6 +40,7 @@ const HOME_ACTION_RECTS: Array[Rect2] = [
 ]
 const HOME_EXIT_RECT: Rect2 = Rect2(1538.0, 38.0, 83.0, 75.0)
 const HOME_TEST_RECT: Rect2 = Rect2(1179.0, 842.0, 408.0, 64.0)
+const HOME_REFUGE_RECT: Rect2 = Rect2(85.0, 842.0, 284.0, 64.0)
 const THRONE_TRIM: Color = Color("#ac6971")
 const THRONE_INK: Color = Color("#201619f4")
 const GOLD := Color("#e8c48b")
@@ -160,6 +165,7 @@ var minimap: GrovePauseMap = GrovePauseMap.new()
 var map_overlay: GrovePauseMap = GrovePauseMap.new()
 var buttons: Array[Button] = []
 var checkpoint_caption: String = ""
+var refuge_view: RefugeView
 
 
 func _ready() -> void:
@@ -426,8 +432,22 @@ func show_home() -> void:
 			var diamond: PackedVector2Array = [point + Vector2.UP * 3, point + Vector2.RIGHT * 3, point + Vector2.DOWN * 3, point + Vector2.LEFT * 3]
 			close.draw_colored_polygon(diamond, Color("#b37d66"))
 	)
+	_home_corner_button(HOME_REFUGE, "Убежище", HOME_REFUGE_RECT, 22)
 	_home_corner_button(HOME_WATERWORKS, "Водоводы · тест карты", HOME_TEST_RECT, 22)
 	_open_options()
+
+
+func show_refuge(hero: Heroes.Kind, shard_found: bool, amulet_trace: bool, arriving: bool) -> void:
+	_clear_options()
+	menu.hide()
+	if refuge_view == null:
+		refuge_view = RefugeView.new()
+		refuge_view.depart_requested.connect(choice_selected.emit.bind(REFUGE_DEPART))
+		refuge_view.back_requested.connect(choice_selected.emit.bind(REFUGE_BACK))
+		overlay.add_child(refuge_view)
+		refuge_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.show()
+	refuge_view.open_room(hero, shard_found, amulet_trace, arriving)
 
 
 func _home_corner_button(action: int, caption: String, bounds: Rect2, font_size: int) -> Button:
@@ -1035,6 +1055,7 @@ func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
 	else:
 		menu.add_child(_new_button(0, "Сыграть снова", GOLD))
 		menu.add_child(_new_button(1, "Главное меню", GOLD))
+		menu.add_child(_new_button(2, "В Убежище", GOLD))
 	_open_options()
 
 
@@ -1202,6 +1223,8 @@ func _card_label(parent: BoxContainer, value: String, font_size: int, color: Col
 
 func _clear_options() -> void:
 	home_screen.hide()
+	if refuge_view != null:
+		refuge_view.hide()
 	play_glow.hide()
 	submenu_art.hide()
 	menu.show()

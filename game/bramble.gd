@@ -6,7 +6,7 @@ enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT, ROGACH, HEALE
 enum QueenCast { NONE, OPENING, FAN, SUMMON, WITHERING }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, GLOSSARY_BUILD, SETTINGS, HISTORY, HISTORY_RESULT,
-	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE,
+	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE, REFUGE,
 }
 
 const GroveMap = preload("res://game/grove_map.gd")
@@ -97,6 +97,7 @@ const MiraPrologue = preload("res://game/mira_prologue.gd")
 const Glossary = preload("res://game/glossary.gd")
 const GrovePauseMap = preload("res://game/grove_pause_map.gd")
 const RunHistory = preload("res://game/run_history.gd")
+const RefugeProgress = preload("res://game/refuge_progress.gd")
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
 const Heroes = preload("res://game/heroes.gd")
@@ -308,6 +309,8 @@ var common_offers: Array[RunSkills.Kind] = []
 var pending_skill: RunSkills.Kind = RunSkills.Kind.VOLLEY
 var run_skills: RunSkills = RunSkills.new()
 var run_history: RunHistory = RunHistory.new()
+var refuge_progress: RefugeProgress = RefugeProgress.new()
+var hero_selection_from_refuge: bool = false
 var skill_damage: Dictionary[String, float] = {}
 var volley_pending: bool = false
 var volley_direction: Vector2 = Vector2.RIGHT
@@ -405,15 +408,17 @@ func _ready() -> void:
 	hud.audio_level_changed.connect(_on_audio_level_changed)
 	_load_settings()
 	run_history.load_runs()
+	refuge_progress.load_state()
 	if get_tree().root.has_meta(SELECT_HERO_ON_RELOAD):
+		var from_refuge: bool = bool(get_tree().root.get_meta(SELECT_HERO_ON_RELOAD))
 		get_tree().root.remove_meta(SELECT_HERO_ON_RELOAD)
-		_show_hero_selection()
+		_show_hero_selection(from_refuge)
 	else:
 		_show_home()
 
 
-func _reset() -> void:
-	get_tree().root.set_meta(SELECT_HERO_ON_RELOAD, true)
+func _reset(from_refuge: bool = false) -> void:
+	get_tree().root.set_meta(SELECT_HERO_ON_RELOAD, from_refuge)
 	get_tree().reload_current_scene()
 
 
@@ -426,10 +431,25 @@ func _show_home() -> void:
 	hud.show_home()
 
 
-func _show_hero_selection() -> void:
+func _show_refuge() -> void:
+	var arriving: bool = menu != Menu.HERO_SELECT
+	menu = Menu.REFUGE
+	game_audio.set_menu_music(true)
+	hud.show_refuge(hero if run_started else Heroes.Kind.MIRA, refuge_progress.shard_found, refuge_progress.amulet_trace, arriving)
+
+
+func _show_hero_selection(from_refuge: bool = false) -> void:
+	hero_selection_from_refuge = from_refuge
 	menu = Menu.HERO_SELECT
 	game_audio.set_menu_music(true)
 	hud.show_hero_selection(Heroes.profiles)
+
+
+func _leave_hero_selection() -> void:
+	if hero_selection_from_refuge:
+		_show_refuge()
+	else:
+		_show_home()
 
 
 func _show_glossary(section: int) -> void:
@@ -505,8 +525,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("ui_cancel") and not event.is_echo():
 		match menu:
-			Menu.HERO_SELECT, Menu.GLOSSARY, Menu.HISTORY:
+			Menu.GLOSSARY, Menu.HISTORY:
 				_show_home()
+			Menu.HERO_SELECT:
+				_leave_hero_selection()
+			Menu.REFUGE:
+				if not hud.refuge_view.close_details():
+					_show_home()
 			Menu.GLOSSARY_BUILD:
 				_show_glossary(0)
 			Menu.SETTINGS:
@@ -567,10 +592,23 @@ func _pause() -> void:
 
 func _choose(index: int) -> void:
 	if menu == Menu.RESULT:
-		if index == 0:
-			_reset()
-		else:
-			_show_home()
+		match index:
+			0:
+				_reset()
+			1:
+				_show_home()
+			2:
+				_show_refuge()
+		return
+	if menu == Menu.REFUGE:
+		match index:
+			HUD.REFUGE_DEPART:
+				if run_started:
+					_reset(true)
+				else:
+					_show_hero_selection(true)
+			HUD.REFUGE_BACK:
+				_show_home()
 		return
 	if menu == Menu.PAUSE and index > 0:
 		if index == 1:
@@ -607,6 +645,8 @@ func _choose(index: int) -> void:
 				_show_glossary(0)
 			2:
 				_show_settings()
+			HUD.HOME_REFUGE:
+				_show_refuge()
 			HUD.HOME_EXIT:
 				get_tree().quit()
 		return
@@ -639,7 +679,7 @@ func _choose(index: int) -> void:
 		return
 	if menu == Menu.HERO_SELECT:
 		if index == Heroes.profiles.size():
-			_show_home()
+			_leave_hero_selection()
 			return
 		run_started = true
 		hero = Heroes.Kind.values()[index]
@@ -687,6 +727,8 @@ func _choose(index: int) -> void:
 		else:
 			altar_blessing = true
 			_announce("Благословение терновника · +15% урона")
+		if refuge_progress.find_shard():
+			_announce(banner + " · найден осколок колбы")
 	_resume_play()
 
 
