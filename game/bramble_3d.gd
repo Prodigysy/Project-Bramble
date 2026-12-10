@@ -1,6 +1,10 @@
 extends "res://game/bramble.gd"
 
 const PrototypeWorld = preload("res://game/bramble_3d_world.gd")
+const WATERWORKS_PREVIEW: PackedScene = preload("res://game/waterworks_preview.tscn")
+const WaterworksRun = preload("res://game/waterworks_run.gd")
+const WaterworksCheckpoint = preload("res://game/waterworks_checkpoint.gd")
+const RESUME_WATERWORKS: StringName = &"bramble_resume_waterworks"
 const WORLD_SCALE: float = PrototypeWorld.WORLD_SCALE
 const CAMERA_PITCH_DEGREES: float = 50.0
 const THRONE_CAMERA_PITCH_DEGREES: float = 44.0
@@ -14,6 +18,9 @@ const STRESS_FOES: int = 65
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
 const BrambleEnemyVisual = preload("res://game/bramble_enemy_visual.gd")
+const FittedModel = preload("res://game/fitted_model.gd")
+const SYLVARIA_MODEL: PackedScene = preload("res://art/enemies/sylvaria/sylvaria.glb")
+const HEALER_MODEL: PackedScene = preload("res://art/enemies/sylvaria/grove-healer.glb")
 const VESPER_MODEL: String = "res://art/heroes/vesper/vesper.glb"
 const VESPER_FALLBACK_MODEL: String = "res://art/prototype/quaternius-women/Vesper.glb"
 const HERO_MODEL_SCALE: float = 0.81
@@ -31,15 +38,19 @@ const ENEMY_MODELS: Dictionary[int, PackedScene] = {
 	Foe.SHOOTER: preload("res://art/enemies/shooter/shooter.glb"),
 	Foe.ROGACH: preload("res://art/enemies/rogach/rogach.glb"),
 	Foe.GOLEM: preload("res://art/enemies/golem/golem.glb"),
+	Foe.GUARDIAN: preload("res://art/enemies/guardian/guardian.glb"),
 }
 const ENEMY_MODEL_SCALE: Dictionary[int, float] = {
 	Foe.CRAWLER: 1.0, Foe.SHOOTER: 0.92, Foe.ROGACH: 0.94, Foe.GOLEM: 0.88,
+	Foe.GUARDIAN: 1.12,
 }
 const ENEMY_ATTACK_CLIP: Dictionary[int, StringName] = {
 	Foe.CRAWLER: &"bite", Foe.SHOOTER: &"attack", Foe.ROGACH: &"charge_windup", Foe.GOLEM: &"sweep",
+	Foe.GUARDIAN: &"guard_pulse",
 }
 const ENEMY_ATTACK_CONTACT: Dictionary[int, float] = {
 	Foe.CRAWLER: 0.12, Foe.SHOOTER: 0.20, Foe.ROGACH: ROGACH_WINDUP, Foe.GOLEM: 0.89,
+	Foe.GUARDIAN: 0.0,
 }
 const FOE_COLORS: Array[Color] = [
 	Color("#739653"), Color("#c17a95"), Color("#8e856e"), Color("#c585e0"),
@@ -53,6 +64,10 @@ const MiraAlchemyVisuals = preload("res://game/mira_alchemy_visuals.gd")
 var world: PrototypeWorld = PrototypeWorld.new()
 var spore_visuals: SporeVisuals = SporeVisuals.new()
 var mira_alchemy_visuals: MiraAlchemyVisuals = MiraAlchemyVisuals.new()
+var waterworks: WaterworksRun
+var checkpoint: WaterworksCheckpoint = WaterworksCheckpoint.new()
+var checkpoint_id: String = ""
+var suspended_run: bool = false
 var camera_3d: Camera3D = Camera3D.new()
 var actor: Node3D = Node3D.new()
 var placeholder_actor: Node3D = Node3D.new()
@@ -65,6 +80,10 @@ var metrics: Label = Label.new()
 var capsule_mesh: CapsuleMesh = CapsuleMesh.new()
 var enemy_visuals: Array[MeshInstance3D] = []
 var animated_enemy_root: Node3D = Node3D.new()
+var sylvaria: Node3D
+var sylvaria_scale: Vector3
+var sylvaria_surfaces: Array[Node] = []
+var throne_healer_models: Array[Node3D] = []
 var animated_enemies: Dictionary[Enemy, BrambleEnemyVisual] = {}
 var enemy_model_pool: Dictionary[int, Array] = {}
 var unavailable_enemy_models: Array[Foe] = []
@@ -93,6 +112,11 @@ func _ready() -> void:
 	metrics.hide()
 	run_history = RunHistory.new("user://run_history_3d.cfg")
 	super()
+	if get_tree().root.has_meta(RESUME_WATERWORKS):
+		get_tree().root.remove_meta(RESUME_WATERWORKS)
+		if checkpoint.read():
+			checkpoint_id = checkpoint.restore(self)
+			_enter_waterworks(false)
 	_sync_presentation()
 
 
@@ -127,6 +151,34 @@ func _setup_world() -> void:
 	actor.add_child(garruk_actor)
 
 
+func _choose(index: int) -> void:
+	if menu == Menu.HOME and index == HUD.HOME_WATERWORKS:
+		get_tree().change_scene_to_packed(WATERWORKS_PREVIEW)
+		return
+	if menu == Menu.HOME and index == HUD.HOME_CONTINUE:
+		if suspended_run:
+			suspended_run = false
+			_resume_play()
+		elif checkpoint.read():
+			get_tree().root.set_meta(RESUME_WATERWORKS, true)
+			if get_tree().reload_current_scene() != OK:
+				get_tree().root.remove_meta(RESUME_WATERWORKS)
+		else:
+			_show_home()
+		return
+	super(index)
+
+
+func _show_home() -> void:
+	if menu == Menu.PAUSE and run_started and hp > 0.0:
+		suspended_run = true
+	if suspended_run:
+		hud.checkpoint_caption = "Продолжить · " + hero_data.name
+	else:
+		hud.checkpoint_caption = checkpoint.caption() if checkpoint.read() else ""
+	super()
+
+
 func _physics_process(delta: float) -> void:
 	var was_playing: bool = menu == Menu.NONE
 	super(delta)
@@ -142,6 +194,9 @@ func _physics_process(delta: float) -> void:
 			var load_hint: String = "   ·   F8: волна из %d врагов" % STRESS_FOES if stage == Stage.GROVE else ""
 			metrics.text = "3D-проба  ·  %d FPS  ·  Врагов: %d%s" % [Engine.get_frames_per_second(), count, load_hint]
 	metrics.visible = menu == Menu.NONE
+	if waterworks != null:
+		waterworks.level.navigation.visible = menu == Menu.NONE
+		waterworks.set_animating(menu == Menu.NONE)
 	var animating: bool = menu == Menu.NONE or stage == Stage.LOST
 	var enemy_process: Node.ProcessMode = Node.PROCESS_MODE_INHERIT if menu == Menu.NONE else Node.PROCESS_MODE_DISABLED
 	if animated_enemy_root.process_mode != enemy_process:
@@ -163,11 +218,116 @@ func _show_run_result(record: RunHistory.Record) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if stage == Stage.WATERWORKS and menu == Menu.NONE and event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_E:
+			waterworks.interact(self)
+			if waterworks.level.route.completed:
+				_finish(true)
+			get_viewport().set_input_as_handled()
+			return
+		if event.physical_keycode == KEY_M:
+			waterworks.level.navigation.toggle()
+			get_viewport().set_input_as_handled()
+			return
+		if waterworks.level.navigation.expanded and event.is_action_pressed("ui_cancel"):
+			waterworks.level.navigation.toggle()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F8:
 		if menu == Menu.NONE and stage == Stage.GROVE:
 			_spawn_stress_wave()
 			return
 	super(event)
+
+
+func _finish(won: bool) -> void:
+	if waterworks != null:
+		var cause: String = defeat_cause if not defeat_cause.is_empty() else "Потеряно всё здоровье"
+		_complete_run(won, "Смотритель повержен · реактив Миры найден" if won else cause, "Корневые водоводы")
+		checkpoint.clear_if_current(checkpoint_id)
+		checkpoint_id = ""
+		return
+	if won and queen != null:
+		_enter_waterworks()
+		return
+	super(won)
+
+
+func _enter_waterworks(save_checkpoint: bool = true) -> void:
+	_clear_arena_effects()
+	enemies.clear()
+	gems.clear()
+	queen = null
+	seal_available = false
+	dash_time = 0.0
+	slash_time = 0.0
+	stage = Stage.WATERWORKS
+	waterworks = WaterworksRun.new()
+	waterworks.enter(self)
+	waterworks.level.apply_lighting(world.world_key, world.world_environment.environment)
+	_release_enemy_models()
+	if sylvaria != null:
+		sylvaria.hide()
+	for healer: Node3D in throne_healer_models:
+		healer.hide()
+	_resize_pool(enemy_visuals, 0)
+	world.grove_3d.hide()
+	world.throne_3d.hide()
+	hud.minimap.hide()
+	hud.map_overlay.hide()
+	hud.map_hint.hide()
+	if save_checkpoint:
+		checkpoint_id = checkpoint.save(self)
+		var saved: String = " Забег сохранён." if not checkpoint_id.is_empty() else " Сохранение не удалось."
+		waterworks.level._announce("Сильвария повержена. Решётка под Чертогом открылась." + saved)
+	else:
+		waterworks.level._announce("Забег продолжен. Открой учебный затвор.")
+	_update_camera()
+
+
+func _move_across_field(origin: Vector2, target: Vector2, delta: float) -> Vector2:
+	if stage == Stage.WATERWORKS:
+		return waterworks.move_player(origin, target, delta)
+	return super(origin, target, delta)
+
+
+func _update_enemies(delta: float) -> void:
+	if stage == Stage.WATERWORKS:
+		waterworks.advance(self, delta)
+	else:
+		super(delta)
+
+
+func _damage_enemy(index: int, damage: float, source: String, primary: bool = true, upgrade_power: float = 0.0, upgrade_name: String = "") -> void:
+	var target: Enemy = enemies[index]
+	super(index, damage, source, primary, upgrade_power, upgrade_name)
+	if stage == Stage.WATERWORKS:
+		waterworks.sync_health(target)
+
+
+func _field_damage_factor(enemy: Enemy) -> float:
+	return waterworks.damage_factor(enemy, player) if stage == Stage.WATERWORKS else 1.0
+
+
+func _push_small_foe(enemy: Enemy, motion: Vector2) -> void:
+	if stage == Stage.WATERWORKS:
+		waterworks.push(enemy, motion)
+	else:
+		super(enemy, motion)
+
+
+func _reward(enemy: Enemy) -> void:
+	if stage == Stage.WATERWORKS:
+		waterworks.reward(self, enemy)
+	else:
+		super(enemy)
+
+
+func _refresh_hud(snap: bool = false) -> void:
+	super(snap)
+	if waterworks != null and stage == Stage.WATERWORKS:
+		var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
+		hud.update_run(int(time + throne_time), waterworks.level.route.objective(), waterworks.notice(), aim_mode)
 
 
 func _spawn_stress_wave() -> void:
@@ -184,6 +344,14 @@ func _spawn_stress_wave() -> void:
 
 
 func _update_camera() -> void:
+	if waterworks != null:
+		var focus_point: Vector3 = PrototypeWorld.ground_point(player)
+		if waterworks.warden_target != null and waterworks.warden_target.hp > 0.0:
+			focus_point.z -= clampf((focus_point.z - waterworks.level.warden.position.z) * 0.26, 0.0, 2.4)
+		camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / GROVE_ZOOM
+		camera_3d.position = focus_point + Vector3(0.0, 16.57, 13.90)
+		camera_3d.look_at(focus_point)
+		return
 	var in_throne: bool = queen != null
 	var zoom: float = THRONE_ZOOM if in_throne else GROVE_ZOOM
 	var pitch: float = deg_to_rad(THRONE_CAMERA_PITCH_DEGREES if in_throne else CAMERA_PITCH_DEGREES)
@@ -235,6 +403,12 @@ func _queue_combat_redraw() -> void:
 
 
 func _sync_presentation(delta: float = 0.0) -> void:
+	if waterworks != null:
+		mira_alchemy_visuals.sync(acid_pools)
+		_sync_actor(delta)
+		_sync_pickups_and_shots()
+		screen_effects.queue_redraw()
+		return
 	world.update_stage(
 		queen != null,
 		stage == Stage.PORTAL,
@@ -323,6 +497,11 @@ func _female_visual(kind: Heroes.Kind) -> QuaterniusHeroVisual:
 
 func _sync_enemies() -> void:
 	_release_enemy_models()
+	if sylvaria != null:
+		sylvaria.hide()
+	for healer: Node3D in throne_healer_models:
+		healer.hide()
+	var healer_index: int = 0
 	_resize_pool(enemy_visuals, enemies.size())
 	for barrel: Node3D in world.barrel_models.values():
 		barrel.hide()
@@ -339,6 +518,15 @@ func _sync_enemies() -> void:
 			world.root_models[enemy.pos].show()
 			visual.hide()
 			continue
+		if enemy.kind == Foe.QUEEN:
+			_sync_sylvaria(enemy)
+			visual.hide()
+			continue
+		if enemy.kind == Foe.HEALER:
+			_sync_throne_healer(enemy, healer_index)
+			healer_index += 1
+			visual.hide()
+			continue
 		var pack_guard: bool = enemy.kind == Foe.CRAWLER and _crawler_in_pack(enemy)
 		if _sync_enemy_model(enemy, pack_guard):
 			visual.hide()
@@ -349,29 +537,51 @@ func _sync_enemies() -> void:
 		visual.mesh = world.box_mesh if is_prop or enemy.kind == Foe.GOLEM else capsule_mesh
 		visual.scale = Vector3(diameter, height, diameter)
 		visual.rotation = Vector3.ZERO
-		if enemy.kind == Foe.HEALER:
-			visual.mesh = world.gem_mesh
-		elif enemy.kind == Foe.ROGACH:
+		if enemy.kind == Foe.ROGACH:
 			visual.mesh = world.box_mesh
 			visual.scale.z *= 1.4
 			visual.rotation.y = atan2(enemy.attack_direction.x, enemy.attack_direction.y)
 		visual.position = PrototypeWorld.ground_point(enemy.pos, height * 0.5)
 		var color: Color = FOE_COLORS[enemy.kind]
-		if enemy.kind == Foe.QUEEN and queen_intro_left > 0.0:
-			var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
-			var rise: float = smoothstep(QUEEN_RISE_START, QUEEN_APPROACH_START, elapsed)
-			var steps: float = smoothstep(QUEEN_APPROACH_START, QUEEN_APPROACH_START + 0.52, elapsed)
-			var ground_height: float = lerpf(lerpf(0.68, 0.28, rise), 0.0, steps)
-			visual.scale.y = height * lerpf(0.51, 1.0, rise)
-			visual.position.y = ground_height + visual.scale.y * 0.5
-			visual.rotation.x = lerpf(-0.17, 0.0, rise)
-			color = color.lerp(Color("#ebbd9b"), 0.24)
-		elif enemy.flash > 0.0:
+		if enemy.flash > 0.0:
 			color = Color("#f4e8d8")
 		elif _is_protected(enemy):
 			color = Color("#9e9ddd")
 		visual.material_override = world.material_for(color)
 		visual.material_overlay = crawler_pack_overlay if pack_guard and enemy.flash <= 0.0 else null
+
+
+func _sync_sylvaria(enemy: Enemy) -> void:
+	if sylvaria == null:
+		sylvaria = FittedModel.add(animated_enemy_root, SYLVARIA_MODEL, Vector3.ZERO, Vector3(2.42, 2.85, 2.20), true)
+		sylvaria_scale = sylvaria.scale
+		sylvaria_surfaces = sylvaria.find_children("*", "MeshInstance3D", true, false)
+	sylvaria.show()
+	var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
+	var rise: float = smoothstep(QUEEN_RISE_START, QUEEN_APPROACH_START, elapsed)
+	var steps: float = smoothstep(QUEEN_APPROACH_START, QUEEN_APPROACH_START + 0.52, elapsed)
+	var ground_height: float = lerpf(lerpf(0.68, 0.28, rise), 0.0, steps)
+	sylvaria.position = PrototypeWorld.ground_point(enemy.pos, ground_height)
+	sylvaria.scale = sylvaria_scale
+	sylvaria.scale.y *= lerpf(0.78, 1.0, rise)
+	var facing: Vector2 = enemy.pos.direction_to(player)
+	var cast: float = clampf((0.55 - enemy.attack) / 0.55, 0.0, 1.0)
+	sylvaria.rotation = Vector3(lerpf(-0.14, -0.08 * cast, rise), atan2(facing.x, facing.y), 0.0)
+	var overlay: StandardMaterial3D = enemy_hit_overlay if enemy.flash > 0.0 else null
+	for node: Node in sylvaria_surfaces:
+		var surface: MeshInstance3D = node as MeshInstance3D
+		surface.material_overlay = overlay
+
+
+func _sync_throne_healer(enemy: Enemy, index: int) -> void:
+	if index == throne_healer_models.size():
+		throne_healer_models.append(FittedModel.add(animated_enemy_root, HEALER_MODEL, Vector3.ZERO, Vector3(1.05, 1.64, 1.05), true))
+	var healer: Node3D = throne_healer_models[index]
+	healer.position = PrototypeWorld.ground_point(enemy.pos, 0.0)
+	var facing: Vector2 = enemy.pos.direction_to(queen.pos if queen != null else player)
+	var pulse: float = enemy.heal_pulse_left / HEALER_PULSE_TIME
+	healer.rotation = Vector3(-0.15 * pulse, atan2(facing.x, facing.y), 0.0)
+	healer.show()
 
 
 func _sync_enemy_model(enemy: Enemy, pack_guard: bool) -> bool:
@@ -396,7 +606,7 @@ func _sync_enemy_model(enemy: Enemy, pack_guard: bool) -> bool:
 		animated_enemies[enemy] = model
 	var facing: Vector2 = enemy.pos.direction_to(player)
 	if enemy.windup > 0.0 or enemy.charge_left > 0.0 or model.is_attacking() or (
-		enemy.kind == Foe.CRAWLER and enemy.bite_sequence != model.last_bite
+		enemy.kind in [Foe.CRAWLER, Foe.GUARDIAN] and enemy.bite_sequence != model.last_bite
 	):
 		facing = enemy.attack_direction
 	model.sync_pose(spot, facing, enemy.windup, enemy.charge_left, enemy.bite_sequence)
@@ -480,11 +690,18 @@ func _draw_projected_combat() -> void:
 		_ring(seal_position, 24.0, GOLD, 3.0)
 	if slash_time > 0.0:
 		AttackEffects.draw_glaive(screen_effects, slash_origin, slash_aim, slash_radius, slash_angle, slash_time / SLASH_DURATION, _project_position)
+	if dash_time > 0.0:
+		AttackEffects.draw_dash(screen_effects, class_effects.dash_origin, player, clampf(dash_time / 0.19, 0.0, 1.0), hero_data.color, hero == Heroes.Kind.GARRUK, _project_position)
 	_draw_attack_feedback(screen_effects, _project_position, _project_dart)
 	_draw_enemy_support(screen_effects)
 	_draw_ram_feedback(screen_effects)
 	_draw_heal_feedback(screen_effects)
 	mira_alchemy_visuals.draw_flasks(screen_effects, camera_3d, flasks)
+	if stage == Stage.WATERWORKS and waterworks.warden_target != null and waterworks.warden_target.hp > 0.0:
+		var target: Enemy = waterworks.warden_target
+		var meter: Vector2 = Vector2(screen_effects.get_viewport_rect().size.x * 0.5 - 144.0, 84.0)
+		screen_effects.draw_rect(Rect2(meter, Vector2(288.0, 7.0)), INK)
+		screen_effects.draw_rect(Rect2(meter, Vector2(288.0 * target.hp / target.max_hp, 7.0)), DANGER)
 	for enemy: Enemy in enemies:
 		if enemy.healing_barrel:
 			var marker: Vector2 = _project_position(enemy.pos) - Vector2(0.0, 23.0)

@@ -57,8 +57,8 @@ func release() -> void:
 	animator.stop()
 
 
-func sync_pose(spot: Vector3, facing: Vector2, windup: float, charge_left: float, bite: int) -> void:
-	var moving: bool = position.distance_squared_to(spot) > 0.000004
+func sync_pose(spot: Vector3, facing: Vector2, windup: float, charge_left: float, bite: int, moving_with_parent: bool = false) -> void:
+	var moving: bool = moving_with_parent or position.distance_squared_to(spot) > 0.000004
 	position = spot
 	if facing != Vector2.ZERO and (charge_left > 0.0 or active_clip not in [CHARGE, BRAKE]):
 		rotation.y = atan2(facing.x, facing.y)

@@ -73,6 +73,26 @@ func draw_impacts(canvas: CanvasItem, ground: Callable, air: Callable) -> void:
 				_draw_sparks(canvas, impact, ground, ease, fade, COPPER, 7, 1.45, impact.radius)
 
 
+static func draw_dash(canvas: CanvasItem, origin: Vector2, head: Vector2, strength: float, tint: Color, broad: bool, ground: Callable) -> void:
+	var travel: Vector2 = head - origin
+	if travel.length_squared() < 36.0:
+		return
+	var across: Vector2 = travel.normalized().orthogonal()
+	var tail: Vector2 = head - travel.limit_length(132.0 if broad else 105.0)
+	var half_width: float = 25.0 if broad else 15.0
+	var ribbon: PackedVector2Array = [
+		_point(tail + across * half_width * 0.18, ground),
+		_point(head + across * half_width, ground),
+		_point(head - across * half_width, ground),
+		_point(tail - across * half_width * 0.18, ground),
+	]
+	canvas.draw_polygon(ribbon, PackedColorArray([Color(tint, 0.0), Color(tint, 0.27 * strength), Color(tint, 0.27 * strength), Color(tint, 0.0)]))
+	for side: float in [-0.85, 0.0, 0.85]:
+		var offset: Vector2 = across * half_width * side
+		var root: Vector2 = tail.lerp(head, absf(side) * 0.25)
+		canvas.draw_line(_point(root + offset * 0.18, ground), _point(head + offset, ground), Color(tint, 0.58 * strength), 2.2 if broad else 1.3, true)
+
+
 static func draw_glaive(canvas: CanvasItem, origin: Vector2, aim: Vector2, radius: float, half_angle: float, fraction: float, project: Callable = Callable()) -> void:
 	var edge: PackedVector2Array = []
 	var inside: PackedVector2Array = []

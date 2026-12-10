@@ -21,6 +21,9 @@ const CODEX_ART: String = "res://art/ui/glossary/codex-panel.png"
 const CODEX_FONT_PATH: String = "res://art/ui/glossary/Alegreya.ttf"
 const FOE_ATLAS: String = "res://art/ui/glossary/enemy-portraits.png"
 const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
+const HOME_EXIT: int = 4
+const HOME_WATERWORKS: int = 5
+const HOME_CONTINUE: int = 6
 const HOME_BANNER_RECTS: Array[Rect2] = [Rect2(212, 107, 92, 338), Rect2(1380, 107, 91, 338)]
 const HOME_BANNER_REGIONS: Array[Rect2] = [Rect2(249, 14, 248, 993), Rect2(1034, 16, 252, 991)]
 const HOME_BANNER_PADDING: Vector2 = Vector2(17.0, 12.0)
@@ -30,8 +33,9 @@ const HOME_ACTION_RECTS: Array[Rect2] = [
 	Rect2(658.0, 696.0, 356.0, 58.0),
 	Rect2(658.0, 758.0, 356.0, 58.0),
 	Rect2(658.0, 820.0, 356.0, 58.0),
-	Rect2(658.0, 882.0, 356.0, 58.0),
 ]
+const HOME_EXIT_RECT: Rect2 = Rect2(1538.0, 38.0, 83.0, 75.0)
+const HOME_TEST_RECT: Rect2 = Rect2(1179.0, 842.0, 408.0, 64.0)
 const THRONE_TRIM: Color = Color("#ac6971")
 const THRONE_INK: Color = Color("#201619f4")
 const GOLD := Color("#e8c48b")
@@ -155,6 +159,7 @@ var details_list: VBoxContainer = VBoxContainer.new()
 var minimap: GrovePauseMap = GrovePauseMap.new()
 var map_overlay: GrovePauseMap = GrovePauseMap.new()
 var buttons: Array[Button] = []
+var checkpoint_caption: String = ""
 
 
 func _ready() -> void:
@@ -364,11 +369,19 @@ func show_home() -> void:
 	_clear_options()
 	menu.hide()
 	home_screen.show()
-	var labels: Array[String] = ["Играть", "Глоссарий", "Настройки", "История забегов", "Выйти из игры"]
+	var labels: Array[String] = ["Играть"]
+	var actions: Array[int] = [0]
+	if not checkpoint_caption.is_empty():
+		labels.append(checkpoint_caption)
+		actions.append(HOME_CONTINUE)
+	labels.append_array(["Глоссарий", "Настройки"])
+	actions.append_array([1, 2])
 	for index: int in labels.size():
 		var primary: bool = index == 0
 		var accent: Color = Color("#e1818c")
-		var button: Button = _new_button(index, labels[index], accent)
+		var button: Button = _new_button(actions[index], labels[index], accent)
+		if actions[index] == HOME_CONTINUE:
+			button.tooltip_text = "Вернуться к незавершённому забегу"
 		button.custom_minimum_size = Vector2.ZERO
 		button.add_theme_font_size_override("font_size", 36 if primary else 24)
 		button.add_theme_color_override("font_color", PAPER if primary else Color("#dcccbe"))
@@ -400,7 +413,45 @@ func show_home() -> void:
 			button.add_theme_stylebox_override("focus", focus)
 		home_actions.add_child(button)
 		_anchor_home_art(button, HOME_ACTION_RECTS[index])
+	var close: Button = _home_corner_button(HOME_EXIT, "×", HOME_EXIT_RECT, 34)
+	close.tooltip_text = "Выйти из игры"
+	close.accessibility_name = "Выйти из игры"
+	close.draw.connect(func() -> void:
+		for side: float in [0.18, 0.82]:
+			var point: Vector2 = close.size * Vector2(side, 0.5)
+			var diamond: PackedVector2Array = [point + Vector2.UP * 3, point + Vector2.RIGHT * 3, point + Vector2.DOWN * 3, point + Vector2.LEFT * 3]
+			close.draw_colored_polygon(diamond, Color("#b37d66"))
+	)
+	_home_corner_button(HOME_WATERWORKS, "Водоводы · тест карты", HOME_TEST_RECT, 22)
 	_open_options()
+
+
+func _home_corner_button(action: int, caption: String, bounds: Rect2, font_size: int) -> Button:
+	var button: Button = _new_button(action, caption, THRONE_TRIM)
+	button.custom_minimum_size = Vector2.ZERO
+	button.add_theme_font_override("font", throne_font)
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_color_override("font_color", GOLD)
+	button.add_theme_color_override("font_hover_color", PAPER)
+	button.add_theme_color_override("font_focus_color", PAPER)
+	var normal: StyleBoxFlat = _throne_frame(Color("#29191ee8"), Color("#846052"), 1)
+	var hover: StyleBoxFlat = _throne_frame(Color("#58303a"), Color("#c99072"), 1)
+	var pressed: StyleBoxFlat = _throne_frame(Color("#1b0e12"), Color("#9f735f"), 1)
+	var focus: StyleBoxFlat = _throne_frame(Color.TRANSPARENT, GOLD, 2)
+	focus.draw_center = false
+	for frame: StyleBoxFlat in [normal, hover, pressed, focus]:
+		frame.content_margin_top = 0.0
+		frame.content_margin_bottom = 0.0
+		frame.content_margin_left = 0.0
+		frame.content_margin_right = 0.0
+		frame.set_corner_radius_all(2)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", focus)
+	home_actions.add_child(button)
+	_anchor_home_art(button, bounds)
+	return button
 
 
 func _setup_home_screen() -> void:

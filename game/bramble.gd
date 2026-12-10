@@ -1,7 +1,7 @@
 @abstract
 extends Node3D
 
-enum Stage { GROVE, PORTAL, THRONE, WON, LOST }
+enum Stage { GROVE, PORTAL, THRONE, WON, LOST, WATERWORKS }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT, ROGACH, HEALER }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, GLOSSARY_BUILD, SETTINGS, HISTORY, HISTORY_RESULT,
@@ -585,9 +585,7 @@ func _choose(index: int) -> void:
 				_show_glossary(0)
 			2:
 				_show_settings()
-			3:
-				_show_history()
-			4:
+			HUD.HOME_EXIT:
 				get_tree().quit()
 		return
 	if menu == Menu.GLOSSARY:
@@ -760,9 +758,9 @@ func _physics_process(delta: float) -> void:
 	_update_common_effects(delta)
 	if stage == Stage.WON:
 		_finish(true)
-	elif hp <= 0.0 or throne_time >= BOSS_LIMIT:
+	elif hp <= 0.0 or (stage == Stage.THRONE and throne_time >= BOSS_LIMIT):
 		_finish(false)
-	elif altar_done and not altar_reward_claimed:
+	elif stage != Stage.WATERWORKS and altar_done and not altar_reward_claimed:
 		_offer_altar_reward()
 	else:
 		_collect(delta)
@@ -812,7 +810,7 @@ func _update_player(delta: float) -> void:
 				var away := offset.normalized() if offset != Vector2.ZERO else Vector2.DOWN
 				player = pillars[index] + away * 36.0
 	else:
-		player = GroveMap.walk(previous, player, PLAYER_RADIUS, grove_navigation.circles, grove_walls)
+		player = _move_across_field(previous, player, delta)
 	if active_strip != null:
 		if dash_time > 0.0:
 			active_strip.end = player
@@ -870,6 +868,10 @@ func _visible_target(max_distance: float = INF) -> Enemy:
 
 
 @abstract func _aim_position() -> Vector2
+
+
+func _move_across_field(origin: Vector2, target: Vector2, _delta: float) -> Vector2:
+	return GroveMap.walk(origin, target, PLAYER_RADIUS, grove_navigation.circles, grove_walls)
 
 
 @abstract func _project_position(point: Vector2) -> Vector2
@@ -2086,6 +2088,9 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 	var enemy := enemies[index]
 	if enemy.kind == Foe.QUEEN and (intermission > 0.0 or queen_intro_left > 0.0):
 		return
+	var field_factor: float = _field_damage_factor(enemy)
+	damage *= field_factor
+	upgrade_power *= field_factor
 	var is_foe: bool = enemy.kind not in [Foe.BARREL, Foe.ROOT]
 	var base_damage: float = damage
 	var frost_rank: int = run_skills.ranks[RunSkills.Kind.FROST]
@@ -2124,6 +2129,8 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 			if guardian.guard_source_left <= 0.0:
 				guardian.guard_source_position = enemy.pos
 				guardian.guard_source_left = GUARDIAN_PULSE_TIME
+				guardian.attack_direction = guardian.pos.direction_to(enemy.pos)
+				guardian.bite_sequence += 1
 			var ignored: float = RunSkills.SUNDER_BONUS if sunder_rank > 0 else 0.0
 			ordinary_guard = 1.0 - GUARDIAN_REDUCTION
 			applied_guard = 1.0 - GUARDIAN_REDUCTION * (1.0 - ignored)
@@ -2167,6 +2174,10 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 		if run_skills.ranks[RunSkills.Kind.CHAIN] > 0 and run_skills.chain_left <= 0.0:
 			run_skills.chain_left = RunSkills.CHAIN_COOLDOWN
 			chain_origin = enemy
+
+
+func _field_damage_factor(_enemy: Enemy) -> float:
+	return 1.0
 
 
 func _crawler_in_pack(crawler: Enemy) -> bool:
@@ -2743,6 +2754,10 @@ func _finish(won: bool) -> void:
 			reason = "Истекло время дуэли"
 		else:
 			reason = defeat_cause if not defeat_cause.is_empty() else "Потеряно всё здоровье"
+	_complete_run(won, reason, "Фаза %d из 3" % phase if queen != null else "До босса не дошли")
+
+
+func _complete_run(won: bool, reason: String, reached: String) -> void:
 	stage = Stage.WON if won else Stage.LOST
 	menu = Menu.RESULT
 	var record: RunHistory.Record = RunHistory.Record.new()
@@ -2751,7 +2766,7 @@ func _finish(won: bool) -> void:
 	record.hero = hero_data.name
 	record.specialization = _specialization()
 	record.elapsed = int(time + throne_time)
-	record.reached = "Фаза %d из 3" % phase if queen != null else "До босса не дошли"
+	record.reached = reached
 	record.date = Time.get_datetime_string_from_system(false, true)
 	record.build = _class_build()
 	var equipped: String = run_skills.equipped_text()
