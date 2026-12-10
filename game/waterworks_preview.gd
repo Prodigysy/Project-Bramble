@@ -103,6 +103,8 @@ var health: ProgressBar
 var boss_health: ProgressBar
 var retry: Button
 var navigation: WaterworksMap
+var interaction_hint: PanelContainer
+var interaction_caption: Label
 
 
 func _ready() -> void:
@@ -119,6 +121,8 @@ func _ready() -> void:
 	canal_material = WaterworksWater.canal(grid, GRID_SIZE, CELL_SCALE, rocks)
 	water.material_override = canal_material
 	route.fruit_cluster = architecture.fruit_cluster
+	route.training_wheel = architecture.training_wheel
+	route.branch_wheel = architecture.branch_wheel
 	add_child(route)
 	_update_water_motion()
 	route.healing_requested.connect(_heal)
@@ -131,6 +135,7 @@ func _ready() -> void:
 	warden.defeated.connect(_on_warden_defeated)
 	_build_foes()
 	_build_walker()
+	_build_interaction_hint()
 	if embedded:
 		set_physics_process(false)
 		set_process_unhandled_input(false)
@@ -393,8 +398,10 @@ func _build_terrain() -> MeshInstance3D:
 	var paving: ShaderMaterial = _floor_material(Surface.STONE, SURFACE_COLORS[Surface.STONE])
 	paving.set_shader_parameter("ground_mask", _ground_mask())
 	paving.set_shader_parameter("map_size", Vector2(GRID_SIZE) * CELL_SCALE)
-	paving.set_shader_parameter("floodplain_silt", _ground_texture(FLOODPLAIN_SILT))
-	paving.set_shader_parameter("floodplain_stone", _ground_texture(FLOODPLAIN_STONE))
+	var silt: Texture2D = _ground_texture(FLOODPLAIN_SILT)
+	var slate: Texture2D = _ground_texture(FLOODPLAIN_STONE)
+	paving.set_shader_parameter("floodplain_silt", silt)
+	paving.set_shader_parameter("floodplain_stone", slate)
 	var timber: ShaderMaterial = _floor_material(Surface.TIMBER, SURFACE_COLORS[Surface.TIMBER])
 	var arena_stone: ShaderMaterial = _floor_material(Surface.ARENA, Color("#766d5d"))
 	var water_bounds: Rect2 = Rect2(Vector2.ZERO, Vector2(MAP_SIZE) / CELL_SIZE).grow(12.0)
@@ -421,7 +428,7 @@ func _build_terrain() -> MeshInstance3D:
 			start = finish
 	var shore: WaterworksShore = WaterworksShore.new()
 	terrain.add_child(shore)
-	shore.build(grid, GRID_SIZE, CELL_SCALE)
+	shore.build(grid, GRID_SIZE, CELL_SCALE, silt, slate)
 	return water
 
 
@@ -466,19 +473,6 @@ func _build_landmarks() -> void:
 	rafters_material.shader = MASONRY_SHADER
 	rafters_material.set_shader_parameter("tint", Color("#574532"))
 	rafters_material.set_shader_parameter("timber", true)
-	_sign("Вход из Рощи", Vector2(4, 20))
-	_sign("Разводной шлюз", Vector2(9, 20))
-	_sign("Грузовые дворы", Vector2(22, 12))
-	_sign("Звонница мерщиков", Vector2(21, 4))
-	_sign("Сухая пойма", Vector2(20, 30))
-	_sign("Угриная заводь", Vector2(38.5, 33))
-	_sign("Двор насосной", Vector2(39, 20))
-	_sign("Гнездо Матриарха", Vector2(42, 7))
-	_sign("Паром", Vector2(47.5, 22))
-	_sign("Арена Смотрителя", Vector2(56, 20))
-	_sign("Спуск в Колыбель", Vector2(56, 8))
-	_add_barrier(Rect2(7.5, 18.0, 1.0, 1.2))
-	FittedModel.add(terrain, WRECKAGE, Vector3(16, 0, 37.2), Vector3(2.05, 1.66, 2.30))
 	_add_barrier(Rect2(18.5, 13.0, 2.25, 1.4))
 	_add_barrier(Rect2(16.0, 27.0, 3.2, 2.0))
 	var fallen_bell: Node3D = FittedModel.add(terrain, BELL_MODEL, Vector3(32.55, 1.09, 56.0), Vector3(2.52, 5.52, 3.05))
@@ -570,18 +564,6 @@ func _build_lever(at: Vector3) -> void:
 func _arena_buttress_collisions() -> void:
 	for x: float in [52.7, 58.95]:
 		_add_barrier(Rect2(x, 9.63, 0.31, 1.03))
-
-
-func _sign(caption: String, cell: Vector2) -> void:
-	var sign: Label3D = Label3D.new()
-	sign.text = caption
-	sign.font_size = 56
-	sign.outline_size = 12
-	sign.pixel_size = 0.0065
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign.modulate = Color("#f3ddae")
-	sign.position = _point(cell, 1.45)
-	terrain.add_child(sign)
 
 
 func _obstacle(area: Rect2, height: float, color: Color) -> void:
@@ -695,14 +677,84 @@ func _sync_interface() -> void:
 	status.text = route.objective() if player_hp > 0.0 else "Герой пал."
 	if route.ward:
 		status.text += "\nРечной оберег готов."
-	var station: WaterworksRoute.Station = route.nearby(walker.position)
 	var prompt: String = "WASD — движение · ЛКМ — атака · Пробел — рывок"
-	if player_hp > 0.0 and not route.completed:
-		if station != null:
-			prompt = "[E] " + station.caption
-		elif _near_lever() >= 0:
-			prompt = "[E] Дёрнуть аварийный рычаг"
 	hint.text = notice + "\n" + prompt if notice_left > 0.0 else prompt
+
+
+func _build_interaction_hint() -> void:
+	var overlay: CanvasLayer = CanvasLayer.new()
+	overlay.layer = 2
+	add_child(overlay)
+	interaction_hint = PanelContainer.new()
+	interaction_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	interaction_hint.add_theme_stylebox_override("panel", _hint_plate(Color("#171a20eb"), Color("#827157"), 8.0, 5.0))
+	interaction_hint.hide()
+	overlay.add_child(interaction_hint)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 9)
+	interaction_hint.add_child(row)
+	var keycap: Label = Label.new()
+	keycap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	keycap.text = "E"
+	keycap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	keycap.add_theme_font_size_override("font_size", 15)
+	keycap.add_theme_color_override("font_color", Color("#f1cea0"))
+	keycap.add_theme_stylebox_override("normal", _hint_plate(Color("#3a3026"), Color("#987d58"), 7.0, 1.0))
+	row.add_child(keycap)
+	interaction_caption = Label.new()
+	interaction_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	interaction_caption.add_theme_font_size_override("font_size", 16)
+	interaction_caption.add_theme_color_override("font_color", Color("#f2e7d8"))
+	row.add_child(interaction_caption)
+
+
+func _hint_plate(fill: Color, edge: Color, padding_x: float, padding_y: float) -> StyleBoxFlat:
+	var plate: StyleBoxFlat = StyleBoxFlat.new()
+	plate.bg_color = fill
+	plate.border_color = edge
+	plate.set_border_width_all(1)
+	plate.set_corner_radius_all(4)
+	plate.content_margin_left = padding_x
+	plate.content_margin_right = padding_x
+	plate.content_margin_top = padding_y
+	plate.content_margin_bottom = padding_y
+	return plate
+
+
+func _process(_delta: float) -> void:
+	if navigation == null or not navigation.visible or navigation.expanded or player_hp <= 0.0 or route.completed:
+		interaction_hint.hide()
+		return
+	var view: Camera3D = get_viewport().get_camera_3d()
+	if view == null:
+		interaction_hint.hide()
+		return
+	var target: Vector3
+	var label: String
+	var lever: int = _near_lever()
+	if lever >= 0:
+		target = lever_handles[lever].global_position + Vector3.UP * 0.66
+		label = "Дёрнуть аварийный рычаг"
+	else:
+		var station: WaterworksRoute.Station = route.nearby(walker.position)
+		if station == null:
+			interaction_hint.hide()
+			return
+		target = route.hint_anchor(station)
+		label = station.caption
+	var point: Vector2 = view.unproject_position(target)
+	var screen: Rect2 = get_viewport().get_visible_rect().grow(-9.0)
+	if view.is_position_behind(target) or not screen.has_point(point):
+		interaction_hint.hide()
+		return
+	if interaction_caption.text != label:
+		interaction_caption.text = label
+		interaction_hint.reset_size()
+	var size: Vector2 = interaction_hint.get_combined_minimum_size()
+	var offset: Vector2 = Vector2(size.x * 0.5, size.y + 7.0)
+	interaction_hint.position = (point - offset).clamp(screen.position, screen.end - size).round()
+	interaction_hint.show()
 
 
 func attach_map(parent: Node) -> void:
@@ -710,7 +762,7 @@ func attach_map(parent: Node) -> void:
 	navigation.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(navigation)
 	navigation.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	navigation.setup(grid, GRID_SIZE)
+	navigation.setup(grid, GRID_SIZE, GROOVES)
 	route.crossings_changed.connect(_update_map_barriers)
 	_update_map_barriers()
 	update_map()

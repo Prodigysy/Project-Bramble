@@ -1,6 +1,8 @@
 extends Control
 
 const GroveMap = preload("res://game/grove_map.gd")
+const GroveEncounters = preload("res://game/grove_encounters.gd")
+const MinimapCaption = preload("res://game/minimap_caption.gd")
 const PAPER: Color = Color("#f4e8d8")
 const GOLD: Color = Color("#e8c48b")
 const MUTED: Color = Color("#b8b2c3")
@@ -16,6 +18,7 @@ var altar_state: Altar = Altar.WAITING
 var altar_progress: float = 0.0
 var portal_open: bool = false
 var compact: bool = false
+var show_location: bool = true
 
 
 func _init() -> void:
@@ -93,6 +96,34 @@ func _draw() -> void:
 		var radius: float = 3.5 if compact else 6.0
 		draw_circle(player_dot, radius + 2.0, Color("#10151e"), true, -1.0, true)
 		draw_circle(player_dot, radius, PAPER, true, -1.0, true)
+		if compact and show_location:
+			_draw_location()
+
+
+func _draw_location() -> void:
+	var title: String = ""
+	var detail: String = ""
+	if player_position.distance_squared_to(GroveMap.PORTAL) <= 144.0 * 144.0:
+		title = "Вход в Чертог"
+		detail = "Проход открыт" if portal_open else "Проход закрыт"
+	elif player_position.distance_squared_to(GroveMap.ALTAR) <= 153.0 * 153.0:
+		title = "Алтарь Жатвы"
+	else:
+		for index: int in district_remaining.size():
+			var district: Dictionary = GroveMap.NESTS[index]
+			var center: Vector2 = district.position
+			var nearby: bool = player_position.distance_squared_to(center) <= 185.0 * 185.0
+			var roots_active: bool = index == GroveEncounters.District.ROOTS and district_remaining[index] > 0
+			if roots_active:
+				for point: Vector2 in GroveEncounters.ROOT_NODES:
+					if player_position.distance_squared_to(point) <= 92.0 * 92.0:
+						nearby = true
+			if nearby:
+				title = district.name
+				if roots_active:
+					detail = "Узлы %d / %d" % [GroveEncounters.ROOT_NODES.size() - district_remaining[index], GroveEncounters.ROOT_NODES.size()]
+				break
+	MinimapCaption.draw(self, Vector2.ZERO, size.x, title, detail)
 
 
 static func district_color(remaining: int) -> Color:

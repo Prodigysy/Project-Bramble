@@ -15,6 +15,7 @@ const FittedModel = preload("res://game/fitted_model.gd")
 const FERRY_MODEL: PackedScene = preload("res://art/environment/waterworks/ferry-deck.glb")
 const BLADE_MODEL: PackedScene = preload("res://art/environment/waterworks/sluice-blade.glb")
 const ROOTS: PackedScene = preload("res://art/environment/grove/roots/roots-fork.glb")
+const MASONRY: Shader = preload("res://game/waterworks_masonry.gdshader")
 const EEL_SHADER: Shader = preload("res://game/waterworks_eel.gdshader")
 const WaterworksWater = preload("res://game/waterworks_water.gd")
 const TRAINING_FLOW_DURATION: float = 0.85
@@ -26,13 +27,11 @@ class Station:
 	var action: Action
 	var caption: String
 	var point: Vector3
-	var marker: MeshInstance3D
 
-	func _init(kind: Action, label: String, at: Vector3, visual: MeshInstance3D) -> void:
+	func _init(kind: Action, label: String, at: Vector3) -> void:
 		action = kind
 		caption = label
 		point = at
-		marker = visual
 
 var training_open: bool = false
 var chosen_route: Route = Route.UNDECIDED
@@ -63,6 +62,11 @@ var eels: Node3D = Node3D.new()
 var ferry_deck: Node3D
 var cargo: Node3D
 var fruit_cluster: Node3D
+var training_wheel: Node3D
+var branch_wheel: Node3D
+var training_cell: Vector2 = Vector2(5.28, 21.3)
+var fence_wood: Array[ShaderMaterial] = []
+var materials: Dictionary[Color, StandardMaterial3D] = {}
 var bell_visuals: Dictionary[Action, Node3D] = {}
 var bell_swings: Dictionary[Action, Tween] = {}
 var flow: MeshInstance3D
@@ -93,7 +97,10 @@ func _ready() -> void:
 	bell_tones[Action.BELL_LOW] = _bell_tone(205.0)
 	bell_tones[Action.BELL_HIGH] = _bell_tone(358.0)
 	bell_tones[Action.BELL_MID] = _bell_tone(273.0)
-	_station(Action.TRAINING, "Поднять учебный затвор", Vector2(5.28, 21.3))
+	if training_wheel != null:
+		var approach: Vector3 = training_wheel.global_position + Vector3.BACK * 0.38
+		training_cell = Vector2(approach.x, approach.z) / CELL_SCALE
+	_station(Action.TRAINING, "Повернуть ворот учебного затвора", training_cell)
 	_station(Action.UPPER, "Поднять настил к грузовым дворам", Vector2(8.7, 18.4))
 	_station(Action.LOWER, "Осушить нижний путь", Vector2(8.7, 21.25))
 	_station(Action.CARGO, "Сбросить груз и забрать Смолу", Vector2(21.3, 13.65))
@@ -144,8 +151,6 @@ func advance(delta: float) -> void:
 		if eel_survivors > 0:
 			ward = true
 			ward_found.emit()
-	for station: Station in stations:
-		station.marker.visible = _available(station.action)
 
 
 func nearby(player: Vector3) -> Station:
@@ -159,6 +164,25 @@ func nearby(player: Vector3) -> Station:
 	return closest
 
 
+func hint_anchor(station: Station) -> Vector3:
+	match station.action:
+		Action.TRAINING:
+			if training_wheel != null:
+				return training_wheel.global_position + Vector3.UP * 0.50
+		Action.UPPER, Action.LOWER:
+			if branch_wheel != null:
+				return branch_wheel.global_position + Vector3.UP * 0.50
+		Action.FRUIT:
+			if fruit_cluster != null:
+				return fruit_cluster.global_position + Vector3.UP * 2.72
+		Action.CARGO:
+			return cargo.global_position + Vector3.UP * 0.43
+		Action.BELL_LOW, Action.BELL_HIGH, Action.BELL_MID:
+			if bell_visuals.has(station.action):
+				return bell_visuals[station.action].global_position
+	return station.point + Vector3.UP * 0.77
+
+
 func interact(station: Station) -> String:
 	var action: Action = station.action
 	if not _available(action):
@@ -166,11 +190,13 @@ func interact(station: Station) -> String:
 	match action:
 		Action.TRAINING:
 			training_open = true
+			_turn_winch(training_wheel, -TAU * 0.83)
 			_open_gate(training_gate)
 			flow_left = TRAINING_FLOW_DURATION
 			return "Поток смыл корни. Выбери, куда пустить воду на развилке."
 		Action.UPPER, Action.LOWER:
 			chosen_route = Route.UPPER if action == Action.UPPER else Route.LOWER
+			_turn_winch(branch_wheel, -TAU * 0.66 if chosen_route == Route.UPPER else TAU * 0.66)
 			_open_gate(upper_gate if chosen_route == Route.UPPER else lower_gate)
 			return "Настил к грузовым дворам поднят." if chosen_route == Route.UPPER else "Вода ушла. Пойма открыта."
 		Action.CARGO:
@@ -267,7 +293,7 @@ func objective() -> String:
 
 func waypoint() -> Vector2:
 	if not training_open:
-		return Vector2(5.28, 21.3)
+		return training_cell
 	if chosen_route == Route.UNDECIDED:
 		return Vector2(8.7, 20.0)
 	if not pump_secure:
@@ -315,12 +341,7 @@ func _available(action: Action) -> bool:
 
 func _station(action: Action, caption: String, cell: Vector2) -> void:
 	var point: Vector3 = Vector3(cell.x * CELL_SCALE, 0.0, cell.y * CELL_SCALE)
-	var marker: MeshInstance3D = _block(self, point + Vector3.UP * 0.15, Vector3(0.30, 0.30, 0.30), Color("#e5be78"))
-	var material: StandardMaterial3D = marker.material_override as StandardMaterial3D
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	marker.rotation.y = PI / 4.0
-	marker.visible = _available(action)
-	stations.append(Station.new(action, caption, point, marker))
+	stations.append(Station.new(action, caption, point))
 
 
 func _gate(rects: Array[Rect2], timber: bool = false, main_gate: bool = false) -> StaticBody3D:
@@ -346,29 +367,103 @@ func _gate(rects: Array[Rect2], timber: bool = false, main_gate: bool = false) -
 
 func _gate_panels(gate: StaticBody3D, at: Vector3, size: Vector3, timber: bool) -> void:
 	var along_x: bool = size.x > size.z
-	var axis: Vector3 = Vector3.RIGHT if along_x else Vector3.BACK
 	var span: float = size.x if along_x else size.z
-	var count: int = maxi(1, ceili(span / 2.3))
+	var count: int = maxi(1, ceili(span / 2.24))
 	var width: float = span / count
-	var base: Color = Color("#514333") if timber else Color("#35443d")
-	var trim: Color = Color("#7d6347")
+	var iron: Color = Color("#333b38")
+	var trim: Color = Color("#7d6546")
+	var frame: Node3D = Node3D.new()
+	frame.position = at - Vector3.UP * 0.68
+	frame.rotation.y = 0.0 if along_x else PI * 0.5
+	gate.add_child(frame)
+	var stud_mesh: SphereMesh = SphereMesh.new()
+	stud_mesh.radius = 0.036
+	stud_mesh.height = 0.066
+	stud_mesh.rings = 3
+	stud_mesh.radial_segments = 6
+	var tip_mesh: CylinderMesh = CylinderMesh.new()
+	tip_mesh.top_radius = 0.012
+	tip_mesh.bottom_radius = 0.083
+	tip_mesh.height = 0.18
+	tip_mesh.radial_segments = 5
 	for index: int in count:
 		var offset: float = ((float(index) + 0.5) * width) - span * 0.5
-		var panel_center: Vector3 = at + axis * offset
-		if index == floori(count * 0.5) and not timber:
-			var leaf: Node3D = FittedModel.add(gate, BLADE_MODEL, panel_center - Vector3.UP * 0.61, Vector3(width, 1.55, maxf(0.32, minf(size.x, size.z))))
-			leaf.rotation.y = 0.0 if along_x else PI * 0.5
-			continue
-		var tone: Color = base.lightened(float(index % 3) * 0.026)
-		var planks: Vector3 = Vector3(width - 0.065, 1.25, size.z * 0.76) if along_x else Vector3(size.x * 0.76, 1.25, width - 0.065)
-		_block(gate, panel_center, planks, tone)
-		_block(gate, panel_center + Vector3.UP * 0.52, Vector3(planks.x * 1.025, 0.15, planks.z * 1.16), trim.darkened(0.20))
-		_block(gate, panel_center - Vector3.UP * 0.42, Vector3(planks.x * 1.025, 0.14, planks.z * 1.12), Color("#494b45"))
-		var brace: Vector3 = Vector3(0.14, 1.42, size.z) if along_x else Vector3(size.x, 1.42, 0.14)
-		_block(gate, panel_center - axis * (width * 0.43), brace, trim.darkened(0.22))
-		if timber and index % 2 == 0:
-			var roots: Node3D = FittedModel.add(gate, ROOTS, panel_center - Vector3.UP * 0.68, Vector3(width + 0.46, 1.64, 0.83))
-			roots.rotation.y = 0.0 if along_x else PI * 0.5
+		var center: Vector3 = Vector3(offset, 0.0, 0.0)
+		if timber:
+			_fence_planks(frame, center, width, index)
+		else:
+			var bars: int = maxi(3, ceili(width / 0.33))
+			for i: int in bars:
+				var x: float = offset + ((float(i) + 0.5) / bars - 0.5) * width
+				var top: float = 1.24 + 0.08 * sin(float(i) * PI / float(bars - 1))
+				_block(frame, Vector3(x, top * 0.5, 0), Vector3(0.071, top, 0.081), iron)
+				_gate_detail(frame, tip_mesh, Vector3(x, top + 0.04, 0.0), trim.darkened(0.20))
+			for strip: float in [0.26, 1.07]:
+				_block(frame, center + Vector3.UP * strip, Vector3(width + 0.01, 0.075, 0.16), iron.lightened(0.10))
+		for x: float in [-0.38, 0.38]:
+			for y: float in [0.31, 1.06]:
+				_gate_detail(frame, stud_mesh, center + Vector3(x * width, y, 0.115), trim)
+	for index: int in count + 1:
+		var x: float = span * -0.5 + float(index) * width
+		_block(frame, Vector3(x, 0.16, 0), Vector3(0.28, 0.32, 0.30), Color("#555749"))
+		_block(frame, Vector3(x, 0.82, 0), Vector3(0.15, 1.22, 0.19), iron.darkened(0.21))
+		_gate_detail(frame, tip_mesh, Vector3(x, 1.49, 0), trim)
+	_batch_fence(frame)
+
+
+func _fence_planks(frame: Node3D, center: Vector3, width: float, index: int) -> void:
+	if fence_wood.is_empty():
+		for tone: Color in [Color("#4f3e30"), Color("#574532"), Color("#40372e")]:
+			var material: ShaderMaterial = ShaderMaterial.new()
+			material.shader = MASONRY
+			material.set_shader_parameter("tint", tone)
+			material.set_shader_parameter("timber", true)
+			fence_wood.append(material)
+	var count: int = maxi(3, ceili(width / 0.31))
+	var pitch: float = width / float(count)
+	for i: int in count:
+		var height: float = 1.31 + sin(float(i * 7 + index * 3)) * 0.09
+		var step: float = (float(i) + 0.5) * pitch - width * 0.5
+		var plank: MeshInstance3D = _block(frame, center + Vector3(step, height * 0.5, 0.0), Vector3(pitch - 0.024, height, 0.125), Color.WHITE)
+		plank.rotation.z = sin(float(i * 7 + index)) * 0.029
+		plank.material_override = fence_wood[(i + index) % fence_wood.size()]
+	for y: float in [0.31, 1.06]:
+		var iron: MeshInstance3D = _block(frame, center + Vector3(0, y, 0.06), Vector3(width, 0.094, 0.103), Color("#45473b"))
+		iron.rotation.z = sin(float(index) * 7.0) * 0.029
+
+
+func _gate_detail(frame: Node3D, mesh: Mesh, point: Vector3, tone: Color) -> void:
+	var item: MeshInstance3D = MeshInstance3D.new()
+	var material: StandardMaterial3D = _material(tone)
+	material.roughness = 0.64
+	material.metallic = 0.48
+	item.mesh = mesh
+	item.material_override = material
+	item.position = point
+	frame.add_child(item)
+
+
+func _batch_fence(frame: Node3D) -> void:
+	var batches: Dictionary[Material, SurfaceTool] = {}
+	for child: Node in frame.get_children():
+		var part: MeshInstance3D = child as MeshInstance3D
+		var material: Material = part.material_override
+		if not batches.has(material):
+			var surface: SurfaceTool = SurfaceTool.new()
+			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+			surface.set_material(material)
+			batches[material] = surface
+		batches[material].append_from(part.mesh, 0, part.transform)
+		part.free()
+	for material: Material in batches:
+		var piece: MeshInstance3D = MeshInstance3D.new()
+		piece.mesh = batches[material].commit()
+		frame.add_child(piece)
+
+
+func _turn_winch(wheel: Node3D, motion: float) -> void:
+	if wheel != null:
+		create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_property(wheel, "rotation:z", wheel.rotation.z + motion, 0.42)
 
 
 func _descent_panels(gate: StaticBody3D, at: Vector3, size: Vector3) -> void:
@@ -483,12 +578,18 @@ func _bell_tone(frequency: float) -> AudioStreamWAV:
 func _block(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	var mesh: BoxMesh = BoxMesh.new()
 	mesh.size = size
-	var material: StandardMaterial3D = StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.88
 	var item: MeshInstance3D = MeshInstance3D.new()
 	item.mesh = mesh
-	item.material_override = material
+	item.material_override = _material(color)
 	item.position = at
 	parent.add_child(item)
 	return item
+
+
+func _material(tone: Color) -> StandardMaterial3D:
+	if not materials.has(tone):
+		var material: StandardMaterial3D = StandardMaterial3D.new()
+		material.albedo_color = tone
+		material.roughness = 0.88
+		materials[tone] = material
+	return materials[tone]

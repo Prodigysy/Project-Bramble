@@ -128,13 +128,7 @@ func reward(game: Combat, target: Combat.Enemy) -> void:
 
 
 func notice() -> String:
-	var station: Route.Station = level.route.nearby(level.walker.position)
-	var message: String = level.notice if level.notice_left > 0.0 else ""
-	if level._near_lever() >= 0:
-		return "[E] Аварийный рычаг"
-	if station != null:
-		return "[E] " + station.caption
-	return message
+	return level.notice if level.notice_left > 0.0 else ""
 
 
 func _hurt(amount: float, flood: bool, game: Combat) -> void:

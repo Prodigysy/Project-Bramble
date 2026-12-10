@@ -14,6 +14,7 @@ const CLAW_MODEL: PackedScene = preload("res://art/enemies/waterworks/skrezhetni
 const SPITTER_MODEL: PackedScene = preload("res://art/enemies/waterworks/bryzgun.glb")
 const MATRIARCH_MODEL: PackedScene = preload("res://art/enemies/waterworks/matriarch.glb")
 const SPRAY_SHADER: Shader = preload("res://game/waterworks_spit.gdshader")
+const WARNING_SHADER: Shader = preload("res://game/waterworks_strike_warning.gdshader")
 const SPITTER_IDLE: StringName = &"Idle_InPlace"
 const SPITTER_CAST: StringName = &"VocalCast_Planted"
 const SPITTER_CONTACT: float = 0.65
@@ -33,7 +34,7 @@ var heading: Vector3 = Vector3.BACK
 var home: Vector3
 var visual: Node3D = Node3D.new()
 var warning: MeshInstance3D
-var warning_tone: StandardMaterial3D = StandardMaterial3D.new()
+var warning_tone: ShaderMaterial = ShaderMaterial.new()
 var crawler: EnemyVisual
 var figure: Node3D
 var spitter_animator: AnimationPlayer
@@ -124,10 +125,16 @@ func setup(species: Kind, spawn_point: Vector3) -> void:
 				crawler.queue_free()
 				crawler = null
 				_cube(visual, Vector3(0, 0.32, 0), Vector3(0.62, 0.58, 0.79), Color("#625b48"))
-	warning = _cube(visual, Vector3(0, 0.032, REACH[kind] * 0.5), Vector3(WIDTH[kind] * 2.0, 0.025, REACH[kind]), Color("#d7a260"))
-	warning_tone.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	warning_tone.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var footprint: PlaneMesh = PlaneMesh.new()
+	footprint.size = Vector2(WIDTH[kind] * 2.0, REACH[kind])
+	warning = MeshInstance3D.new()
+	warning.mesh = footprint
+	warning.position = Vector3(0.0, 0.038, REACH[kind] * 0.5)
+	warning.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	warning_tone.shader = WARNING_SHADER
+	warning_tone.set_shader_parameter("footprint", footprint.size)
 	warning.material_override = warning_tone
+	visual.add_child(warning)
 	warning.hide()
 
 
@@ -150,6 +157,7 @@ func advance(delta: float, player: Vector3, shoal: Vector3 = Vector3.INF, pace: 
 				visual.rotation.y = atan2(heading.x, heading.z)
 				timer = WINDUP[kind]
 				state = State.WINDUP
+				warning_tone.set_shader_parameter("progress", 0.0)
 				warning.show()
 			elif kind in [Kind.CLAW, Kind.CRAWLER] and distance < 9.0 and home.distance_squared_to(player) < 14.0 * 14.0:
 				visual.rotation.y = atan2(offset.x, offset.z)
@@ -159,7 +167,7 @@ func advance(delta: float, player: Vector3, shoal: Vector3 = Vector3.INF, pace: 
 				moved = get_position_delta().length_squared() > 0.000004
 		State.WINDUP:
 			var progress: float = 1.0 - timer / WINDUP[kind]
-			warning_tone.albedo_color = Color(0.99, 0.63, 0.29, lerpf(0.19, 0.66, progress))
+			warning_tone.set_shader_parameter("progress", progress)
 			if timer <= 0.0:
 				if _in_strike(player):
 					damage_requested.emit(DAMAGE[kind], false)

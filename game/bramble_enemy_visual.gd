@@ -3,8 +3,11 @@ extends Node3D
 const IDLE: StringName = &"idle"
 const CHARGE: StringName = &"charge"
 const BRAKE: StringName = &"charge_brake"
+const GREENHOUSE_WARD: Shader = preload("res://game/greenhouse_ward.gdshader")
 
 var animator: AnimationPlayer
+var figure: Node3D
+var figure_scale: float
 var meshes: Array[MeshInstance3D] = []
 var motion_clip: StringName
 var attack_clip: StringName
@@ -12,6 +15,8 @@ var contact_time: float
 var active_clip: StringName
 var last_bite: int
 var overlay_material: Material
+var greenhouse_mark: MeshInstance3D
+var greenhouse_material: ShaderMaterial
 
 
 func setup(scene: PackedScene, model_scale: float, movement: StringName, attack: StringName, contact: float) -> bool:
@@ -19,6 +24,8 @@ func setup(scene: PackedScene, model_scale: float, movement: StringName, attack:
 	if model == null:
 		return false
 	add_child(model)
+	figure = model
+	figure_scale = model_scale
 	model.scale = Vector3.ONE * model_scale
 	motion_clip = movement
 	attack_clip = attack
@@ -47,6 +54,9 @@ func spawn_at(spot: Vector3) -> void:
 	show()
 	last_bite = 0
 	active_clip = &""
+	figure.scale = Vector3.ONE * figure_scale
+	if greenhouse_mark != null:
+		greenhouse_mark.hide()
 	_play(IDLE)
 	var length: float = animator.get_animation(IDLE).length
 	animator.seek(randf() * length, true)
@@ -79,6 +89,32 @@ func sync_pose(spot: Vector3, facing: Vector2, windup: float, charge_left: float
 
 func is_attacking() -> bool:
 	return active_clip == attack_clip and animator.is_playing()
+
+
+func sync_greenhouse(emergence: float, ward: float, impact: float, clock: float) -> void:
+	if greenhouse_mark == null:
+		greenhouse_mark = MeshInstance3D.new()
+		greenhouse_mark.name = "GreenhouseWard"
+		var floor: PlaneMesh = PlaneMesh.new()
+		floor.size = Vector2.ONE * (2.24 if attack_clip == &"guard_pulse" else 1.65)
+		greenhouse_mark.mesh = floor
+		greenhouse_mark.position.y = 0.02
+		greenhouse_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		greenhouse_material = ShaderMaterial.new()
+		greenhouse_material.shader = GREENHOUSE_WARD
+		greenhouse_mark.material_override = greenhouse_material
+		add_child(greenhouse_mark)
+	var growth: float = smoothstep(0.0, 0.86, emergence)
+	if emergence < 1.0 or not figure.scale.is_equal_approx(Vector3.ONE * figure_scale):
+		var width: float = lerpf(0.76, 1.0, growth)
+		figure.scale = Vector3(width, lerpf(0.28, 1.0, growth), width) * figure_scale
+	greenhouse_mark.visible = emergence < 1.0 or ward > 0.0 or impact > 0.0
+	if greenhouse_mark.visible:
+		greenhouse_mark.global_rotation = Vector3.ZERO
+		greenhouse_material.set_shader_parameter("emergence", emergence)
+		greenhouse_material.set_shader_parameter("ward", ward)
+		greenhouse_material.set_shader_parameter("impact", impact)
+		greenhouse_material.set_shader_parameter("clock", clock)
 
 
 func set_overlay(material: Material) -> void:

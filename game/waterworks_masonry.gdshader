@@ -3,6 +3,7 @@ render_mode cull_disabled;
 
 uniform vec4 tint : source_color = vec4(0.42, 0.41, 0.34, 1.0);
 uniform bool timber = false;
+uniform bool bark = false;
 uniform bool bank = false;
 varying vec3 world_position;
 varying vec3 world_normal;
@@ -27,7 +28,15 @@ void vertex() {
 
 void fragment() {
 	vec3 color = tint.rgb * COLOR.rgb;
-	if (timber) {
+	if (bark) {
+		vec2 grain_uv = vec2(UV.x * 23.0, world_position.y * 1.7);
+		float coarse = stain(world_position.xz * 4.4 + world_position.y * 0.62);
+		float bark_grain = stain(grain_uv + vec2(coarse * 0.6, 0.0));
+		float furrow = pow(0.5 + 0.5 * sin((grain_uv.x + bark_grain * 0.21) * 6.2831853), 9.0);
+		color *= 0.69 + bark_grain * 0.29 + coarse * 0.27 - furrow * 0.18;
+		color = mix(color, color * vec3(0.73, 1.02, 0.66), smoothstep(0.52, 0.79, coarse) * 0.73);
+		ROUGHNESS = 0.84 + coarse * 0.12;
+	} else if (timber) {
 		float tone = stain(world_position.xz * 2.5);
 		vec2 grain_uv = vec2(UV.x * 21.0 + tone * 2.1, UV.y * 1.6);
 		float fiber = stain(grain_uv);

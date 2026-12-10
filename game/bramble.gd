@@ -1,8 +1,9 @@
 @abstract
 extends Node3D
 
-enum Stage { GROVE, PORTAL, THRONE, WON, LOST, WATERWORKS }
+enum Stage { GROVE, PORTAL, THRONE, WON, LOST, WATERWORKS, THRONE_EXIT }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT, ROGACH, HEALER }
+enum QueenCast { NONE, OPENING, FAN, SUMMON, WITHERING }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, GLOSSARY_BUILD, SETTINGS, HISTORY, HISTORY_RESULT,
 	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE,
@@ -22,12 +23,21 @@ const THRONE_RADIUS: float = 430.0
 const THRONE_SAFE_RADIUS: float = 290.0
 const THRONE_SEAT: Vector2 = CENTER + Vector2.UP * (THRONE_RADIUS + 41.0)
 const THRONE_ENTRY: Vector2 = CENTER + Vector2.DOWN * (THRONE_RADIUS - 82.0)
-const QUEEN_INTRO_DURATION: float = 2.7
-const QUEEN_RISE_START: float = 0.30
-const QUEEN_APPROACH_START: float = 1.30
-const QUEEN_OPENING_WINDUP: float = 0.60
+const THRONE_EXIT_POINT: Vector2 = CENTER + Vector2.DOWN * (THRONE_RADIUS - 31.0)
+const THRONE_EXIT_RADIUS: float = 27.0
+const QUEEN_INTRO_DURATION: float = 6.87
+const QUEEN_RISE_START: float = 0.52
+const QUEEN_APPROACH_START: float = 2.32
+const QUEEN_DAIS_STEP: float = 29.5
 const QUEEN_OPENING_SHOTS: int = 9
 const QUEEN_OPENING_SPREAD: float = 0.16
+const QUEEN_CAST_WINDUP: Array[float] = [0.0, 0.67, 0.60, 0.79, 0.80]
+const QUEEN_CAST_RECOVERY: Array[float] = [0.0, 0.47, 0.45, 0.46, 0.51]
+const QUEEN_BEAM_WINDUP: float = 1.25
+const QUEEN_BEAM_RECOVERY: float = 0.53
+const QUEEN_WRATH_WARNING: float = 1.5
+const QUEEN_WALK_SPEED: float = 79.0
+const QUEEN_RUN_SPEED: float = 103.0
 const PORTAL := GroveMap.PORTAL
 const BOSS_LIMIT := 110.0
 const LEVEL_CAP := 12
@@ -39,6 +49,7 @@ const GUARDIAN_TIMES: Array[float] = [70.0, 125.0, 150.0, 165.0, 180.0, 195.0]
 const GUARDIAN_RANGE := 175.0
 const GUARDIAN_REDUCTION := 0.50
 const GUARDIAN_PULSE_TIME: float = 0.27
+const GREENHOUSE_EMERGENCE_TIME: float = 0.57
 const CRAWLER_REACH: float = 42.0
 const CRAWLER_PACK_RADIUS: float = 76.0
 const CRAWLER_PACK_ALLIES: int = 2
@@ -60,8 +71,11 @@ const ROGACH_TRAVEL: float = (ROGACH_START_SPEED + ROGACH_END_SPEED) * 0.5 * ROG
 const HEALER_COUNT: int = 4
 const HEALER_SPAWN_HP_FRACTION: float = 0.80
 const HEALER_INTERVAL: float = 2.2
+const HEALER_CAST_WINDUP: float = 0.53
+const HEALER_APPEAR_TIME: float = 0.72
 const HEALER_HEAL_FRACTION: float = 0.018
 const HEALER_PULSE_TIME: float = 0.36
+const ENEMY_HIT_TIME: float = 0.12
 const SLASH_DURATION: float = 0.19
 const RAM_IMPACT_DURATION: float = 0.25
 const HEAL_FEEDBACK_DURATION: float = 0.65
@@ -116,7 +130,10 @@ class Enemy:
 	var bite_sequence: int = 0
 	var guard_source_left: float = 0.0
 	var guard_source_position: Vector2 = Vector2.ZERO
+	var greenhouse_emergence_left: float = 0.0
 	var heal_pulse_left: float = 0.0
+	var heal_appear_left: float = 0.0
+	var heal_charge_left: float = 0.0
 	var frost_mark: bool = false
 	var frost_slow: float = 0.0
 	var guard_break: float = 0.0
@@ -169,6 +186,7 @@ class Shot:
 	var class_center: bool = false
 	var class_edge: float = 0.0
 	var dart_effect: bool = false
+	var queen_thorn: bool = false
 	var critical: bool = false
 	var bonus_pierces: int = 0
 	var source_position: Vector2
@@ -341,8 +359,12 @@ var audio_save_timer: Timer = Timer.new()
 var queen: Enemy
 var queen_healers_spawned: bool = false
 var queen_intro_left: float = 0.0
-var queen_opening_left: float = 0.0
-var queen_opening_angle: float = 0.0
+var queen_cast: QueenCast = QueenCast.NONE
+var queen_cast_left: float = 0.0
+var queen_facing: Vector2 = Vector2.DOWN
+var queen_moving: bool = false
+var queen_walk_distance: float = 0.0
+var queen_beam_tail: float = 0.0
 var phase := 1
 var phase_three_safe_until := INF
 var intermission := 0.0
@@ -729,6 +751,11 @@ func _equip_common(skill: RunSkills.Kind, slot: int = -1) -> bool:
 func _physics_process(delta: float) -> void:
 	if menu != Menu.NONE:
 		return
+	if stage == Stage.THRONE_EXIT:
+		_update_player(delta)
+		banner_time = maxf(0.0, banner_time - delta)
+		_refresh_hud()
+		return
 	if mira_prologue != null:
 		mira_prologue.tick(delta, _project_position, player)
 	if stage != Stage.THRONE:
@@ -748,7 +775,7 @@ func _physics_process(delta: float) -> void:
 	_update_acid(delta)
 	if stage == Stage.GROVE:
 		_update_grove(delta)
-	elif stage == Stage.PORTAL and player.distance_to(PORTAL) < 39.0:
+	elif stage == Stage.PORTAL and _inside_grove_portal(player):
 		_enter_throne()
 	elif stage == Stage.THRONE:
 		_update_queen(delta)
@@ -802,7 +829,7 @@ func _update_player(delta: float) -> void:
 	var movement := dash_direction * 780.0 if dash_time > 0.0 else axis * speed
 	var previous := player
 	player += movement * delta
-	if stage == Stage.THRONE:
+	if stage in [Stage.THRONE, Stage.THRONE_EXIT]:
 		player = CENTER + (player - CENTER).limit_length(THRONE_RADIUS - PLAYER_RADIUS)
 		for index in pillars.size():
 			var offset := player - pillars[index]
@@ -829,7 +856,7 @@ func _update_player(delta: float) -> void:
 			_trigger_breakthrough()
 	_update_camera()
 	fire_cooldown -= delta
-	if stage == Stage.WON or queen_intro_left > 0.0:
+	if stage in [Stage.WON, Stage.THRONE_EXIT] or queen_intro_left > 0.0:
 		return
 	var attack_position: Vector2 = mouse_position
 	if aiming_automatically:
@@ -1793,6 +1820,8 @@ func _spawn_district_foe(kind: GroveEncounters.Spawn, point: Vector2, district: 
 	var enemy := _spawn(types[kind], point)
 	enemy.district = district
 	enemy.district_objective = objective
+	if district == GroveEncounters.District.GREENHOUSE:
+		enemy.greenhouse_emergence_left = GREENHOUSE_EMERGENCE_TIME
 	if enemy.kind == Foe.ROOT:
 		active_root_obstacles.append(Vector3(point.x, point.y, enemy.radius))
 		_refresh_grove_navigation()
@@ -1868,6 +1897,7 @@ func _is_protected(enemy: Enemy) -> bool:
 func _update_enemies(delta: float) -> void:
 	for enemy: Enemy in enemies:
 		enemy.flash = maxf(0.0, enemy.flash - delta)
+		enemy.greenhouse_emergence_left = maxf(0.0, enemy.greenhouse_emergence_left - delta)
 		enemy.guard_source_left = maxf(0.0, enemy.guard_source_left - delta)
 		enemy.heal_pulse_left = maxf(0.0, enemy.heal_pulse_left - delta)
 		if enemy.kind in [Foe.QUEEN, Foe.BARREL, Foe.ROOT]:
@@ -1876,8 +1906,7 @@ func _update_enemies(delta: float) -> void:
 		var distance: float = enemy.pos.distance_to(player)
 		enemy.attack -= delta
 		if enemy.kind == Foe.HEALER:
-			if enemy.attack <= 0.0:
-				_try_heal_queen(enemy)
+			_update_queen_healer(enemy, delta)
 			continue
 		enemy.slow_time = maxf(0.0, enemy.slow_time - delta)
 		enemy.frost_slow = maxf(0.0, enemy.frost_slow - delta)
@@ -2006,20 +2035,33 @@ func _update_rogach_charge(enemy: Enemy, delta: float) -> void:
 		enemy.attack = 2.0
 
 
+func _update_queen_healer(healer: Enemy, delta: float) -> void:
+	healer.heal_appear_left = maxf(0.0, healer.heal_appear_left - delta)
+	if healer.heal_charge_left > 0.0:
+		healer.heal_charge_left = maxf(0.0, healer.heal_charge_left - delta)
+		if healer.heal_charge_left == 0.0:
+			_try_heal_queen(healer)
+	elif healer.attack <= 0.0 and healer.heal_appear_left <= 0.0:
+		if stage == Stage.THRONE and queen != null and queen.hp < queen.max_hp and intermission <= 0.0:
+			healer.heal_charge_left = HEALER_CAST_WINDUP
+			healer.attack = HEALER_INTERVAL
+
+
 func _try_heal_queen(healer: Enemy) -> void:
 	if stage != Stage.THRONE or queen == null or queen.hp <= 0.0 or intermission > 0.0:
 		return
-	healer.attack = HEALER_INTERVAL
 	if queen.hp < queen.max_hp:
 		queen.hp = minf(queen.max_hp, queen.hp + queen.max_hp * HEALER_HEAL_FRACTION)
 		healer.heal_pulse_left = HEALER_PULSE_TIME
 		queen.heal_pulse_left = HEALER_PULSE_TIME
 
 
-func _enemy_burst(origin: Vector2, angle: float, count: int, spread: float, speed: float, damage: float, source: String) -> void:
+func _enemy_burst(origin: Vector2, angle: float, count: int, spread: float, speed: float, damage: float, source: String, queen_thorn: bool = false) -> void:
 	for index in count:
 		var direction := Vector2.from_angle(angle + (index - (count - 1) * 0.5) * spread)
-		shots.append(Shot.new(origin, direction * speed, 4.3, damage, true, source))
+		var shot: Shot = Shot.new(origin, direction * speed, 4.3, damage, true, source)
+		shot.queen_thorn = queen_thorn
+		shots.append(shot)
 
 
 func _update_shots(delta: float) -> void:
@@ -2139,7 +2181,7 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 			applied_guard *= CRAWLER_PACK_DAMAGE_FACTOR
 		damage *= applied_guard
 		enemy.hp -= damage
-		enemy.flash = 0.12
+		enemy.flash = ENEMY_HIT_TIME
 		if enemy.hp <= 0.0:
 			enemies.remove_at(index)
 			if is_foe and hero == Heroes.Kind.MIRA:
@@ -2516,7 +2558,7 @@ func _xp_goal() -> int:
 func _enter_throne() -> void:
 	throne_return_stage = stage
 	throne_return_position = player
-	if stage == Stage.PORTAL and player.distance_to(PORTAL) < 39.0:
+	if stage == Stage.PORTAL and _inside_grove_portal(player):
 		throne_return_position = PORTAL + Vector2(0.0, 80.0)
 	throne_return_enemies = enemies
 	throne_return_gems = gems
@@ -2538,7 +2580,12 @@ func _enter_throne() -> void:
 	beam_flash = 0.0
 	pillar_hp.fill(3)
 	queen_intro_left = QUEEN_INTRO_DURATION
-	queen_opening_left = 0.0
+	queen_cast = QueenCast.NONE
+	queen_cast_left = 0.0
+	queen_facing = Vector2.DOWN
+	queen_moving = false
+	queen_walk_distance = 0.0
+	queen_beam_tail = 0.0
 	queen = _spawn(Foe.QUEEN, THRONE_SEAT)
 	queen_healers_spawned = false
 	_clear_arena_effects()
@@ -2558,7 +2605,8 @@ func _leave_throne() -> void:
 	seal_available = throne_return_seal
 	queen = null
 	queen_intro_left = 0.0
-	queen_opening_left = 0.0
+	queen_cast = QueenCast.NONE
+	queen_cast_left = 0.0
 	throne_time = 0.0
 	_clear_arena_effects()
 	_update_camera()
@@ -2584,79 +2632,168 @@ func _clear_arena_effects() -> void:
 
 
 @abstract func _update_camera() -> void
+@abstract func _inside_grove_portal(point: Vector2) -> bool
 
 
 func _update_queen(delta: float) -> void:
+	queen_moving = false
 	if queen_intro_left > 0.0:
 		queen_intro_left = maxf(0.0, queen_intro_left - delta)
 		var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
-		var approach: float = smoothstep(QUEEN_APPROACH_START, QUEEN_INTRO_DURATION, elapsed)
-		queen.pos = THRONE_SEAT.lerp(CENTER, approach)
+		if elapsed >= QUEEN_APPROACH_START:
+			var start: Vector2 = THRONE_SEAT + Vector2.DOWN * QUEEN_DAIS_STEP
+			var progress: float = inverse_lerp(QUEEN_APPROACH_START, QUEEN_INTRO_DURATION, elapsed)
+			var ramp: float = 0.13
+			var approach: float = (progress - ramp * 0.5) / (1.0 - ramp)
+			if progress < ramp:
+				approach = progress * progress / (2.0 * ramp * (1.0 - ramp))
+			elif progress > 1.0 - ramp:
+				approach = 1.0 - pow(1.0 - progress, 2.0) / (2.0 * ramp * (1.0 - ramp))
+			var next: Vector2 = start.lerp(CENTER, approach)
+			next.x += sin(approach * TAU) * sin(approach * PI) * 13.0
+			var previous: Vector2 = queen.pos if elapsed - delta >= QUEEN_APPROACH_START else start
+			var step: Vector2 = next - previous
+			queen.pos = next
+			queen_walk_distance += step.length()
+			if step.length_squared() > 0.0025:
+				queen_facing = step.normalized()
+			queen_moving = true
 		if queen_intro_left <= 0.0:
-			queen_opening_angle = CENTER.angle_to_point(player) if player != CENTER else PI * 0.5
-			queen_opening_left = QUEEN_OPENING_WINDUP
+			_start_queen_cast(QueenCast.OPENING)
 			_announce("Веер шипов · уклонись")
 		return
-	if queen_opening_left > 0.0:
-		queen_opening_left = maxf(0.0, queen_opening_left - delta)
-		if queen_opening_left <= 0.0:
-			_enemy_burst(queen.pos, queen_opening_angle, QUEEN_OPENING_SHOTS, QUEEN_OPENING_SPREAD, 265.0, 15.0, "Первый веер Сильварии")
-			queen.attack = 2.8
-		return
 	beam_flash = maxf(0.0, beam_flash - delta)
+	queen_beam_tail = maxf(0.0, queen_beam_tail - delta)
+	if _throne_hazard_active() and player.distance_to(CENTER) > THRONE_SAFE_RADIUS:
+		_hurt(13.0, "Терновое кольцо Сильварии")
+	if queen_cast != QueenCast.NONE:
+		_update_queen_cast(delta)
+		return
+	var spiraling: bool = intermission > 0.0
 	if intermission > 0.0:
-		intermission -= delta
+		intermission = maxf(0.0, intermission - delta)
 		if intermission <= 0.0:
 			_announce("Сильвария снова уязвима")
+	if phase >= 2 and queen_beam_tail <= 0.0:
+		_update_beam(delta)
+	if beam_charge > 0.0 or queen_beam_tail > 0.0:
+		return
+	if spiraling:
 		spiral_time -= delta
 		if spiral_time <= 0.0:
 			spiral_angle += 0.33
-			_enemy_burst(queen.pos, spiral_angle, 4, TAU / 4.0, 155.0, 12.0, "Спираль Сильварии")
+			_enemy_burst(queen.pos, spiral_angle, 4, TAU / 4.0, 155.0, 12.0, "Спираль Сильварии", true)
 			spiral_time = 0.21
-	if phase >= 2:
-		_update_beam(delta)
-	if intermission > 0.0:
 		return
 	if not queen_healers_spawned and queen.hp <= queen.max_hp * HEALER_SPAWN_HP_FRACTION:
-		_summon_queen_healers()
+		_start_queen_cast(QueenCast.SUMMON)
+		return
 	queen.attack -= delta
 	if queen.attack <= 0.0:
-		var count := 7 if phase < 3 else 11
-		_enemy_burst(queen.pos, queen.pos.angle_to_point(player), count, 0.14, 190.0 + phase * 18.0, 15.0, "Веер Сильварии")
-		queen.attack = 2.8 if phase < 3 else 1.8
-	if _throne_hazard_active() and player.distance_to(CENTER) > THRONE_SAFE_RADIUS:
-		_hurt(13.0, "Терновое кольцо Сильварии")
+		_start_queen_cast(QueenCast.FAN)
+	else:
+		_move_queen(delta)
+
+
+func _start_queen_cast(action: QueenCast) -> void:
+	queen_cast = action
+	queen_cast_left = QUEEN_CAST_WINDUP[action] + QUEEN_CAST_RECOVERY[action]
+	var aim: Vector2 = queen.pos.direction_to(player)
+	if aim != Vector2.ZERO:
+		queen_facing = aim
+	queen_moving = false
+
+
+func _update_queen_cast(delta: float) -> void:
+	var before: float = queen_cast_left
+	queen_cast_left = maxf(0.0, before - delta)
+	var recovery: float = QUEEN_CAST_RECOVERY[queen_cast]
+	if before > recovery and queen_cast_left <= recovery:
+		match queen_cast:
+			QueenCast.OPENING:
+				_enemy_burst(queen.pos, queen_facing.angle(), QUEEN_OPENING_SHOTS, QUEEN_OPENING_SPREAD, 265.0, 15.0, "Первый веер Сильварии", true)
+			QueenCast.FAN:
+				var count: int = 7 if phase < 3 else 11
+				_enemy_burst(queen.pos, queen_facing.angle(), count, 0.14, 190.0 + phase * 18.0, 15.0, "Веер Сильварии", true)
+			QueenCast.SUMMON:
+				_summon_queen_healers()
+	if queen_cast_left <= 0.0:
+		if queen_cast in [QueenCast.OPENING, QueenCast.FAN]:
+			queen.attack = (2.8 if phase < 3 else 1.8) - QUEEN_CAST_WINDUP[QueenCast.FAN] - recovery
+		queen_cast = QueenCast.NONE
+
+
+func _move_queen(delta: float) -> void:
+	var toward: Vector2 = queen.pos.direction_to(player)
+	if toward == Vector2.ZERO:
+		toward = queen_facing
+	var spacing: float = clampf((queen.pos.distance_to(player) - 155.0) / 85.0, -0.75, 1.25)
+	var side: float = -1.0 if int(throne_time / 7.0) % 2 == 0 else 1.0
+	var direction: Vector2 = (toward * spacing + toward.orthogonal() * side * 0.82).normalized()
+	var speed: float = QUEEN_RUN_SPEED if phase == 3 else QUEEN_WALK_SPEED
+	var limit: float = THRONE_RADIUS - 70.0
+	if phase == 3:
+		var safe_limit: float = THRONE_SAFE_RADIUS - 40.0
+		var current_radius: float = queen.pos.distance_to(CENTER)
+		if current_radius > safe_limit:
+			direction = (direction + queen.pos.direction_to(CENTER) * 1.65).normalized()
+		limit = clampf(current_radius, safe_limit, limit)
+	var next: Vector2 = CENTER + (queen.pos + direction * speed * delta - CENTER).limit_length(limit)
+	var obstacle: int = _pillar_hit(queen.pos, next, queen.radius + 31.0)
+	if obstacle >= 0:
+		var out: Vector2 = pillars[obstacle].direction_to(queen.pos)
+		var slide: Vector2 = out.orthogonal()
+		if slide.dot(direction) < 0.0:
+			slide = -slide
+		next = queen.pos + (slide + out * 0.43).normalized() * speed * delta
+		next = CENTER + (next - CENTER).limit_length(limit)
+	var movement: Vector2 = next - queen.pos
+	if movement.length_squared() > 0.0001:
+		queen.pos = next
+		queen_facing = movement.normalized()
+		queen_moving = true
+		queen_walk_distance += movement.length()
 
 
 func _throne_hazard_active() -> bool:
-	return phase == 3 and throne_time >= phase_three_safe_until
+	return stage == Stage.THRONE and phase == 3 and throne_time >= phase_three_safe_until
 
 
 func _summon_queen_healers() -> void:
 	queen_healers_spawned = true
 	for index: int in HEALER_COUNT:
-		var angle: float = PI * 0.25 + float(index) * TAU / HEALER_COUNT
-		var point: Vector2 = CENTER + Vector2.from_angle(angle) * 130.0
-		var healer: Enemy = _spawn(Foe.HEALER, point)
-		healer.attack = 0.8 + float(index) * 0.28
+		var healer: Enemy = _spawn(Foe.HEALER, _queen_healer_position(index))
+		healer.heal_appear_left = HEALER_APPEAR_TIME
+		healer.attack = 0.82 + float(index) * 0.28
 	_announce("Сильвария · уничтожь лекарей")
+
+
+func _queen_healer_position(index: int) -> Vector2:
+	var angle: float = PI * 0.25 + float(index) * TAU / HEALER_COUNT
+	return CENTER + Vector2.from_angle(angle) * 130.0
 
 
 func _damage_queen(power: float) -> void:
 	if intermission > 0.0:
 		return
 	queen.hp -= power
-	queen.flash = 0.12
+	queen.flash = ENEMY_HIT_TIME
 	if phase == 1 and queen.hp <= queen.max_hp * 0.65:
 		queen.hp = queen.max_hp * 0.65
 		phase = 2
 		intermission = 8.0
 		beam_cooldown = 0.8
+		queen_cast = QueenCast.NONE
 		_announce("Гибельный луч · уйди из полосы или встань за колонну")
 	elif phase == 2 and queen.hp <= queen.max_hp * 0.30:
 		queen.hp = queen.max_hp * 0.30
 		phase = 3
-		phase_three_safe_until = throne_time + 1.5
+		phase_three_safe_until = throne_time + QUEEN_WRATH_WARNING
+		beam_charge = 0.0
+		beam_flash = 0.0
+		queen_beam_tail = 0.0
+		beam_cooldown = 1.35
+		_start_queen_cast(QueenCast.WITHERING)
 		_announce("Ярость Увядания · сместись к центру")
 	elif queen.hp <= 0.0:
 		queen.hp = 0.0
@@ -2665,7 +2802,7 @@ func _damage_queen(power: float) -> void:
 
 func _update_beam(delta: float) -> void:
 	if beam_charge > 0.0:
-		beam_charge -= delta
+		beam_charge = maxf(0.0, beam_charge - delta)
 		if beam_charge <= 0.0:
 			var endpoint := queen.pos + beam_direction * THRONE_RADIUS
 			var blocked_by := _pillar_hit(queen.pos, endpoint, 33.0)
@@ -2678,6 +2815,7 @@ func _update_beam(delta: float) -> void:
 			if along >= 0.0 and along <= beam_length and absf(relative.cross(beam_direction)) <= 27.0 + PLAYER_RADIUS:
 				_hurt(36.0, "Гибельный луч Сильварии")
 			beam_flash = 0.23
+			queen_beam_tail = QUEEN_BEAM_RECOVERY
 			beam_cooldown = 2.2 if intermission > 0.0 else 5.5
 	else:
 		beam_cooldown -= delta
@@ -2685,7 +2823,8 @@ func _update_beam(delta: float) -> void:
 			beam_direction = queen.pos.direction_to(player)
 			if beam_direction == Vector2.ZERO:
 				beam_direction = Vector2.DOWN
-			beam_charge = 1.25
+			queen_facing = beam_direction
+			beam_charge = QUEEN_BEAM_WINDUP
 
 
 func _announce(content: String) -> void:
@@ -2699,6 +2838,9 @@ func _refresh_hud(snap: bool = false) -> void:
 	var objective: String = WAVES[wave_index].name
 	if stage == Stage.PORTAL:
 		objective = "Войди в портал"
+	elif stage == Stage.THRONE_EXIT:
+		objective = "Войди в портал в Водоводы"
+		seconds = ceili(maxf(0.0, BOSS_LIMIT - throne_time))
 	elif queen != null:
 		objective = "Пробуждение Сильварии" if queen_intro_left > 0.0 else "Сильвария · фаза %d из 3" % phase
 		if stage != Stage.THRONE:
@@ -2856,8 +2998,10 @@ func _draw_queen_health(canvas: Node2D, origin: Vector2) -> void:
 
 func _draw_enemy_support(canvas: Node2D) -> void:
 	for enemy: Enemy in enemies:
+		if enemy.district == GroveEncounters.District.GREENHOUSE:
+			continue
 		var protected: bool = _is_protected(enemy)
-		if not protected and enemy.kind != Foe.GUARDIAN and enemy.kind != Foe.HEALER:
+		if not protected and enemy.kind != Foe.GUARDIAN:
 			continue
 		var point: Vector2 = _project_position(enemy.pos)
 		if protected:
@@ -2871,12 +3015,6 @@ func _draw_enemy_support(canvas: Node2D) -> void:
 				var progress: float = 1.0 - enemy.guard_source_left / GUARDIAN_PULSE_TIME
 				canvas.draw_line(source, point, Color(WARD, 0.6 * (1.0 - progress)), 2.0, true)
 				canvas.draw_circle(source.lerp(point, progress), 5.0, Color("#f2e6ff"), true, -1.0, true)
-		elif enemy.kind == Foe.HEALER and queen != null:
-			var destination: Vector2 = _project_position(queen.pos)
-			canvas.draw_line(point, destination, Color(MINT, 0.35), 2.0, true)
-			if enemy.heal_pulse_left > 0.0:
-				var progress: float = 1.0 - enemy.heal_pulse_left / HEALER_PULSE_TIME
-				canvas.draw_circle(point.lerp(destination, progress), 5.0, MINT, true, -1.0, true)
 
 
 func _draw_touch(canvas: CanvasItem) -> void:

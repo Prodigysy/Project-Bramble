@@ -6,6 +6,7 @@ const Shore = preload("res://game/waterworks_shore.gd")
 const DEAD_TREES: PackedScene = preload("res://art/environment/grove/forest/quaternius-dead-trees.glb")
 const ENTRY_ARCH: PackedScene = preload("res://art/environment/waterworks/root-entrance.glb")
 const CRANE: PackedScene = preload("res://art/environment/waterworks/freight-crane.glb")
+const IRON_LANTERN: PackedScene = preload("res://art/environment/waterworks/iron-lantern.glb")
 const BARREL: PackedScene = preload("res://art/environment/grove/roots/barrel-body.glb")
 const BARREL_LID: PackedScene = preload("res://art/environment/grove/roots/barrel-plain-lid.glb")
 const STANDARD: PackedScene = preload("res://art/environment/throne/decoration/briar_standard.glb")
@@ -23,16 +24,26 @@ var palette: Dictionary[Color, Material] = {}
 var masonry: Dictionary[Color, ShaderMaterial] = {}
 var timber: Dictionary[Color, ShaderMaterial] = {}
 var lamp_glass: StandardMaterial3D = StandardMaterial3D.new()
+var fruit_glow: StandardMaterial3D = StandardMaterial3D.new()
 var stone_collisions: StaticBody3D = StaticBody3D.new()
 var fruit_cluster: Node3D
+var training_wheel: Node3D
+var branch_wheel: Node3D
+static var rooted_tree_meshes: Dictionary[Mesh, ArrayMesh] = {}
 
 
 func _ready() -> void:
 	add_child(stone_collisions)
-	lamp_glass.albedo_color = Color("#f0ad57")
+	lamp_glass.albedo_color = Color("#dcb278")
 	lamp_glass.emission_enabled = true
-	lamp_glass.emission = Color("#ffb05a")
-	lamp_glass.emission_energy_multiplier = 0.9
+	lamp_glass.emission = Color("#e4a95c")
+	lamp_glass.emission_energy_multiplier = 0.50
+	lamp_glass.roughness = 0.35
+	fruit_glow.albedo_color = Color("#e9a23c")
+	fruit_glow.emission_enabled = true
+	fruit_glow.emission = Color("#e6a233")
+	fruit_glow.emission_energy_multiplier = 0.42
+	fruit_glow.roughness = 0.58
 	_entrance()
 	_freight()
 	_belfry()
@@ -54,8 +65,8 @@ func _entrance() -> void:
 	_wall(Vector3(13.45, 0.0, 35.8), 3.0, 2.35)
 	_lantern(Vector3(6.6, 2.4, 36.3))
 	_lantern(Vector3(11.25, 2.4, 36.3))
-	_winch(Vector3(10.3, 0.0, 40.1))
-	_winch(Vector3(18.9, 0.0, 38.8))
+	training_wheel = _winch(Vector3(9.55, 0.0, 41.65))
+	branch_wheel = _winch(Vector3(18.9, 0.0, 38.8))
 
 
 func _freight() -> void:
@@ -101,12 +112,22 @@ func _pumping_station() -> void:
 
 func _floodplain() -> void:
 	var base: Vector3 = Vector3(48.15, 0.0, 62.65)
-	var fork: Node3D = FittedModel.add(self, ROOT_FORK, base, Vector3(2.2, 1.27, 1.6))
-	fork.rotation.y = -0.57
-	_beam(base, base + Vector3(-0.15, 2.08, -0.31), 0.29, WOOD)
+	var bark: SurfaceTool = SurfaceTool.new()
+	bark.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bark_tone: ShaderMaterial = ShaderMaterial.new()
+	bark_tone.shader = MASONRY
+	bark_tone.set_shader_parameter("tint", Color("#574735"))
+	bark_tone.set_shader_parameter("bark", true)
+	bark.set_material(bark_tone)
+	_wood_curve(bark, base - Vector3.UP * 0.11, base + Vector3(-0.15, 1.42, 0.07), base + Vector3(0.13, 2.76, -0.36), 0.27, 0.10)
+	for root: int in 4:
+		var angle: float = 0.26 + float(root) * 1.51
+		var direction: Vector3 = Vector3(cos(angle), 0.0, sin(angle))
+		var reach: float = 0.43 + float(root % 3) * 0.21
+		_wood_curve(bark, base + Vector3.UP * 0.24, base + direction * reach * 0.57 + Vector3.UP * 0.04, base + direction * reach - Vector3.UP * 0.05, 0.082 + (root % 2) * 0.025, 0.025)
 	var branch_tips: Array[Vector3] = [
-		Vector3(-1.39, 2.18, 0.17), Vector3(-0.91, 2.72, -0.38),
-		Vector3(0.08, 3.04, -0.60), Vector3(0.89, 2.47, 0.13), Vector3(1.46, 1.98, 0.26),
+		Vector3(-1.37, 2.14, 0.32), Vector3(-0.85, 2.77, -0.41),
+		Vector3(0.23, 3.01, -0.67), Vector3(0.83, 2.52, -0.18), Vector3(1.31, 1.87, 0.43),
 	]
 	var leaves: SurfaceTool = SurfaceTool.new()
 	leaves.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -116,26 +137,32 @@ func _floodplain() -> void:
 	add_child(fruit_cluster)
 	for index: int in branch_tips.size():
 		var tip: Vector3 = branch_tips[index]
-		_beam(base + Vector3(-0.12, 1.36 + float(index % 3) * 0.24, -0.17), base + tip, 0.12, WOOD)
-		for i: int in 10:
-			var angle: float = float(i) * 2.399
-			var side: Vector3 = Vector3(cos(angle), 0.0, sin(angle))
-			var start: Vector3 = base + tip - side * (0.18 + float(i % 4) * 0.11) - Vector3.UP * 0.19
-			var end: Vector3 = start + side * (0.16 + float(i % 4) * 0.084) + Vector3.UP * (0.15 + float(i % 2) * 0.12)
-			var mid: Vector3 = start.lerp(end, 0.47) + Vector3.UP * 0.08
-			var wing: Vector3 = side.cross(Vector3.UP) * 0.099
-			_face(leaves, start, mid + wing, end, mid - wing, Color("#6a6b30").lerp(Color("#b98b42"), float(i % 6) * 0.16))
+		var joint: Vector3 = Vector3(-0.12, tip.y - 0.78, -0.07)
+		var elbow: Vector3 = joint.lerp(tip, 0.66) + Vector3.DOWN * 0.09
+		_wood_curve(bark, base + joint, base + elbow, base + tip, 0.062 + float(index % 2) * 0.027, 0.065)
+		for twig: int in 3:
+			var angle: float = index * 1.48 + twig * 2.14
+			var axis: Vector3 = Vector3(cos(angle), 0.0, sin(angle))
+			var end: Vector3 = tip + axis * (0.26 + twig * 0.15) - Vector3.UP * 0.07
+			_wood_curve(bark, base + elbow.lerp(tip, 0.32 + twig * 0.2), base + tip.lerp(end, 0.45) - Vector3.UP * 0.10, base + end, 0.022, 0.065)
+			for i: int in 7:
+				var leaf_axis: Vector3 = axis.rotated(Vector3.UP, float(i - 3) * 0.44)
+				var at: Vector3 = base + tip.lerp(end, 0.17 + float(i % 4) * 0.22) + leaf_axis * 0.05
+				at.y += cos(float(i * 3 + twig)) * 0.13
+				_fruit_leaf(leaves, at, leaf_axis, 0.15 + float(i % 4) * 0.036, Color("#405434").lerp(Color("#9b874b"), float((i + twig) % 7) * 0.11))
 		if index != 2:
 			var fruit: SphereMesh = SphereMesh.new()
-			fruit.radius = 0.11
-			fruit.height = 0.29
-			fruit.radial_segments = 8
-			fruit.rings = 4
+			fruit.radius = 0.109
+			fruit.height = 0.25
+			fruit.radial_segments = 14
+			fruit.rings = 7
 			var amber: MeshInstance3D = MeshInstance3D.new()
 			amber.mesh = fruit
-			amber.material_override = lamp_glass
-			amber.position = tip + Vector3(0.04, -0.26, 0.04)
+			amber.material_override = fruit_glow
+			amber.position = tip + Vector3(0.035, -0.15, 0.048)
 			fruit_cluster.add_child(amber)
+	bark.generate_normals()
+	_mesh(bark.commit(), Vector3.ZERO, WOOD).material_override = null
 	leaves.generate_normals()
 	var canopy: MeshInstance3D = _mesh(leaves.commit(), Vector3.ZERO, MOSS)
 	var foliage: StandardMaterial3D = StandardMaterial3D.new()
@@ -144,7 +171,19 @@ func _floodplain() -> void:
 	foliage.roughness = 0.92
 	canopy.material_override = foliage
 	_solid(base + Vector3.UP * 0.70, Vector3(0.66, 1.4, 0.61))
-	_post_light(Vector3(50.04, 1.09, 62.76))
+	_post_light(Vector3(50.04, 1.31, 62.76))
+
+
+func _fruit_leaf(surface: SurfaceTool, start: Vector3, direction: Vector3, length: float, color: Color) -> void:
+	var side: Vector3 = direction.cross(Vector3.UP) * length * 0.26
+	var ridge: Vector3 = start + direction * length * 0.45 + Vector3.UP * length * 0.27
+	var tip: Vector3 = start + direction * length - Vector3.UP * length * 0.17
+	var shoulder: Vector3 = ridge - Vector3.UP * length * 0.13
+	var edge: Vector3 = shoulder.lerp(tip, 0.52)
+	for wing: float in [-1.0, 1.0]:
+		surface.set_color(color.darkened(0.13 if wing < 0.0 else 0.02))
+		for point: Vector3 in [start, shoulder + side * wing, ridge, shoulder + side * wing, edge + side * wing * 0.57, ridge, edge + side * wing * 0.57, tip, ridge]:
+			surface.add_vertex(point)
 
 
 func _hive() -> void:
@@ -273,19 +312,36 @@ func _awning(center: Vector3, width: float) -> void:
 	_lantern(center + Vector3(half * 0.63, 1.93, 0.91))
 
 
-func _winch(at: Vector3) -> void:
-	_winching_stand(at)
-	var wheel: TorusMesh = TorusMesh.new()
-	wheel.inner_radius = 0.32
-	wheel.outer_radius = 0.42
-	wheel.rings = 16
-	wheel.ring_segments = 7
-	var rim: MeshInstance3D = _mesh(wheel, at + Vector3(0.0, 1.02, 0.23), VERDIGRIS)
+func _winch(at: Vector3) -> Node3D:
+	_stone(at + Vector3(0, 0.12, -0.02), Vector3(0.94, 0.24, 0.82), DARK_STONE)
+	_stone(at + Vector3(0, 0.28, -0.06), Vector3(0.83, 0.13, 0.67), STONE)
+	var hub: Vector3 = at + Vector3(0, 0.98, 0.35)
+	for side: float in [-1.0, 1.0]:
+		var foot: Vector3 = at + Vector3(side * 0.30, 0.33, -0.10)
+		var neck: Vector3 = at + Vector3(side * 0.17, 0.97, -0.09)
+		_shaft(foot, neck, 0.080, 0.054, DARK_STONE)
+		_shaft(foot + Vector3(0, 0, -0.20), neck, 0.050, 0.044, VERDIGRIS.darkened(0.38))
+	_shaft(at + Vector3(-0.26, 0.98, -0.10), at + Vector3(0.26, 0.98, -0.10), 0.083, 0.083, COPPER.darkened(0.39))
+	_shaft(at + Vector3(0, 0.98, -0.15), hub + Vector3.BACK * 0.11, 0.11, 0.085, VERDIGRIS.darkened(0.25))
+	var wheel: Node3D = Node3D.new()
+	wheel.position = hub
+	add_child(wheel)
+	var ring_mesh: TorusMesh = TorusMesh.new()
+	ring_mesh.inner_radius = 0.339
+	ring_mesh.outer_radius = 0.405
+	ring_mesh.rings = 26
+	ring_mesh.ring_segments = 8
+	var rim: MeshInstance3D = _mesh(ring_mesh, Vector3.ZERO, COPPER.darkened(0.34))
 	rim.rotation.x = PI * 0.5
+	rim.reparent(wheel, false)
 	for index: int in 5:
 		var angle: float = float(index) * TAU / 5.0
-		var center: Vector3 = rim.position
-		_beam(center, center + Vector3(cos(angle), sin(angle), 0.0) * 0.34, 0.055, COPPER)
+		var spoke: MeshInstance3D = _shaft(Vector3.ZERO, Vector3(cos(angle), sin(angle), 0.0) * 0.365, 0.030, 0.022, VERDIGRIS.darkened(0.16))
+		spoke.reparent(wheel, false)
+	var handle: MeshInstance3D = _shaft(Vector3(0.0, 0.371, 0.0), Vector3(0.0, 0.371, 0.24), 0.048, 0.047, WOOD)
+	handle.reparent(wheel, false)
+	_solid(at + Vector3(0.0, 0.43, -0.04), Vector3(0.86, 0.87, 0.71))
+	return wheel
 
 
 func _winching_stand(at: Vector3) -> void:
@@ -322,8 +378,11 @@ func _shores() -> void:
 	]
 	for index: int in banks.size():
 		var at: Vector3 = banks[index]
-		Shore.add_rock(self, at - Vector3.UP * 0.30, Vector3(2.4 + (index % 4) * 0.47, 1.13, 1.85), index * 0.72)
-		_prop(ROOT_FORK if index % 3 != 0 else SPLIT_STUMP, at + Vector3.UP * 0.32, 0.89 + float(index % 3) * 0.31, index * 0.81)
+		var rock: MeshInstance3D = Shore.add_rock(self, at - Vector3.UP * 0.39, Vector3(2.08 + (index % 4) * 0.38, 0.94, 1.69), index * 0.72)
+		if index % 3 == 0:
+			var top: float = Shore.rock_height(rock, at)
+			var stump: Node3D = FittedModel.add(self, SPLIT_STUMP, Vector3(at.x, top - 0.17, at.z), Vector3(0.66, 0.54, 0.71), true)
+			stump.rotation.y = index * 0.81
 	var tree_set: Node3D = DEAD_TREES.instantiate() as Node3D
 	var treeline: Array[Vector3] = [
 		Vector3(2.6, -0.3, 38.0), Vector3(2.3, -0.3, 47.6), Vector3(18.9, -0.3, 20.4),
@@ -331,16 +390,13 @@ func _shores() -> void:
 		Vector3(91.4, -0.3, 37.2), Vector3(95.9, -0.3, 51.2), Vector3(126.9, -0.3, 37.8),
 	]
 	for index: int in treeline.size():
+		var at: Vector3 = treeline[index]
+		var yaw: float = index * 0.81
+		var ground: MeshInstance3D = Shore.add_rock(self, at - Vector3.UP * 0.51, Vector3(3.43, 0.91, 2.64), yaw)
+		var split: Vector3 = Vector3(1.19, -0.46, 0.40).rotated(Vector3.UP, yaw)
+		Shore.add_rock(self, at + split, Vector3(1.85, 0.61, 1.45), yaw + 0.62)
 		var source: MeshInstance3D = tree_set.get_child(index % tree_set.get_child_count()) as MeshInstance3D
-		if source == null:
-			continue
-		var tree: MeshInstance3D = source.duplicate() as MeshInstance3D
-		Shore.add_rock(self, treeline[index] - Vector3.UP * 0.38, Vector3(4.05, 0.95, 2.88), index * 0.48)
-		Shore.add_rock(self, treeline[index] + Vector3(1.37, -0.29, -0.27), Vector3(2.23, 0.84, 1.75), index * 0.59)
-		tree.position = treeline[index] + Vector3.UP * 0.32
-		tree.rotation.y = index * 0.64
-		tree.scale = Vector3.ONE * (0.25 + float(index % 3) * 0.045)
-		add_child(tree)
+		_plant_shore_tree(source, ground, at, yaw, 0.25 + float(index % 3) * 0.045)
 	var fringes: Array[Vector3] = [
 		Vector3(4.0, 0.0, 27.1), Vector3(18.9, 0.0, 16.4),
 		Vector3(36.8, 0.0, 1.91), Vector3(52.4, 0.0, 2.53),
@@ -357,27 +413,83 @@ func _shores() -> void:
 
 func _marsh_fringe(tree_set: Node3D, center: Vector3, index: int) -> void:
 	var yaw: float = float(index % 5) * 0.38
-	Shore.add_rock(self, center - Vector3.UP * 0.84, Vector3(8.7, 1.22, 4.7), yaw)
-	Shore.add_rock(self, center + Vector3(1.83, -0.66, 0.95), Vector3(6.6, 0.97, 3.76), yaw - 0.28)
+	Shore.add_rock(self, center + Vector3(0.10, -0.89, 0.73), Vector3(8.0, 0.88, 4.9), yaw)
 	for i: int in 3:
+		var shift: Vector3 = Vector3(float(i - 1) * 2.15, 0.0, sin(float(i + index) * 1.6) * 0.98)
+		var at: Vector3 = center + shift.rotated(Vector3.UP, yaw * 0.47)
+		var seat: MeshInstance3D = Shore.add_rock(self, at - Vector3.UP * 0.87, Vector3(4.15, 1.16 + float((i + index) % 3) * 0.11, 3.74), yaw + i * 0.61)
 		var source: MeshInstance3D = tree_set.get_child((index + i * 2) % tree_set.get_child_count()) as MeshInstance3D
-		if source == null:
-			continue
-		var tree: MeshInstance3D = source.duplicate() as MeshInstance3D
-		tree.position = center + Vector3(float(i - 1) * 2.10, 0.18, sin(float(i + index) * 1.6) * 0.98)
-		tree.scale = Vector3.ONE * (0.37 + float((index + i) % 4) * 0.075)
-		tree.rotation.y = yaw + i * 0.97
-		add_child(tree)
-	var roots: Node3D = FittedModel.add(self, ROOT_FORK, center + Vector3(-1.2, -0.25, 1.46), Vector3(4.2, 1.13, 2.85))
-	roots.rotation.y = yaw + 0.30
+		_plant_shore_tree(source, seat, at, yaw + i * 0.97, 0.34 + float((index + i) % 4) * 0.070)
+	var outer: Vector3 = Vector3(-2.44, -0.76, 1.96).rotated(Vector3.UP, yaw)
+	Shore.add_rock(self, center + outer, Vector3(1.7, 0.63, 1.47), yaw + 0.7)
 
 
-func _prop(scene: PackedScene, at: Vector3, factor: float, yaw: float) -> void:
-	var object: Node3D = scene.instantiate() as Node3D
-	object.position = at
-	object.rotation.y = yaw
-	object.scale = Vector3.ONE * factor
-	add_child(object)
+func _plant_shore_tree(source: MeshInstance3D, rock: MeshInstance3D, at: Vector3, yaw: float, tree_scale: float) -> void:
+	if source == null:
+		return
+	var top: float = Shore.rock_height(rock, at)
+	var tree: MeshInstance3D = source.duplicate() as MeshInstance3D
+	var trunk: ArrayMesh = source.mesh as ArrayMesh
+	if trunk != null:
+		tree.mesh = _rooted_tree_mesh(trunk)
+	tree.position = Vector3(at.x, top - 0.049, at.z)
+	tree.rotation.y = yaw
+	tree.scale = Vector3.ONE * tree_scale
+	add_child(tree)
+
+
+func _rooted_tree_mesh(source: ArrayMesh) -> ArrayMesh:
+	if rooted_tree_meshes.has(source):
+		return rooted_tree_meshes[source]
+	var grounded: ArrayMesh = ArrayMesh.new()
+	var base: float = source.get_aabb().position.y
+	for index: int in source.get_surface_count():
+		var data: Array = source.surface_get_arrays(index)
+		var points: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = data[Mesh.ARRAY_NORMAL]
+		for i: int in points.size():
+			var point: Vector3 = points[i]
+			var height: float = point.y - base
+			if height >= 1.12:
+				continue
+			var angle: float = atan2(point.z, point.x)
+			var lobe: float = pow(cos(angle * 3.0 - 0.4) * 0.5 + 0.5, 2.4)
+			var flare: float = (1.0 - smoothstep(0.08, 1.12, height)) * (0.30 + lobe * 0.83)
+			points[i] = Vector3(point.x * (1.0 + flare), point.y - flare * 0.07, point.z * (1.0 + flare))
+			normals[i] = (normals[i] + Vector3.UP * flare * 0.39).normalized()
+		data[Mesh.ARRAY_VERTEX] = points
+		data[Mesh.ARRAY_NORMAL] = normals
+		grounded.add_surface_from_arrays(source.surface_get_primitive_type(index), data)
+		grounded.surface_set_material(index, source.surface_get_material(index))
+	rooted_tree_meshes[source] = grounded
+	return grounded
+
+
+func _wood_curve(surface: SurfaceTool, start: Vector3, elbow: Vector3, tip: Vector3, radius: float, taper: float) -> void:
+	var path: Curve3D = Curve3D.new()
+	path.add_point(start, Vector3.ZERO, (elbow - start) * 0.38)
+	path.add_point(elbow, (start - tip) * 0.15, (tip - start) * 0.15)
+	path.add_point(tip, (elbow - tip) * 0.33)
+	var rings: Array[PackedVector3Array] = []
+	var guide: Vector3 = Vector3.RIGHT if absf(start.direction_to(tip).y) > 0.56 else Vector3.UP
+	for sample: int in 9:
+		var t: float = float(sample) * 0.25
+		var point: Vector3 = path.samplef(t)
+		var axis: Vector3 = path.samplef(maxf(0.0, t - 0.045)).direction_to(path.samplef(minf(2.0, t + 0.045)))
+		var side: Vector3 = axis.cross(guide).normalized()
+		var lift: Vector3 = side.cross(axis)
+		var width: float = radius * lerpf(1.0, taper, pow(float(sample) / 8.0, 0.84))
+		var ring: PackedVector3Array = PackedVector3Array()
+		for i: int in 9:
+			var angle: float = float(i % 8) * TAU / 8.0
+			var contour: float = 1.0 + 0.09 * cos(angle * 3.0 + t * 1.4)
+			ring.append(point + (side * cos(angle) + lift * sin(angle) * 0.83) * width * contour)
+		rings.append(ring)
+	for row: int in 8:
+		for side: int in 8:
+			for corner: Vector2i in [Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(1, 0)]:
+				surface.set_uv(Vector2(float(side + corner.y) / 8.0, float(row + corner.x) / 8.0))
+				surface.add_vertex(rings[row + corner.x][side + corner.y])
 
 
 func _arch(origin: Vector3, radius: float, base_height: float) -> void:
@@ -428,22 +540,38 @@ func _wall(base: Vector3, width: float, height: float) -> void:
 
 
 func _lantern(at: Vector3) -> void:
-	_block(at - Vector3.UP * 0.20, Vector3(0.33, 0.13, 0.33), COPPER)
-	_block(at, Vector3(0.19, 0.35, 0.19), COPPER).material_override = lamp_glass
-	_block(at + Vector3.UP * 0.21, Vector3(0.26, 0.11, 0.26), DARK_STONE)
+	var holder: Node3D = FittedModel.add(self, IRON_LANTERN, at - Vector3.UP * 0.29, Vector3(0.44, 0.66, 0.48), true)
+	for node: Node in holder.find_children("Glazing*", "MeshInstance3D", true, false):
+		var glass: MeshInstance3D = node as MeshInstance3D
+		glass.material_override = lamp_glass
+		glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var light: OmniLight3D = OmniLight3D.new()
-	light.position = at + Vector3(0.0, 0.0, 0.21)
-	light.light_color = Color("#ffb56e")
-	light.light_energy = 1.22
-	light.omni_range = 3.85
+	light.position = at + Vector3(0.0, 0.03, 0.16)
+	light.light_color = Color("#ffb269")
+	light.light_energy = 0.92
+	light.omni_range = 3.45
 	add_child(light)
 
 
 func _post_light(at: Vector3) -> void:
-	_stone(Vector3(at.x, 0.15, at.z), Vector3(0.52, 0.32, 0.49), DARK_STONE)
-	_stone(Vector3(at.x, at.y * 0.46, at.z), Vector3(0.30, at.y * 0.53, 0.30), STONE)
-	_stone(at - Vector3.UP * 0.27, Vector3(0.38, 0.13, 0.37), TRIM)
+	var foot: Vector3 = Vector3(at.x, 0.02, at.z - 0.12)
+	var neck: Vector3 = at - Vector3(0.0, 0.10, 0.16)
+	_shaft(foot, foot + Vector3.UP * 0.21, 0.26, 0.20, DARK_STONE)
+	_shaft(foot + Vector3.UP * 0.14, neck, 0.078, 0.039, DARK_STONE)
+	_shaft(foot + Vector3.UP * 0.31, foot + Vector3.UP * 0.39, 0.086, 0.077, VERDIGRIS)
+	_shaft(neck - Vector3.UP * 0.47, at - Vector3.UP * 0.25, 0.027, 0.021, VERDIGRIS)
 	_lantern(at)
+
+
+func _shaft(start: Vector3, finish: Vector3, base_radius: float, tip_radius: float, tone: Color) -> MeshInstance3D:
+	var mesh: CylinderMesh = CylinderMesh.new()
+	mesh.radial_segments = 10
+	mesh.height = start.distance_to(finish)
+	mesh.bottom_radius = base_radius
+	mesh.top_radius = tip_radius
+	var part: MeshInstance3D = _mesh(mesh, start.lerp(finish, 0.5), tone)
+	part.basis = Basis(Quaternion(Vector3.UP, start.direction_to(finish)))
+	return part
 
 
 func _beam(start: Vector3, end: Vector3, thickness: float, color: Color) -> void:

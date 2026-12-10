@@ -47,8 +47,8 @@ const PILLAR_STATES: Array[PackedScene] = [
 const THRONE_CIRCLE_SEGMENTS: int = 96
 const THRONE_STONE: Color = Color("#414650")
 const THRONE_BRONZE: Color = Color("#75634e")
-const THORNS_WARNING: Color = Color("#3a2f39")
-const THORNS_ACTIVE: Color = Color("#5a3a47")
+const WRATH: Shader = preload("res://game/sylvaria_wrath.gdshader")
+const PORTAL_SHADER: Shader = preload("res://game/models/props/portal_field-v2.gdshader")
 const PORTAL_ARCH_PATH: String = "res://game/models/props/portal-arch-v2.glb"
 const PORTAL_FIELD_PATH: String = "res://game/models/props/portal_field-v2.tscn"
 const PORTAL_FIELD_MESH_PATH: String = "res://game/models/props/portal_field-v2.glb"
@@ -59,6 +59,7 @@ static var portal_field_scene: PackedScene
 var trunk_circles: Array[Vector3] = []
 var grove_walls: Array[Rect2] = GroveMap.river_obstacles()
 var capture_visuals: GroveCaptureVisuals
+var greenhouse_floor_height: float = 0.02
 var barrel_models: Dictionary[Vector2, Node3D] = {}
 var root_models: Dictionary[Vector2, Node3D] = {}
 var grove_river: AnimationPlayer
@@ -75,7 +76,13 @@ var materials: Dictionary[Color, StandardMaterial3D] = {}
 var pillar_visuals: Array[Node3D] = []
 var thorn_floor: MeshInstance3D
 var thorn_veins: MeshInstance3D
+var wrath_floor_material: ShaderMaterial
+var wrath_thorn_material: ShaderMaterial
+var throne_portal: Node3D
+var throne_portal_material: ShaderMaterial
+var throne_portal_light: OmniLight3D
 var portal_light: Node3D
+var grove_portal_frame: Node3D
 var world_environment: WorldEnvironment
 var world_key: DirectionalLight3D
 var throne_lighting: bool = false
@@ -115,6 +122,7 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 
 	if not _build_imported_grove():
 		_build_procedural_grove()
+		_setup_capture_visuals(null, null, [])
 	_add_altar_spawn_markers()
 
 	_build_throne(arena_center, arena_radius, safe_radius, pillars, throne_seat)
@@ -133,6 +141,7 @@ func _build_imported_grove() -> bool:
 		return false
 	map_model.global_position += ground_point(GroveMap.SPAWN) - spawn_marker.global_position
 	frame.rotation_degrees.y = -25.0
+	_register_grove_portal(frame, 0.94, 0.16, 0.37)
 	var portal_plinth: Node3D = frame.find_child("Violet portal plinth*", true, false) as Node3D
 	if portal_plinth != null:
 		portal_plinth.hide()
@@ -201,6 +210,10 @@ func _setup_grove_landmarks(map_model: Node3D) -> void:
 			(node as Node3D).position.y -= 0.09
 	_tint_grove_meshes(map_model, "Plum cap*", Color("#845266"), 0.58)
 	_tint_grove_meshes(map_model, "Cool paving*", Color("#52615b"), 0.37)
+	for node: Node in map_model.find_children("Cool paving*", "MeshInstance3D", true, false):
+		var tile: MeshInstance3D = node as MeshInstance3D
+		var bounds: AABB = tile.global_transform * tile.get_aabb()
+		greenhouse_floor_height = maxf(greenhouse_floor_height, bounds.end.y)
 	_tint_grove_meshes(map_model, "Wet braided root*", Color("#54413a"), 0.48)
 	for node: Node in map_model.find_children("spore-plum-cap*", "Node3D", true, false):
 		var mushroom: Node3D = node as Node3D
@@ -234,9 +247,7 @@ func _setup_grove_landmarks(map_model: Node3D) -> void:
 		grove_walls.append(Rect2(edge - Vector2(9.0, 87.0), Vector2(18.0, 174.0)))
 		var back: Vector2 = greenhouse + Vector2(121.0 * side, -177.0)
 		grove_walls.append(Rect2(back - Vector2(66.0, 9.0), Vector2(132.0, 18.0)))
-	capture_visuals = GroveCaptureVisuals.new()
-	add_child(capture_visuals)
-	capture_visuals.setup(ring, bowl, caps, ground_point(GroveMap.NESTS[GroveEncounters.District.GARDEN].position))
+	_setup_capture_visuals(ring, bowl, caps)
 	for point: Vector2 in GroveEncounters.ROOT_NODES:
 		var barrel: Node3D = _add_throne_model(ROOT_BARREL, grove_3d, ground_point(point))
 		barrel.scale = Vector3.ONE * 1.36
@@ -245,6 +256,12 @@ func _setup_grove_landmarks(map_model: Node3D) -> void:
 		seal.scale = Vector3.ONE * 1.32
 		barrel.hide()
 		root_models[point] = barrel
+
+
+func _setup_capture_visuals(ring: Node3D, bowl: Node3D, caps: Array[MeshInstance3D]) -> void:
+	capture_visuals = GroveCaptureVisuals.new()
+	grove_3d.add_child(capture_visuals)
+	capture_visuals.setup(ring, bowl, caps, ground_point(GroveMap.NESTS[GroveEncounters.District.GARDEN].position))
 
 
 func _tint_grove_meshes(map_model: Node3D, pattern: String, tint: Color, strength: float) -> void:
@@ -300,13 +317,29 @@ func _build_portal() -> void:
 			portal_light = portal_field_scene.instantiate() as Node3D
 			portal_light.hide()
 			assembly.add_child(portal_light)
+			_register_grove_portal(assembly, 0.94, 0.16, 0.37)
 			return
 
+	_register_grove_portal(mount, 0.52, 0.11, 0.16)
 	for side: float in [-1.0, 1.0]:
 		add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL + Vector2(side * 26.0, 0.0), 1.0), Vector3(0.24, 2.0, 0.44), Color("#58556f"))
 	portal_light = add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.93), Vector3(0.80, 1.6, 0.13), Color("#a379da"))
 	portal_light.hide()
 	add_prop(grove_3d, box_mesh, ground_point(GroveMap.PORTAL, 0.03), Vector3(1.5, 0.10, 0.88), Color("#74637a"))
+
+
+func _register_grove_portal(frame: Node3D, post_x: float, post_depth: float, post_radius: float) -> void:
+	grove_portal_frame = frame
+	var radius: float = post_radius * frame.global_basis.x.length() / WORLD_SCALE
+	for side: float in [-1.0, 1.0]:
+		for end: float in [-1.0, 1.0]:
+			var spot: Vector3 = frame.to_global(Vector3(side * post_x, 0.0, end * post_depth)) / WORLD_SCALE
+			trunk_circles.append(Vector3(spot.x, spot.z, radius))
+
+
+func inside_grove_portal(point: Vector2) -> bool:
+	var local_point: Vector3 = grove_portal_frame.to_local(ground_point(point))
+	return absf(local_point.x) < 0.30 and absf(local_point.z) < 0.62
 
 
 func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: Array[Vector2], throne_seat: Vector2) -> void:
@@ -317,9 +350,11 @@ func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: 
 	if static_cover != null:
 		static_cover.hide()
 		_finish_imported_hall(hall, center)
+		throne_portal = hall.find_child("Portal_Field", true, false) as Node3D
 	else:
 		hall.free()
 		_build_procedural_throne(center, radius, pillars, throne_seat)
+	_build_throne_exit(center, radius)
 	_build_conservatory(center, radius, hall if static_cover != null else null)
 	for index: int in pillars.size():
 		var point: Vector2 = pillars[index]
@@ -597,23 +632,60 @@ func _build_throne_pillar(mount: Marker3D, outward: Vector2) -> void:
 
 func _build_thorn_floor(center: Vector2, safe_radius: float, radius: float) -> void:
 	thorn_floor = _add_throne_band(center, safe_radius, radius, 0.014, Color("#302932"))
-	var hazard: StandardMaterial3D = material_for(Color("#302932")).duplicate() as StandardMaterial3D
-	hazard.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	hazard.albedo_color = Color("#40192888")
-	thorn_floor.material_override = hazard
-	var veins: SurfaceTool = SurfaceTool.new()
-	veins.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for index: int in 32:
-		var direction: Vector2 = Vector2.from_angle((float(index) + 0.5) * TAU / 32.0)
+	wrath_floor_material = ShaderMaterial.new()
+	wrath_floor_material.shader = WRATH
+	wrath_floor_material.set_shader_parameter("safe_radius", safe_radius * WORLD_SCALE)
+	wrath_floor_material.set_shader_parameter("outer_radius", radius * WORLD_SCALE)
+	thorn_floor.material_override = wrath_floor_material
+	thorn_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wrath_thorn_material = wrath_floor_material.duplicate() as ShaderMaterial
+	wrath_thorn_material.set_shader_parameter("thorns", true)
+	var roots: SurfaceTool = SurfaceTool.new()
+	roots.begin(Mesh.PRIMITIVE_TRIANGLES)
+	roots.set_smooth_group(-1)
+	for index: int in 62:
+		var angle: float = float(index) * TAU / 62.0 + sin(float(index) * 9.43) * 0.036
+		var direction: Vector2 = Vector2.from_angle(angle)
 		var tangent: Vector2 = direction.orthogonal()
-		var base: Vector2 = direction * (radius - 14.0)
-		var tip: Vector2 = direction * (safe_radius + 4.0 + float(index % 3) * 9.0) + tangent * 9.0
-		_throne_floor_triangle(veins, base + tangent * 4.0, tip, base - tangent * 4.0)
-		var fork: Vector2 = base.lerp(tip, 0.38)
-		_throne_floor_triangle(veins, fork + tangent * 1.7, fork - direction * 31.0 - tangent * 17.0, fork - tangent * 2.2)
-	thorn_veins = add_prop(throne_3d, veins.commit(), ground_point(center, 0.023), Vector3.ONE, THORNS_WARNING)
+		var base: Vector2 = direction * (safe_radius + 8.0 + float(index % 5) * 5.6)
+		var tip: Vector3 = ground_point(base - direction * (7.0 + float(index % 3) * 3.0) + tangent * (float(index % 4) - 1.5) * 4.0, 0.19 + float(index % 6) * 0.097)
+		var footprint: PackedVector2Array = PackedVector2Array([base + tangent * 3.4, base - direction * 6.0, base - tangent * 3.4, base + direction * 4.7])
+		for side: int in footprint.size():
+			roots.set_color(Color(0.06, 0.0, 0.0))
+			roots.add_vertex(ground_point(footprint[side]))
+			roots.add_vertex(ground_point(footprint[(side + 1) % footprint.size()]))
+			roots.set_color(Color(1.0, 0.0, 0.0))
+			roots.add_vertex(tip)
+	roots.generate_normals()
+	thorn_veins = add_prop(throne_3d, roots.commit(), ground_point(center, 0.024), Vector3.ONE, Color.WHITE)
+	thorn_veins.material_override = wrath_thorn_material
+	thorn_veins.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	thorn_floor.hide()
 	thorn_veins.hide()
+
+
+func _build_throne_exit(center: Vector2, radius: float) -> void:
+	var arch: Vector2 = center + Vector2.DOWN * (radius + 22.0)
+	if throne_portal == null and ResourceLoader.exists(PORTAL_FIELD_MESH_PATH, "PackedScene"):
+		var field: PackedScene = load(PORTAL_FIELD_MESH_PATH) as PackedScene
+		throne_portal = _add_throne_model(field, throne_3d, ground_point(arch, -0.57))
+	if throne_portal == null:
+		return
+	throne_portal_material = ShaderMaterial.new()
+	throne_portal_material.shader = PORTAL_SHADER
+	throne_portal_material.set_shader_parameter("flow_speed", 0.78)
+	throne_portal_material.set_shader_parameter("energy_color", Color("#7d54aa"))
+	for node: Node in throne_portal.find_children("*", "MeshInstance3D", true, false):
+		var surface: MeshInstance3D = node as MeshInstance3D
+		surface.material_override = throne_portal_material
+		surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	throne_portal_light = OmniLight3D.new()
+	throne_portal_light.position = ground_point(arch - Vector2.DOWN * 17.0, 0.86)
+	throne_portal_light.light_color = Color("#b998ff")
+	throne_portal_light.omni_range = 4.45
+	throne_3d.add_child(throne_portal_light)
+	throne_portal.hide()
+	throne_portal_light.hide()
 
 
 func _add_throne_band(center: Vector2, inner: float, outer: float, height: float, color: Color) -> MeshInstance3D:
@@ -918,7 +990,7 @@ func _add_marker(parent: Node3D, marker_name: String, position_3d: Vector3) -> M
 	return marker
 
 
-func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int], thorns_visible: bool, thorns_active: bool) -> void:
+func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int], wrath_state: float, exit_state: float) -> void:
 	grove_3d.visible = not in_throne
 	throne_3d.visible = in_throne
 	portal_light.visible = portal_open
@@ -937,10 +1009,18 @@ func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int],
 		for health: int in pillar.get_child_count():
 			var state: Node3D = pillar.get_child(health) as Node3D
 			state.visible = health == pillar_health[index]
-	thorn_floor.visible = thorns_visible
-	thorn_veins.visible = thorns_visible
-	if thorns_visible:
-		thorn_veins.material_override = material_for(THORNS_ACTIVE if thorns_active else THORNS_WARNING)
+	thorn_floor.visible = wrath_state >= 0.0
+	thorn_veins.visible = wrath_state >= 0.52
+	if thorn_floor.visible:
+		wrath_floor_material.set_shader_parameter("state", wrath_state)
+		wrath_thorn_material.set_shader_parameter("state", wrath_state)
+	if throne_portal != null:
+		throne_portal.visible = exit_state >= 0.0
+		throne_portal_light.visible = throne_portal.visible
+		if throne_portal.visible:
+			throne_portal_material.set_shader_parameter("opacity", exit_state * 0.86)
+			throne_portal_material.set_shader_parameter("glow_strength", exit_state * 2.6)
+			throne_portal_light.light_energy = exit_state * 1.55
 
 
 func _make_scenery() -> void:

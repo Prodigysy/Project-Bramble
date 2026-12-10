@@ -12,15 +12,17 @@ const CAMERA_DISTANCE: float = 21.63
 const GARRUK_HALF_TURN_TIME: float = 0.25
 const GARRUK_TURN_SPEED: float = PI / GARRUK_HALF_TURN_TIME
 const THRONE_CAMERA_LEAD: float = 36.0
-const THRONE_INTRO_CAMERA_LEAD: float = 52.0
+const THRONE_INTRO_CAMERA_LEAD: float = 272.0
 const THRONE_PORTAL_FADE: float = 1.05
 const STRESS_FOES: int = 65
+const HIT_FADE_LEVELS: int = 6
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
 const BrambleEnemyVisual = preload("res://game/bramble_enemy_visual.gd")
 const FittedModel = preload("res://game/fitted_model.gd")
-const SYLVARIA_MODEL: PackedScene = preload("res://art/enemies/sylvaria/sylvaria.glb")
-const HEALER_MODEL: PackedScene = preload("res://art/enemies/sylvaria/grove-healer.glb")
+const SylvariaVisual = preload("res://game/sylvaria_visual.gd")
+const SylvariaHealerVisual = preload("res://game/sylvaria_healer_visual.gd")
+const SYLVARIA_THORN: Shader = preload("res://game/sylvaria_thorn.gdshader")
 const VESPER_MODEL: String = "res://art/heroes/vesper/vesper.glb"
 const VESPER_FALLBACK_MODEL: String = "res://art/prototype/quaternius-women/Vesper.glb"
 const HERO_MODEL_SCALE: float = 0.81
@@ -67,6 +69,8 @@ var mira_alchemy_visuals: MiraAlchemyVisuals = MiraAlchemyVisuals.new()
 var waterworks: WaterworksRun
 var checkpoint: WaterworksCheckpoint = WaterworksCheckpoint.new()
 var checkpoint_id: String = ""
+var throne_exit_open: float = 0.0
+var throne_exit_armed: bool = false
 var suspended_run: bool = false
 var camera_3d: Camera3D = Camera3D.new()
 var actor: Node3D = Node3D.new()
@@ -80,14 +84,14 @@ var metrics: Label = Label.new()
 var capsule_mesh: CapsuleMesh = CapsuleMesh.new()
 var enemy_visuals: Array[MeshInstance3D] = []
 var animated_enemy_root: Node3D = Node3D.new()
-var sylvaria: Node3D
-var sylvaria_scale: Vector3
-var sylvaria_surfaces: Array[Node] = []
-var throne_healer_models: Array[Node3D] = []
+var sylvaria: SylvariaVisual
+var throne_healer_models: Array[SylvariaHealerVisual] = []
+var queen_thorn_mesh: ArrayMesh
+var queen_thorn_material: ShaderMaterial = ShaderMaterial.new()
 var animated_enemies: Dictionary[Enemy, BrambleEnemyVisual] = {}
 var enemy_model_pool: Dictionary[int, Array] = {}
 var unavailable_enemy_models: Array[Foe] = []
-var enemy_hit_overlay: StandardMaterial3D
+var enemy_hit_overlays: Array[StandardMaterial3D] = []
 var enemy_ward_overlay: StandardMaterial3D
 var crawler_pack_overlay: ShaderMaterial = ShaderMaterial.new()
 var shot_visuals: Array[MeshInstance3D] = []
@@ -138,7 +142,9 @@ func _setup_world() -> void:
 	grove_walls = world.grove_walls
 	_refresh_grove_navigation()
 	world.add_child(animated_enemy_root)
-	enemy_hit_overlay = _enemy_overlay(Color(1.0, 0.95, 0.78, 0.58))
+	for step: int in HIT_FADE_LEVELS:
+		var strength: float = float(step + 1) / HIT_FADE_LEVELS
+		enemy_hit_overlays.append(_enemy_overlay(Color(0.88, 0.82, 0.74, strength * 0.12)))
 	enemy_ward_overlay = _enemy_overlay(Color(0.62, 0.58, 0.91, 0.28))
 	crawler_pack_overlay.shader = preload("res://game/crawler_pack_glow.gdshader")
 
@@ -181,8 +187,15 @@ func _show_home() -> void:
 
 func _physics_process(delta: float) -> void:
 	var was_playing: bool = menu == Menu.NONE
+	var last_player: Vector2 = player
 	super(delta)
 	if was_playing:
+		if stage == Stage.THRONE_EXIT:
+			throne_exit_open = minf(1.0, throne_exit_open + delta / 0.85)
+			if throne_exit_open >= 1.0 and throne_exit_armed and _hit_segment(THRONE_EXIT_POINT, last_player, player, THRONE_EXIT_RADIUS):
+				_enter_waterworks()
+			elif player.distance_squared_to(THRONE_EXIT_POINT) > THRONE_EXIT_RADIUS * THRONE_EXIT_RADIUS:
+				throne_exit_armed = true
 		_sync_presentation(delta)
 		metrics_left -= delta
 		if metrics_left <= 0.0:
@@ -248,9 +261,24 @@ func _finish(won: bool) -> void:
 		checkpoint_id = ""
 		return
 	if won and queen != null:
-		_enter_waterworks()
+		if stage != Stage.THRONE_EXIT:
+			_open_throne_exit()
 		return
 	super(won)
+
+
+func _open_throne_exit() -> void:
+	_clear_arena_effects()
+	enemies.clear()
+	gems.clear()
+	queen_cast = QueenCast.NONE
+	queen_cast_left = 0.0
+	beam_charge = 0.0
+	beam_flash = 0.0
+	throne_exit_armed = player.distance_squared_to(THRONE_EXIT_POINT) > THRONE_EXIT_RADIUS * THRONE_EXIT_RADIUS
+	throne_exit_open = 0.0
+	stage = Stage.THRONE_EXIT
+	_announce("Сильвария повержена. Южный портал ведёт в Корневые водоводы.")
 
 
 func _enter_waterworks(save_checkpoint: bool = true) -> void:
@@ -267,8 +295,8 @@ func _enter_waterworks(save_checkpoint: bool = true) -> void:
 	waterworks.level.apply_lighting(world.world_key, world.world_environment.environment)
 	_release_enemy_models()
 	if sylvaria != null:
-		sylvaria.hide()
-	for healer: Node3D in throne_healer_models:
+		sylvaria.reset()
+	for healer: SylvariaHealerVisual in throne_healer_models:
 		healer.hide()
 	_resize_pool(enemy_visuals, 0)
 	world.grove_3d.hide()
@@ -279,7 +307,7 @@ func _enter_waterworks(save_checkpoint: bool = true) -> void:
 	if save_checkpoint:
 		checkpoint_id = checkpoint.save(self)
 		var saved: String = " Забег сохранён." if not checkpoint_id.is_empty() else " Сохранение не удалось."
-		waterworks.level._announce("Сильвария повержена. Решётка под Чертогом открылась." + saved)
+		waterworks.level._announce("Ты вошёл в Корневые водоводы. Открой учебный затвор." + saved)
 	else:
 		waterworks.level._announce("Забег продолжен. Открой учебный затвор.")
 	_update_camera()
@@ -353,7 +381,9 @@ func _update_camera() -> void:
 		camera_3d.look_at(focus_point)
 		return
 	var in_throne: bool = queen != null
-	var zoom: float = THRONE_ZOOM if in_throne else GROVE_ZOOM
+	var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
+	var intro_focus: float = 1.0 - smoothstep(QUEEN_APPROACH_START, QUEEN_INTRO_DURATION - 0.32, elapsed) if in_throne else 0.0
+	var zoom: float = lerpf(THRONE_ZOOM, 1.18, intro_focus) if in_throne else GROVE_ZOOM
 	var pitch: float = deg_to_rad(THRONE_CAMERA_PITCH_DEGREES if in_throne else CAMERA_PITCH_DEGREES)
 	var angle_factor: float = sin(pitch)
 	var camera_offset: Vector3 = Vector3(0.0, angle_factor, cos(pitch)) * CAMERA_DISTANCE
@@ -361,8 +391,6 @@ func _update_camera() -> void:
 	var hud_offset: Vector2 = Vector2(0.0, HUD_MARGIN / (zoom * angle_factor))
 	var focus: Vector2
 	if in_throne:
-		var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
-		var intro_focus: float = 1.0 - smoothstep(QUEEN_RISE_START, QUEEN_INTRO_DURATION - 0.35, elapsed)
 		var lead: float = THRONE_CAMERA_LEAD + THRONE_INTRO_CAMERA_LEAD * intro_focus
 		focus = CENTER - hud_offset * 0.5 + Vector2.UP * lead
 	else:
@@ -382,6 +410,10 @@ func _aim_position() -> Vector2:
 
 func _project_position(point: Vector2) -> Vector2:
 	return camera_3d.unproject_position(PrototypeWorld.ground_point(point))
+
+
+func _inside_grove_portal(point: Vector2) -> bool:
+	return world.inside_grove_portal(point)
 
 
 func _project_dart(point: Vector2) -> Vector2:
@@ -413,15 +445,16 @@ func _sync_presentation(delta: float = 0.0) -> void:
 		queen != null,
 		stage == Stage.PORTAL,
 		pillar_hp,
-		stage == Stage.THRONE and phase == 3,
-		_throne_hazard_active(),
+		1.0 + (throne_time - phase_three_safe_until) / QUEEN_WRATH_WARNING if stage == Stage.THRONE and phase == 3 else -1.0,
+		throne_exit_open if stage == Stage.THRONE_EXIT else -1.0,
 	)
-	if queen == null and world.capture_visuals != null:
+	if queen == null:
 		world.capture_visuals.sync(
 			altar_charge / ALTAR_HOLD_TIME,
 			stage == Stage.GROVE and time >= ALTAR_START,
 			clampf(grove_encounters.garden_hold / GroveEncounters.GARDEN_DURATION, 0.0, 1.0),
-			grove_encounters.remaining[GroveEncounters.District.GARDEN] > 0,
+			grove_encounters.remaining[GroveEncounters.District.GARDEN],
+			delta,
 		)
 	if queen == null and world.grove_trees != null:
 		world.grove_trees.update_hero(PrototypeWorld.ground_point(player))
@@ -429,7 +462,7 @@ func _sync_presentation(delta: float = 0.0) -> void:
 		spore_visuals.sync(spore_traps, grove_encounters, GroveMap.NESTS[GroveEncounters.District.GARDEN].position, stage == Stage.GROVE)
 	mira_alchemy_visuals.sync(acid_pools)
 	_sync_actor(delta)
-	_sync_enemies()
+	_sync_enemies(delta)
 	_sync_pickups_and_shots()
 	screen_effects.queue_redraw()
 
@@ -495,11 +528,11 @@ func _female_visual(kind: Heroes.Kind) -> QuaterniusHeroVisual:
 	return null
 
 
-func _sync_enemies() -> void:
+func _sync_enemies(delta: float) -> void:
 	_release_enemy_models()
-	if sylvaria != null:
-		sylvaria.hide()
-	for healer: Node3D in throne_healer_models:
+	if sylvaria != null and (queen == null or stage == Stage.THRONE_EXIT) and sylvaria.visible:
+		sylvaria.reset()
+	for healer: SylvariaHealerVisual in throne_healer_models:
 		healer.hide()
 	var healer_index: int = 0
 	_resize_pool(enemy_visuals, enemies.size())
@@ -519,11 +552,11 @@ func _sync_enemies() -> void:
 			visual.hide()
 			continue
 		if enemy.kind == Foe.QUEEN:
-			_sync_sylvaria(enemy)
+			_sync_sylvaria(enemy, delta)
 			visual.hide()
 			continue
 		if enemy.kind == Foe.HEALER:
-			_sync_throne_healer(enemy, healer_index)
+			_sync_throne_healer(enemy, healer_index, delta)
 			healer_index += 1
 			visual.hide()
 			continue
@@ -543,51 +576,88 @@ func _sync_enemies() -> void:
 			visual.rotation.y = atan2(enemy.attack_direction.x, enemy.attack_direction.y)
 		visual.position = PrototypeWorld.ground_point(enemy.pos, height * 0.5)
 		var color: Color = FOE_COLORS[enemy.kind]
-		if enemy.flash > 0.0:
-			color = Color("#f4e8d8")
-		elif _is_protected(enemy):
+		if _is_protected(enemy):
 			color = Color("#9e9ddd")
 		visual.material_override = world.material_for(color)
-		visual.material_overlay = crawler_pack_overlay if pack_guard and enemy.flash <= 0.0 else null
+		visual.material_overlay = crawler_pack_overlay if pack_guard else _hit_overlay(enemy.flash)
 
 
-func _sync_sylvaria(enemy: Enemy) -> void:
+func _sync_sylvaria(enemy: Enemy, delta: float) -> void:
 	if sylvaria == null:
-		sylvaria = FittedModel.add(animated_enemy_root, SYLVARIA_MODEL, Vector3.ZERO, Vector3(2.42, 2.85, 2.20), true)
-		sylvaria_scale = sylvaria.scale
-		sylvaria_surfaces = sylvaria.find_children("*", "MeshInstance3D", true, false)
-	sylvaria.show()
-	var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
-	var rise: float = smoothstep(QUEEN_RISE_START, QUEEN_APPROACH_START, elapsed)
-	var steps: float = smoothstep(QUEEN_APPROACH_START, QUEEN_APPROACH_START + 0.52, elapsed)
-	var ground_height: float = lerpf(lerpf(0.68, 0.28, rise), 0.0, steps)
-	sylvaria.position = PrototypeWorld.ground_point(enemy.pos, ground_height)
-	sylvaria.scale = sylvaria_scale
-	sylvaria.scale.y *= lerpf(0.78, 1.0, rise)
-	var facing: Vector2 = enemy.pos.direction_to(player)
-	var cast: float = clampf((0.55 - enemy.attack) / 0.55, 0.0, 1.0)
-	sylvaria.rotation = Vector3(lerpf(-0.14, -0.08 * cast, rise), atan2(facing.x, facing.y), 0.0)
-	var overlay: StandardMaterial3D = enemy_hit_overlay if enemy.flash > 0.0 else null
-	for node: Node in sylvaria_surfaces:
-		var surface: MeshInstance3D = node as MeshInstance3D
-		surface.material_overlay = overlay
+		sylvaria = SylvariaVisual.new()
+		animated_enemy_root.add_child(sylvaria)
+	var clip: StringName = &"Idle"
+	var fraction: float = fposmod(throne_time / 2.6, 1.0)
+	var height: float = 0.0
+	var light: float = 0.0
+	var spell: Color = Color("#d898e9")
+	if queen_intro_left > 0.0:
+		var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
+		var from_seat: float = enemy.pos.y - THRONE_SEAT.y
+		height = 0.29 - smoothstep(37.0, 46.0, from_seat) * 0.09
+		height -= smoothstep(48.0, 58.0, from_seat) * 0.11 + smoothstep(59.0, 68.0, from_seat) * 0.09
+		if elapsed < QUEEN_RISE_START:
+			clip = &"ThroneStill"
+			fraction = elapsed / 1.20
+		elif elapsed < QUEEN_APPROACH_START:
+			clip = &"ThroneRise"
+			fraction = inverse_lerp(QUEEN_RISE_START, QUEEN_APPROACH_START, elapsed)
+		else:
+			clip = &"Walk"
+			fraction = fposmod(queen_walk_distance / SylvariaVisual.STRIDE + 0.17, 1.0)
+	elif queen_cast != QueenCast.NONE:
+		var contact: float = 0.49
+		match queen_cast:
+			QueenCast.OPENING, QueenCast.FAN:
+				clip = &"ThornFan"
+				spell = Color("#f0a365") if phase == 3 else Color("#dc8eeb")
+			QueenCast.SUMMON:
+				clip = &"Summon"
+				contact = 0.53
+				spell = Color("#a7e6a1")
+			QueenCast.WITHERING:
+				clip = &"Withering"
+				contact = 0.52
+				spell = Color("#fc6378")
+		var windup: float = QUEEN_CAST_WINDUP[queen_cast]
+		var recovery: float = QUEEN_CAST_RECOVERY[queen_cast]
+		var charge: float = clampf(1.0 - (queen_cast_left - recovery) / windup, 0.0, 1.0)
+		fraction = contact * charge if queen_cast_left > recovery else lerpf(contact, 1.0, 1.0 - queen_cast_left / recovery)
+		light = smoothstep(0.12, 0.84, charge) * smoothstep(0.0, 0.25, queen_cast_left)
+	elif beam_charge > 0.0 or queen_beam_tail > 0.0:
+		clip = &"DoomBeam"
+		spell = Color("#ff694c")
+		var charge: float = 1.0 - beam_charge / QUEEN_BEAM_WINDUP
+		fraction = 0.62 * charge if beam_charge > 0.0 else lerpf(0.62, 1.0, 1.0 - queen_beam_tail / QUEEN_BEAM_RECOVERY)
+		light = charge * smoothstep(0.0, 0.2, maxf(beam_charge, queen_beam_tail))
+	elif intermission > 0.0:
+		clip = &"Spiral"
+		fraction = fposmod((8.0 - intermission) / 1.93, 1.0)
+		light = 0.68 + sin(fraction * TAU * 2.0) * 0.21
+	elif queen_moving:
+		clip = &"Walk"
+		fraction = fposmod(queen_walk_distance / SylvariaVisual.STRIDE, 1.0)
+	var overlay: StandardMaterial3D = _hit_overlay(enemy.flash)
+	sylvaria.sync(PrototypeWorld.ground_point(enemy.pos, height), queen_facing, clip, fraction, light, spell, throne_time, overlay, delta)
 
 
-func _sync_throne_healer(enemy: Enemy, index: int) -> void:
+func _sync_throne_healer(enemy: Enemy, index: int, delta: float) -> void:
 	if index == throne_healer_models.size():
-		throne_healer_models.append(FittedModel.add(animated_enemy_root, HEALER_MODEL, Vector3.ZERO, Vector3(1.05, 1.64, 1.05), true))
-	var healer: Node3D = throne_healer_models[index]
-	healer.position = PrototypeWorld.ground_point(enemy.pos, 0.0)
-	var facing: Vector2 = enemy.pos.direction_to(queen.pos if queen != null else player)
+		var figure: SylvariaHealerVisual = SylvariaHealerVisual.new()
+		animated_enemy_root.add_child(figure)
+		throne_healer_models.append(figure)
+	var healer: SylvariaHealerVisual = throne_healer_models[index]
+	var appearance: float = 1.0 - enemy.heal_appear_left / HEALER_APPEAR_TIME
+	var cast: float = 1.0 - enemy.heal_charge_left / HEALER_CAST_WINDUP if enemy.heal_charge_left > 0.0 else 0.0
 	var pulse: float = enemy.heal_pulse_left / HEALER_PULSE_TIME
-	healer.rotation = Vector3(-0.15 * pulse, atan2(facing.x, facing.y), 0.0)
-	healer.show()
+	healer.sync(PrototypeWorld.ground_point(enemy.pos), PrototypeWorld.ground_point(queen.pos), appearance, cast, pulse, throne_time, delta)
 
 
 func _sync_enemy_model(enemy: Enemy, pack_guard: bool) -> bool:
 	if not ENEMY_MODELS.has(enemy.kind) or enemy.kind in unavailable_enemy_models:
 		return false
-	var spot: Vector3 = PrototypeWorld.ground_point(enemy.pos)
+	var greenhouse: bool = enemy.district == GroveEncounters.District.GREENHOUSE
+	var spot: Vector3 = PrototypeWorld.ground_point(enemy.pos, world.greenhouse_floor_height if greenhouse else 0.0)
 	var model: BrambleEnemyVisual = animated_enemies.get(enemy)
 	if model == null:
 		var pool: Array = enemy_model_pool.get_or_add(enemy.kind, [])
@@ -610,12 +680,16 @@ func _sync_enemy_model(enemy: Enemy, pack_guard: bool) -> bool:
 	):
 		facing = enemy.attack_direction
 	model.sync_pose(spot, facing, enemy.windup, enemy.charge_left, enemy.bite_sequence)
-	var overlay_material: Material = null
-	if enemy.flash > 0.0:
-		overlay_material = enemy_hit_overlay
-	elif pack_guard:
+	var overlay_material: Material = _hit_overlay(enemy.flash)
+	var covered: bool = _is_protected(enemy)
+	if greenhouse:
+		var guardian: bool = enemy.kind == Foe.GUARDIAN
+		var ward: float = 0.70 if guardian else (0.52 if covered else 0.0)
+		var impact: float = enemy.guard_source_left / GUARDIAN_PULSE_TIME if guardian else (enemy.flash / ENEMY_HIT_TIME if covered else 0.0)
+		model.sync_greenhouse(1.0 - enemy.greenhouse_emergence_left / GREENHOUSE_EMERGENCE_TIME, ward, impact, time + enemy.pos.x * 0.007)
+	if pack_guard:
 		overlay_material = crawler_pack_overlay
-	elif _is_protected(enemy):
+	elif covered and not greenhouse:
 		overlay_material = enemy_ward_overlay
 	model.set_overlay(overlay_material)
 	return true
@@ -630,6 +704,14 @@ func _release_enemy_models() -> void:
 		var pool: Array = enemy_model_pool[key.kind]
 		pool.append(model)
 		animated_enemies.erase(key)
+
+
+func _hit_overlay(remaining: float) -> StandardMaterial3D:
+	if remaining <= 0.0:
+		return null
+	var progress: float = smoothstep(0.0, ENEMY_HIT_TIME, remaining)
+	var level: int = clampi(ceili(progress * HIT_FADE_LEVELS) - 1, 0, HIT_FADE_LEVELS - 1)
+	return enemy_hit_overlays[level]
 
 
 func _enemy_overlay(color: Color) -> StandardMaterial3D:
@@ -656,6 +738,17 @@ func _sync_pickups_and_shots() -> void:
 		if shot.dart_effect:
 			visual.hide()
 			continue
+		if shot.queen_thorn:
+			if queen_thorn_mesh == null:
+				queen_thorn_mesh = SylvariaVisual.thorn_mesh()
+				queen_thorn_material.shader = SYLVARIA_THORN
+			visual.mesh = queen_thorn_mesh
+			visual.position = PrototypeWorld.ground_point(shot.pos, 0.39)
+			visual.scale = Vector3.ONE
+			visual.rotation.y = atan2(shot.velocity.x, shot.velocity.y)
+			visual.material_override = queen_thorn_material
+			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
 		visual.mesh = world.gem_mesh
 		visual.position = PrototypeWorld.ground_point(shot.pos, 0.37)
 		visual.scale = Vector3(0.16, 0.16, 0.26) if shot.hostile else Vector3(0.09, 0.08, 0.30)
@@ -663,6 +756,7 @@ func _sync_pickups_and_shots() -> void:
 			visual.scale = Vector3(0.08, 0.09, 0.40)
 		visual.rotation.y = atan2(-shot.velocity.x, -shot.velocity.y)
 		visual.material_override = world.material_for(DANGER if shot.hostile else hero_data.color)
+		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
@@ -679,7 +773,7 @@ func _draw_projected_combat() -> void:
 		return
 	if stage == Stage.THRONE and queen_intro_left > 0.0:
 		_draw_throne_arrival(QUEEN_INTRO_DURATION - queen_intro_left)
-	if stage == Stage.GROVE and time >= ALTAR_START and not altar_done and world.capture_visuals == null:
+	if stage == Stage.GROVE and time >= ALTAR_START and not altar_done and world.capture_visuals.altar_lights.is_empty():
 		_ring(ALTAR, GroveMap.ALTAR_RADIUS, INK, 7.0)
 		_ring(ALTAR, GroveMap.ALTAR_RADIUS, Color(GOLD, 0.6), 2.5)
 		if altar_charge > 0.0:
@@ -733,19 +827,12 @@ func _draw_projected_combat() -> void:
 	if stage == Stage.THRONE:
 		if queen != null and queen_intro_left <= 0.0:
 			_draw_queen_health(screen_effects, Vector2(432.0, 96.0))
-		if queen_opening_left > 0.0:
-			var strength: float = 1.0 - queen_opening_left / QUEEN_OPENING_WINDUP
-			var origin: Vector2 = _project_position(queen.pos)
-			for index: int in QUEEN_OPENING_SHOTS:
-				var angle: float = queen_opening_angle + (float(index) - float(QUEEN_OPENING_SHOTS - 1) * 0.5) * QUEEN_OPENING_SPREAD
-				var endpoint: Vector2 = queen.pos + Vector2.from_angle(angle) * 250.0
-				screen_effects.draw_line(origin, _project_position(endpoint), Color(DANGER, 0.24 + strength * 0.56), 1.5 + strength, true)
-		if phase == 3:
-			_ring(CENTER, THRONE_SAFE_RADIUS, DANGER, 3.0, 0.0, TAU, PrototypeWorld.THRONE_CIRCLE_SEGMENTS)
-		if queen != null and (beam_charge > 0.0 or beam_flash > 0.0):
-			var length: float = beam_length if beam_flash > 0.0 else THRONE_RADIUS
-			var endpoint: Vector2 = queen.pos + beam_direction * length
-			screen_effects.draw_line(_project_position(queen.pos), _project_position(endpoint), Color(DANGER, 0.85), 12.0 if beam_flash > 0.0 else 3.0, true)
+		if queen != null:
+			_draw_sylvaria_attacks()
+	elif stage == Stage.THRONE_EXIT:
+		var phase_in: float = smoothstep(0.0, 0.9, throne_exit_open)
+		_ring(THRONE_EXIT_POINT, THRONE_EXIT_RADIUS, Color(WARD, phase_in * 0.62), 2.0)
+		_ring(THRONE_EXIT_POINT, THRONE_EXIT_RADIUS - 5.0, Color(WARD, phase_in * 0.34), 1.1)
 	if touch_controls or OS.has_feature("mobile"):
 		_draw_touch(screen_effects)
 
@@ -769,12 +856,73 @@ func _draw_throne_arrival(elapsed: float) -> void:
 		screen_effects.draw_circle(point, 1.1 + fade, Color(WARD, 0.82 * fade), true, -1.0, true)
 
 
+func _draw_sylvaria_attacks() -> void:
+	var recovery: float = QUEEN_CAST_RECOVERY[queen_cast]
+	var charging: bool = queen_cast_left > recovery
+	var effect_color: Color = Color("#d88fe7")
+	if charging and queen_cast in [QueenCast.OPENING, QueenCast.FAN]:
+		var opening: bool = queen_cast == QueenCast.OPENING
+		var count: int = QUEEN_OPENING_SHOTS if opening else (7 if phase < 3 else 11)
+		var spread: float = QUEEN_OPENING_SPREAD if opening else 0.14
+		var charge: float = 1.0 - (queen_cast_left - recovery) / QUEEN_CAST_WINDUP[queen_cast]
+		if phase == 3:
+			effect_color = Color("#ffae80")
+		for index: int in count:
+			var angle: float = queen_facing.angle() + (float(index) - float(count - 1) * 0.5) * spread
+			var axis: Vector2 = Vector2.from_angle(angle)
+			var start: Vector2 = queen.pos + axis * 26.0
+			var end: Vector2 = queen.pos + axis * lerpf(123.0, 242.0, charge)
+			screen_effects.draw_line(_project_position(start), _project_position(end), Color(effect_color, 0.17 + charge * 0.42), 1.0 + charge, true)
+			var seed: Vector2 = queen.pos + axis * lerpf(36.0, 169.0, charge)
+			screen_effects.draw_circle(_project_position(seed), 1.25 + 1.10 * charge, Color(effect_color, 0.82), true, -1.0, true)
+	elif queen_cast == QueenCast.SUMMON:
+		var progress: float = 1.0 - queen_cast_left / (QUEEN_CAST_WINDUP[queen_cast] + recovery)
+		var bloom: float = sin(progress * PI)
+		for index: int in HEALER_COUNT:
+			var point: Vector2 = _queen_healer_position(index)
+			var shape: Color = Color(MINT, bloom * 0.75)
+			_ring(point, lerpf(29.0, 15.0, progress), shape, 2.25)
+			_ring(point, 21.0 + bloom * 7.0, Color(MINT, bloom * 0.33), 2.0, progress * TAU, PI)
+	if intermission > 0.0 and beam_charge <= 0.0 and queen_beam_tail <= 0.0:
+		var age: float = clampf(1.0 - spiral_time / 0.21, 0.0, 1.0)
+		for curl: int in 4:
+			_ring(queen.pos, 26.0 + age * 28.0, Color(effect_color, 0.61 * (1.0 - age)), 2.4, spiral_angle + curl * TAU / 4.0, PI * 0.31)
+	if beam_charge > 0.0 or beam_flash > 0.0:
+		_draw_sylvaria_beam()
+
+
+func _draw_sylvaria_beam() -> void:
+	var releasing: bool = beam_flash > 0.0
+	var reach: float = beam_length if releasing else THRONE_RADIUS
+	if not releasing:
+		var cover: int = _pillar_hit(queen.pos, queen.pos + beam_direction * reach, 33.0)
+		if cover >= 0:
+			reach = (pillars[cover] - queen.pos).dot(beam_direction)
+	var aim_end: Vector2 = queen.pos + beam_direction * reach
+	var flank: Vector2 = beam_direction.orthogonal() * 27.0
+	var charge: float = beam_flash / 0.23 if releasing else 1.0 - beam_charge / QUEEN_BEAM_WINDUP
+	var tint: Color = Color("#fa865e")
+	var end_a: Vector2 = _project_position(aim_end - flank)
+	var end_b: Vector2 = _project_position(aim_end + flank)
+	var start_a: Vector2 = _project_position(queen.pos - flank)
+	var start_b: Vector2 = _project_position(queen.pos + flank)
+	screen_effects.draw_colored_polygon(PackedVector2Array([start_a, end_a, end_b, start_b]), Color(tint, charge * (0.36 if releasing else 0.15)))
+	screen_effects.draw_line(start_a, end_a, Color(tint, 0.21 + charge * 0.35), 1.4, true)
+	screen_effects.draw_line(start_b, end_b, Color(tint, 0.21 + charge * 0.35), 1.4, true)
+	var origin: Vector2 = _project_position(queen.pos)
+	var end: Vector2 = _project_position(aim_end)
+	if releasing:
+		screen_effects.draw_line(origin, end, Color(tint, charge * 0.69), 11.0 + charge * 9.0, true)
+		screen_effects.draw_line(origin, end, Color(Color("#fff0bd"), charge * 0.92), 3.0 + charge * 3.0, true)
+	else:
+		var spark: Vector2 = origin.lerp(end, charge)
+		screen_effects.draw_line(origin, spark, Color(tint, 0.27 + charge * 0.57), 2.0, true)
+		screen_effects.draw_circle(spark, 2.8 + charge * 2.0, Color(tint, 0.8), true, -1.0, true)
+
+
 func _draw_district_progress() -> void:
 	var roots_remaining: int = grove_encounters.remaining[GroveEncounters.District.ROOTS]
 	if roots_remaining != 0:
-		var center: Vector2 = GroveMap.NESTS[GroveEncounters.District.ROOTS].position
-		var total: int = GroveEncounters.ROOT_NODES.size()
-		_draw_progress_label(center, "Узлы: %d / %d" % [total - maxi(0, roots_remaining), total])
 		for root: Vector2 in GroveEncounters.ROOT_NODES:
 			if not grove_encounters.pending_roots.has(root):
 				var marker: Vector2 = _project_position(root) - Vector2(0.0, 24.0)
@@ -785,16 +933,8 @@ func _draw_district_progress() -> void:
 	if grove_encounters.remaining[GroveEncounters.District.GARDEN] <= 0:
 		return
 	var garden: Vector2 = GroveMap.NESTS[GroveEncounters.District.GARDEN].position
-	if world.capture_visuals == null:
+	if world.capture_visuals.garden_lights.is_empty():
 		_ring(garden, GroveEncounters.RADIUS, Color("#a585a5"), 3.0)
-
-
-func _draw_progress_label(point: Vector2, label: String) -> void:
-	var font: Font = ThemeDB.fallback_font
-	var width: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16).x
-	var origin: Vector2 = _project_position(point) - Vector2(width * 0.5, 34.0)
-	screen_effects.draw_string_outline(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, 5, INK)
-	screen_effects.draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, MINT)
 
 
 func _ring(origin: Vector2, radius: float, color: Color, width: float, start: float = 0.0, sweep: float = TAU, segments: int = 24) -> void:

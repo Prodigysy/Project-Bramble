@@ -87,6 +87,7 @@ func _advance_garden(delta: float, player: Vector2, player_radius: float) -> voi
 	if player.distance_squared_to(center) <= RADIUS * RADIUS:
 		garden_hold += delta
 		if garden_hold >= GARDEN_DURATION:
+			cloud_left = minf(cloud_left, 0.22)
 			_complete(District.GARDEN, center)
 			return
 	pulse_timer -= delta

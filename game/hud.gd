@@ -246,6 +246,10 @@ func _setup_run_panels() -> void:
 	status.add_child(minimap)
 	minimap.position = Vector2(24.0, 557.0)
 	minimap.size = Vector2(204.0, 118.0)
+	map_overlay.visibility_changed.connect(func() -> void:
+		minimap.show_location = not map_overlay.visible
+		minimap.queue_redraw()
+	)
 	map_hint.text = "Карта  [M]"
 	_place_label(map_hint, Rect2(24.0, 678.0, 204.0, 24.0), 15, PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 
