@@ -2,7 +2,8 @@ shader_type spatial;
 
 uniform vec4 tone : source_color = vec4(0.32, 0.29, 0.25, 1.0);
 uniform bool timber = false;
-uniform sampler2D stone_detail : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool textured_timber = false;
+uniform sampler2D surface_detail : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 world_point;
 
 float grain(vec2 p) {
@@ -22,27 +23,74 @@ void vertex() {
 	world_point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
+float line(float at, float width, float feather) {
+	return 1.0 - smoothstep(width, width + feather, abs(at));
+}
+
+vec3 gallery_inlay(vec2 p, vec3 stone, float grain_light, float weather) {
+	vec2 q = (p - vec2(15.10, 10.96)) / vec2(1.0, 0.91);
+	float radius = length(q);
+	float feather = clamp(fwidth(radius) * 0.69, 0.009, 0.039);
+	if (radius > 7.65) {
+		return stone;
+	}
+	vec2 a = abs(q);
+	float angle = atan(q.y, q.x + 0.00001);
+	float border = radius - 5.57 * (1.0 - 0.225 * cos(4.0 * angle));
+	float edging = max(line(border - 0.058, 0.016, feather), line(border + 0.058, 0.016, feather));
+	float inset = line(border, 0.055, feather);
+	float star = pow(a.x / 2.71, 0.61) + pow(a.y / 2.42, 0.61);
+	float fillet = line(star - 1.0, 0.006, feather * 0.44);
+	float inner = line(star - 0.82, 0.006, feather * 0.45);
+	float axis = min(a.x, a.y);
+	float spine = line(axis, 0.017, feather) * (1.0 - smoothstep(0.94, 1.0, star));
+	float leaf_y = clamp((q.y + 2.13) / 2.13, 0.0, 1.0);
+	float leaf_x = sin(leaf_y * 3.14159265) * (0.25 + 0.54 * leaf_y);
+	float petal = line(a.x - leaf_x, 0.026, feather) * step(0.008, leaf_x);
+	float crest = max(petal, line(a.x - leaf_x * 0.55, 0.021, feather) * step(0.01, leaf_x));
+	float gold = max(max(edging * 0.68, fillet), max(inner, max(spine, crest)));
+	float patina = 0.49 + 0.24 * weather + grain_light * 0.14;
+	vec3 enamel = mix(vec3(0.18, 0.32, 0.29), vec3(0.47, 0.31, 0.18), inset);
+	vec3 result = mix(stone, enamel, (1.0 - smoothstep(0.8, 0.98, star)) * 0.54 + inset * 0.67);
+	return mix(result, vec3(0.74, 0.52, 0.30), gold * patina);
+}
+
 void fragment() {
 	vec2 p = world_point.xz;
 	float weather = noise_at(p * 0.61);
 	float erosion = noise_at(p * 8.3);
+	float relief;
 	if (timber) {
-		vec2 plank = p / vec2(3.18, 0.31);
-		plank.x += grain(vec2(floor(plank.y), 4.0));
-		vec2 edge = min(fract(plank), 1.0 - fract(plank));
-		float seams = smoothstep(0.007, 0.039, min(edge.y, edge.x * 2.0));
-		float fibers = noise_at(p * vec2(1.9, 47.0) + weather);
-		float boards = grain(floor(plank));
-		ALBEDO = tone.rgb * (0.50 + seams * (0.33 + 0.31 * boards) + fibers * 0.18);
-		ROUGHNESS = 0.64 + weather * 0.27;
+		float fibers = noise_at(p * vec2(2.4, 41.0) + weather);
+		vec3 wood = tone.rgb * (0.83 + fibers * 0.29);
+		if (textured_timber) {
+			wood = texture(surface_detail, p / vec2(6.6, 4.72)).rgb * vec3(1.07, 0.96, 0.89);
+		}
+		ALBEDO = wood * (0.84 + weather * 0.22);
+		relief = dot(wood, vec3(0.299, 0.587, 0.114)) * 0.042;
+		ROUGHNESS = 0.58 + weather * 0.30;
 	} else {
-		vec2 tile = p / 6.05;
+		vec2 tile = p / 3.18;
 		vec2 uv = abs(fract(tile * 0.5) * 2.0 - 1.0);
-		vec3 rock = texture(stone_detail, uv).rgb;
+		vec3 rock = texture(surface_detail, uv).rgb;
 		float damp = smoothstep(0.52, 0.81, weather * 0.72 + erosion * 0.28);
-		vec3 stone = rock * mix(vec3(1.10), tone.rgb * 2.17, 0.18);
+		float height = dot(rock, vec3(0.299, 0.587, 0.114));
+		vec3 stone = mix(rock * vec3(1.11, 0.98, 0.88), tone.rgb, 0.36);
+		stone *= 0.86 + smoothstep(0.11, 0.51, height) * 0.28;
 		stone *= mix(vec3(1.0), vec3(0.71, 0.78, 0.73), damp * 0.85);
-		ALBEDO = stone;
-		ROUGHNESS = 0.85 - 0.25 * damp;
+		vec2 sill = abs(p - vec2(3.2, 19.86));
+		float bevel = abs(sill.x + sill.y * 0.64 - 0.20);
+		float brass = max(line(bevel, 0.027, 0.018), line(sill.x, 0.035, 0.016) * step(0.30, sill.y));
+		brass *= step(18.52, p.y) * (1.0 - smoothstep(21.86, 22.05, p.y));
+		ALBEDO = mix(gallery_inlay(p, stone, height, weather), vec3(0.84, 0.60, 0.32), brass * 0.78);
+		relief = height * 0.029 + erosion * 0.003;
+		ROUGHNESS = 0.86 - 0.32 * damp;
 	}
+	vec3 screen_x = dFdx(VERTEX);
+	vec3 screen_y = dFdy(VERTEX);
+	vec3 tangent = cross(screen_y, NORMAL);
+	vec3 bitangent = cross(NORMAL, screen_x);
+	float determinant = dot(screen_x, tangent);
+	vec3 bump = dFdx(relief) * tangent + dFdy(relief) * bitangent;
+	NORMAL = normalize(NORMAL * abs(determinant) - sign(determinant) * bump + NORMAL * 0.000001);
 }

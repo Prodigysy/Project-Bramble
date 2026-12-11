@@ -3,6 +3,8 @@ extends Node3D
 const WARRIOR_IDLE_PATH: String = "res://game/models/heroes/warrior-idle-grounded.glb"
 const WARRIOR_RUN_PATH: String = "res://game/models/heroes/warrior-run-v2.glb"
 const WARRIOR_RUN: StringName = &"locomotion/Run"
+const WARRIOR_SWING: StringName = &"locomotion/Glaive"
+const WARRIOR_RAM: StringName = &"locomotion/Ram"
 const WARRIOR_DEATH_PATH: String = "res://game/models/heroes/warrior-death-grounded-v2.glb"
 const FALLBACK_PATH: String = "res://art/prototype/kaykit-adventurers/Barbarian.glb"
 const IDLE: StringName = &"2H_Melee_Idle"
@@ -20,6 +22,8 @@ var clip: StringName = &""
 var warrior_model: Node3D
 var warrior_idle: StringName = &""
 var death_started: bool = false
+var moving_rate: float = 1.0
+var animating: bool = true
 
 
 func _ready() -> void:
@@ -87,12 +91,61 @@ func _setup_warrior_animation(warrior: Node3D) -> bool:
 
 	var library: AnimationLibrary = AnimationLibrary.new()
 	library.add_animation(&"Run", warrior_run_animation)
+	var skeletons: Array[Node] = warrior.find_children("*", "Skeleton3D", true, false)
+	if not skeletons.is_empty():
+		var rig: Skeleton3D = skeletons[0] as Skeleton3D
+		var stance: Animation = player.get_animation(idle)
+		library.add_animation(&"Glaive", _combat_clip(stance, rig, 0.31, {
+			"Hips": [Vector3(1, -8, 0), Vector3(3, 11, -3), Vector3(0, 5, -1)],
+			"Spine01": [Vector3(-3, -19, 3), Vector3(9, 29, -7), Vector3(3, 13, -4)],
+			"RightArm": [Vector3(-34, -18, 19), Vector3(23, 35, -24), Vector3(12, 14, -10)],
+			"LeftArm": [Vector3(-24, -23, -10), Vector3(21, 20, 15), Vector3(10, 12, 6)],
+			"RightForeArm": [Vector3(-16, -24, 4), Vector3(-8, 18, -12), Vector3(-5, 6, -6)],
+		}))
+		library.add_animation(&"Ram", _combat_clip(stance, rig, 0.26, {
+			"Hips": [Vector3(8, 0, 0), Vector3(13, 0, -3), Vector3(6, 0, -2)],
+			"Spine01": [Vector3(11, -8, -3), Vector3(17, -10, -5), Vector3(7, -5, -2)],
+			"Head": [Vector3(-8, 4, 0), Vector3(-14, 8, 0), Vector3(-5, 3, 0)],
+			"LeftArm": [Vector3(-27, -5, 16), Vector3(-45, -8, 25), Vector3(-19, -6, 11)],
+			"RightArm": [Vector3(-17, 8, -13), Vector3(-28, 12, -22), Vector3(-13, 5, -8)],
+			"LeftForeArm": [Vector3(-32, 1, 0), Vector3(-44, 6, -4), Vector3(-18, 2, 0)],
+		}))
 	if player.add_animation_library(&"locomotion", library) != OK:
 		return false
 	player.get_animation(idle).loop_mode = Animation.LOOP_LINEAR
 	animator = player
 	warrior_idle = idle
 	return true
+
+
+func _combat_clip(stance: Animation, rig: Skeleton3D, length: float, poses: Dictionary[String, Array]) -> Animation:
+	var action: Animation = stance.duplicate() as Animation
+	action.length = length
+	action.loop_mode = Animation.LOOP_NONE
+	for track: int in action.get_track_count():
+		if action.track_get_key_count(track) == 0:
+			continue
+		var neutral: Variant = action.track_get_key_value(track, 0)
+		for key: int in range(action.track_get_key_count(track) - 1, -1, -1):
+			action.track_remove_key(track, key)
+		action.track_insert_key(track, 0.0, neutral)
+		var path: NodePath = action.track_get_path(track)
+		if action.track_get_type(track) != Animation.TYPE_ROTATION_3D or path.get_subname_count() != 1:
+			continue
+		var name: String = path.get_subname(0)
+		var bone: int = rig.find_bone(name)
+		if bone < 0 or not poses.has(name):
+			continue
+		var rest: Quaternion = rig.get_bone_global_rest(bone).basis.orthonormalized().get_rotation_quaternion()
+		var base: Quaternion = neutral
+		var frames: Array = poses[name]
+		var fractions: PackedFloat32Array = [0.09, 0.29, 0.63]
+		for index: int in frames.size():
+			var tilt: Vector3 = frames[index]
+			var motion: Quaternion = Quaternion.from_euler(tilt * (PI / 180.0))
+			action.track_insert_key(track, length * fractions[index], (base * rest.inverse() * motion * rest).normalized())
+		action.track_insert_key(track, length, base)
+	return action
 
 
 func _find_warrior_player(model: Node3D) -> AnimationPlayer:
@@ -108,11 +161,18 @@ func _find_warrior_clip(player: AnimationPlayer, name_fragment: String) -> Strin
 	return &""
 
 
-func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool) -> void:
+func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool, pace: float = 1.0) -> void:
 	if animator == null or death_started:
 		return
 	if warrior_model != null:
-		_play(WARRIOR_RUN if moving and not fallen else warrior_idle)
+		moving_rate = clampf(pace, 0.62, 1.35)
+		if not fallen and ramming and animator.has_animation(WARRIOR_RAM):
+			_play(WARRIOR_RAM, 0.26, 0.055)
+		elif not fallen and swinging and animator.has_animation(WARRIOR_SWING):
+			_play(WARRIOR_SWING, 0.31, 0.055)
+		elif clip not in [WARRIOR_SWING, WARRIOR_RAM] or not animator.is_playing():
+			_play(WARRIOR_RUN if moving and not fallen else warrior_idle, 0.0, 0.16)
+		set_animating(animating)
 		return
 	if fallen:
 		_play(DEATH)
@@ -125,8 +185,9 @@ func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool) -> voi
 
 
 func set_animating(enabled: bool) -> void:
+	animating = enabled
 	if animator != null:
-		animator.speed_scale = 1.0 if enabled else 0.0
+		animator.speed_scale = (moving_rate if clip == WARRIOR_RUN else 1.0) if enabled else 0.0
 
 
 func play_death() -> void:
@@ -158,12 +219,12 @@ func play_death() -> void:
 	await animator.animation_finished
 
 
-func _play(next_clip: StringName, duration: float = 0.0) -> void:
+func _play(next_clip: StringName, duration: float = 0.0, blend: float = 0.08) -> void:
 	if clip == next_clip:
 		return
 	clip = next_clip
 	var speed: float = animator.get_animation(clip).length / duration if duration > 0.0 else 1.0
-	animator.play(clip, 0.06, speed)
+	animator.play(clip, blend, speed)
 
 
 func _remove_ram_root_travel() -> void:

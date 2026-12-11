@@ -437,7 +437,7 @@ func show_home() -> void:
 	_open_options()
 
 
-func show_refuge(hero: Heroes.Kind, shard_found: bool, amulet_trace: bool, arriving: bool) -> void:
+func show_refuge(hero: Heroes.Kind, shard_found: bool, amulet_trace: bool, arriving: bool, available: Array[Heroes.Kind]) -> void:
 	_clear_options()
 	menu.hide()
 	if refuge_view == null:
@@ -447,7 +447,7 @@ func show_refuge(hero: Heroes.Kind, shard_found: bool, amulet_trace: bool, arriv
 		overlay.add_child(refuge_view)
 		refuge_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.show()
-	refuge_view.open_room(hero, shard_found, amulet_trace, arriving)
+	refuge_view.open_room(hero, shard_found, amulet_trace, arriving, available)
 
 
 func _home_corner_button(action: int, caption: String, bounds: Rect2, font_size: int) -> Button:

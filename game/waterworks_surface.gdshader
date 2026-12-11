@@ -47,7 +47,7 @@ Surface stone_face(vec2 p, vec2 along_edges, vec2 tile, vec2 grain_data, bool ar
 	float wear = grain(tile + vec2(12.0, -17.0));
 	float chipping = smoothstep(0.52, 0.88, mottling(p * 12.1)) * (0.023 + 0.030 * wear);
 	float corner = (1.0 - smoothstep(0.049, 0.145, length(along_edges))) * (0.034 + wear * 0.052);
-	float relief = smoothstep(0.008, 0.064 + chipping + corner, edge);
+	float relief = smoothstep(0.006, 0.048 + chipping + corner * 0.77, edge);
 	float patina = mottling(p * 0.74) * 0.52 + worn * 0.30 + grit * 0.18;
 	float moss = smoothstep(0.54, 0.77, patina + (1.0 - relief) * 0.13);
 	vec3 rock = mix(stone_tint.rgb, slate_tint.rgb, wear * 0.50);
@@ -187,12 +187,17 @@ void fragment() {
 		float erosion = mottling(p * 0.84) * 0.63 + mottling(p * 3.4) * 0.37;
 		float spread = district.r + (erosion - 0.5) * 0.69;
 		float earth = smoothstep(0.15, 0.85, spread);
-		ground = flagstones(p, vec2(0.98, 0.75), grain_data, false);
+		ground = flagstones(p, vec2(0.79, 0.58), grain_data, false);
 		vec2 bell_court = vec2(41.8, 12.4);
-		float radius = length(p - bell_court);
-		if (radius < 5.08) {
-			Surface circle = ring_paving(p, bell_court, radius, grain_data);
-			ground = blend_surface(ground, circle, 1.0 - smoothstep(4.44, 5.08, radius + (grain_data.x - 0.5) * 0.33));
+		vec2 pump_court = vec2(79.0, 37.5);
+		vec2 entry_court = vec2(9.92, 40.1);
+		vec2 court = p.x < 23.0 ? entry_court : (p.x < 61.0 ? bell_court : pump_court);
+		float radius = length(p - court);
+		float limit = p.x < 23.0 ? 3.2 : (p.x < 61.0 ? 5.08 : 6.4);
+		if (radius < limit) {
+			Surface circle = ring_paving(p, court, radius, grain_data);
+			float worn_edge = 1.0 - smoothstep(limit - 0.61, limit, radius + (grain_data.x - 0.5) * 0.27);
+			ground = blend_surface(ground, circle, worn_edge);
 		}
 		if (earth > 0.001) {
 			ground = blend_surface(ground, floodplain(p, grain_data), earth);

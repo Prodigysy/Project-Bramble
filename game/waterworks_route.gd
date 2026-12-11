@@ -370,8 +370,8 @@ func _gate_panels(gate: StaticBody3D, at: Vector3, size: Vector3, timber: bool) 
 	var span: float = size.x if along_x else size.z
 	var count: int = maxi(1, ceili(span / 2.24))
 	var width: float = span / count
-	var iron: Color = Color("#333b38")
-	var trim: Color = Color("#7d6546")
+	var iron: Color = Color("#303634")
+	var trim: Color = Color("#957348")
 	var frame: Node3D = Node3D.new()
 	frame.position = at - Vector3.UP * 0.68
 	frame.rotation.y = 0.0 if along_x else PI * 0.5
@@ -400,6 +400,15 @@ func _gate_panels(gate: StaticBody3D, at: Vector3, size: Vector3, timber: bool) 
 				_gate_detail(frame, tip_mesh, Vector3(x, top + 0.04, 0.0), trim.darkened(0.20))
 			for strip: float in [0.26, 1.07]:
 				_block(frame, center + Vector3.UP * strip, Vector3(width + 0.01, 0.075, 0.16), iron.lightened(0.10))
+			var previous: Vector3 = center + Vector3(-width * 0.38, 0.58, 0.105)
+			for segment: int in range(1, 9):
+				var ratio: float = float(segment) / 8.0
+				var arc: float = pow(maxf(0.0, sin(ratio * PI)), 0.76)
+				var next: Vector3 = center + Vector3(lerpf(-width * 0.38, width * 0.38, ratio), 0.58 + arc * 0.39, 0.105)
+				var edge: Vector3 = next - previous
+				var bead: MeshInstance3D = _block(frame, previous.lerp(next, 0.5), Vector3(edge.length() + 0.025, 0.044, 0.05), trim.darkened(0.17))
+				bead.rotation.z = atan2(edge.y, edge.x)
+				previous = next
 		for x: float in [-0.38, 0.38]:
 			for y: float in [0.31, 1.06]:
 				_gate_detail(frame, stud_mesh, center + Vector3(x * width, y, 0.115), trim)

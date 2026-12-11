@@ -311,6 +311,7 @@ var run_skills: RunSkills = RunSkills.new()
 var run_history: RunHistory = RunHistory.new()
 var refuge_progress: RefugeProgress = RefugeProgress.new()
 var hero_selection_from_refuge: bool = false
+var hero_choices: Array[Heroes.Kind] = []
 var skill_damage: Dictionary[String, float] = {}
 var volley_pending: bool = false
 var volley_direction: Vector2 = Vector2.RIGHT
@@ -434,15 +435,19 @@ func _show_home() -> void:
 func _show_refuge() -> void:
 	var arriving: bool = menu != Menu.HERO_SELECT
 	menu = Menu.REFUGE
-	game_audio.set_menu_music(true)
-	hud.show_refuge(hero if run_started else Heroes.Kind.MIRA, refuge_progress.shard_found, refuge_progress.amulet_trace, arriving)
+	game_audio.set_menu_music(false)
+	hud.show_refuge(hero if run_started else Heroes.Kind.MIRA, refuge_progress.shard_found, refuge_progress.amulet_trace, arriving, refuge_progress.unlocked_heroes)
 
 
 func _show_hero_selection(from_refuge: bool = false) -> void:
 	hero_selection_from_refuge = from_refuge
 	menu = Menu.HERO_SELECT
 	game_audio.set_menu_music(true)
-	hud.show_hero_selection(Heroes.profiles)
+	hero_choices = refuge_progress.unlocked_heroes.duplicate()
+	var profiles: Array[Heroes.Profile] = []
+	for kind: Heroes.Kind in hero_choices:
+		profiles.append(Heroes.profile(kind))
+	hud.show_hero_selection(profiles)
 
 
 func _leave_hero_selection() -> void:
@@ -678,11 +683,13 @@ func _choose(index: int) -> void:
 			hud.buttons[index].grab_focus()
 		return
 	if menu == Menu.HERO_SELECT:
-		if index == Heroes.profiles.size():
+		if index == hero_choices.size():
 			_leave_hero_selection()
 			return
+		if index < 0 or index >= hero_choices.size():
+			return
 		run_started = true
-		hero = Heroes.Kind.values()[index]
+		hero = hero_choices[index]
 		hero_data = Heroes.profile(hero)
 		max_hp = hero_data.health
 		hp = max_hp

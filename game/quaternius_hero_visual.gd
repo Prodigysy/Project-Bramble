@@ -12,6 +12,8 @@ var animator: AnimationPlayer
 var clips: Dictionary[String, StringName] = {}
 var active_clip: String = ""
 var cast_contact: float = 0.0
+var moving_rate: float = 1.0
+var animating: bool = true
 
 
 func load_model(path: String, clip_names: Dictionary[String, String] = {}, model_scale: float = 0.36, release_frame: float = 0.0) -> bool:
@@ -57,19 +59,22 @@ func load_model(path: String, clip_names: Dictionary[String, String] = {}, model
 	return true
 
 
-func sync_pose(moving: bool, casting: bool, dashing: bool, fallen: bool) -> void:
+func sync_pose(moving: bool, casting: bool, dashing: bool, fallen: bool, pace: float = 1.0) -> void:
+	moving_rate = clampf(pace, 0.62, 1.36)
 	if fallen:
-		_play(DEATH)
+		_play(DEATH, 0.0, 0.0, 0.12)
 	elif dashing:
-		_play(DASH, 0.27)
+		_play(DASH, 0.28, 0.0, 0.065)
 	elif casting:
-		_play(CAST, 0.33, cast_contact)
+		_play(CAST, 0.30 if cast_contact > 0.07 else 0.26, cast_contact, 0.085, true)
 	elif active_clip not in [DASH, CAST] or not animator.is_playing():
-		_play(RUN if moving else IDLE)
+		_play(RUN if moving else IDLE, 0.0, 0.0, 0.15 if moving else 0.17)
+	set_animating(animating)
 
 
 func set_animating(value: bool) -> void:
-	animator.speed_scale = 1.0 if value else 0.0
+	animating = value
+	animator.speed_scale = (moving_rate if active_clip == RUN else 1.0) if value else 0.0
 
 
 func play_defeat() -> void:
@@ -79,13 +84,14 @@ func play_defeat() -> void:
 	await animator.animation_finished
 
 
-func _play(clip: String, duration: float = 0.0, start_time: float = 0.0) -> void:
-	if clip == active_clip:
+func _play(clip: String, duration: float = 0.0, start_time: float = 0.0, blend: float = 0.10, restart: bool = false) -> void:
+	if clip == active_clip and not restart:
 		return
 	active_clip = clip
 	var name_in_model: StringName = clips[clip]
 	var length: float = animator.get_animation(name_in_model).length
+	start_time = clampf(start_time, 0.0, maxf(0.0, length - 0.001))
 	var speed: float = (length - start_time) / duration if duration > 0.0 else 1.0
-	animator.play(name_in_model, 0.025 if start_time > 0.0 else 0.06, speed)
-	if start_time > 0.0:
+	animator.play(name_in_model, blend, speed)
+	if start_time > 0.0 or restart:
 		animator.seek(start_time, true)

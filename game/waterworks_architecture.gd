@@ -12,9 +12,9 @@ const BARREL_LID: PackedScene = preload("res://art/environment/grove/roots/barre
 const STANDARD: PackedScene = preload("res://art/environment/throne/decoration/briar_standard.glb")
 const MASONRY: Shader = preload("res://game/waterworks_masonry.gdshader")
 const FittedModel = preload("res://game/fitted_model.gd")
-const STONE: Color = Color("#716754")
-const TRIM: Color = Color("#8b795f")
-const DARK_STONE: Color = Color("#454740")
+const STONE: Color = Color("#80705b")
+const TRIM: Color = Color("#aa8a63")
+const DARK_STONE: Color = Color("#535047")
 const WOOD: Color = Color("#514033")
 const COPPER: Color = Color("#aa7845")
 const VERDIGRIS: Color = Color("#4c7266")
@@ -25,6 +25,7 @@ var masonry: Dictionary[Color, ShaderMaterial] = {}
 var timber: Dictionary[Color, ShaderMaterial] = {}
 var lamp_glass: StandardMaterial3D = StandardMaterial3D.new()
 var fruit_glow: StandardMaterial3D = StandardMaterial3D.new()
+var crown_material: StandardMaterial3D = StandardMaterial3D.new()
 var stone_collisions: StaticBody3D = StaticBody3D.new()
 var fruit_cluster: Node3D
 var training_wheel: Node3D
@@ -44,6 +45,9 @@ func _ready() -> void:
 	fruit_glow.emission = Color("#e6a233")
 	fruit_glow.emission_energy_multiplier = 0.42
 	fruit_glow.roughness = 0.58
+	crown_material.vertex_color_use_as_albedo = true
+	crown_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	crown_material.roughness = 0.93
 	_entrance()
 	_freight()
 	_belfry()
@@ -63,6 +67,9 @@ func _entrance() -> void:
 		_solid(Vector3(8.9 + side * 2.23, 1.45, 35.6), Vector3(1.05, 2.9, 1.5))
 	_wall(Vector3(4.5, 0.0, 35.8), 3.0, 2.35)
 	_wall(Vector3(13.45, 0.0, 35.8), 3.0, 2.35)
+	for x: float in [4.1, 13.75]:
+		_pillar(Vector3(x, 0.0, 35.81), 3.32)
+		FittedModel.add(self, STANDARD, Vector3(x, 0.63, 36.12), Vector3(0.61, 1.68, 0.16))
 	_lantern(Vector3(6.6, 2.4, 36.3))
 	_lantern(Vector3(11.25, 2.4, 36.3))
 	training_wheel = _winch(Vector3(9.55, 0.0, 41.65))
@@ -436,6 +443,47 @@ func _plant_shore_tree(source: MeshInstance3D, rock: MeshInstance3D, at: Vector3
 	tree.rotation.y = yaw
 	tree.scale = Vector3.ONE * tree_scale
 	add_child(tree)
+	if trunk != null:
+		_amber_crown(tree, trunk, roundi(at.x * 47.0 + at.z * 113.0))
+
+
+func _amber_crown(tree: MeshInstance3D, trunk: ArrayMesh, seed: int) -> void:
+	var bounds: AABB = trunk.get_aabb()
+	var positions: PackedVector3Array = trunk.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var random: RandomNumberGenerator = RandomNumberGenerator.new()
+	random.seed = seed
+	var clusters: PackedVector3Array = []
+	for attempt: int in 140:
+		if clusters.size() >= 11:
+			break
+		var at: Vector3 = positions[random.randi_range(0, positions.size() - 1)]
+		if at.y < bounds.position.y + bounds.size.y * 0.56:
+			continue
+		var clear: bool = true
+		for previous: Vector3 in clusters:
+			if at.distance_squared_to(previous) < 0.39:
+				clear = false
+				break
+		if clear:
+			clusters.append(at)
+	if clusters.is_empty():
+		return
+	var leaves: SurfaceTool = SurfaceTool.new()
+	leaves.begin(Mesh.PRIMITIVE_TRIANGLES)
+	leaves.set_smooth_group(-1)
+	for at: Vector3 in clusters:
+		for count: int in 12:
+			var yaw: float = random.randf_range(0.0, TAU)
+			var direction: Vector3 = Vector3(cos(yaw), 0.0, sin(yaw))
+			var root: Vector3 = at + direction * random.randf_range(0.0, 0.38) + Vector3.UP * random.randf_range(-0.09, 0.10)
+			var color: Color = Color("#694e31").lerp(Color("#cc9738"), random.randf_range(0.24, 0.93))
+			_fruit_leaf(leaves, root, direction, random.randf_range(0.26, 0.58), color)
+	leaves.generate_normals()
+	var canopy: MeshInstance3D = MeshInstance3D.new()
+	canopy.mesh = leaves.commit()
+	canopy.material_override = crown_material
+	canopy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tree.add_child(canopy)
 
 
 func _rooted_tree_mesh(source: ArrayMesh) -> ArrayMesh:
@@ -522,6 +570,11 @@ func _pillar(base: Vector3, height: float) -> void:
 	_stone(base + Vector3.UP * (height - 0.12), Vector3(0.84, 0.23, 0.81), TRIM)
 	_stone(base + Vector3(0.0, height * 0.55, 0.34), Vector3(0.24, height * 0.78, 0.16), DARK_STONE)
 	_stone(base + Vector3.UP * 0.51, Vector3(0.79, 0.15, 0.78), TRIM.darkened(0.14))
+	if height > 2.6:
+		for side: float in [-1.0, 1.0]:
+			_stone(base + Vector3(side * 0.224, height * 0.56, 0.36), Vector3(0.08, height * 0.73, 0.105), TRIM)
+		_stone(base + Vector3.UP * (height + 0.12), Vector3(0.63, 0.26, 0.59), STONE)
+		_stone(base + Vector3.UP * (height + 0.31), Vector3(0.38, 0.25, 0.38), TRIM)
 	if base.y <= 0.1:
 		_solid(center, Vector3(0.83, height, 0.79))
 

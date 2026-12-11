@@ -5,6 +5,8 @@ uniform sampler2D shore_depth : filter_linear, repeat_disable;
 uniform vec2 shore_origin;
 uniform vec2 shore_size;
 uniform float shore_range;
+uniform vec4 far_bank[4];
+uniform vec4 shore_boulders[4];
 varying vec2 world_xz;
 
 float grain(vec2 p) {
@@ -25,37 +27,71 @@ float lantern(vec2 p, vec2 at, vec2 size) {
 	return 1.0 - smoothstep(0.0, 1.0, dot(offset, offset));
 }
 
+float bank_distance(vec2 p, vec4 segment) {
+	vec2 direction = segment.zw - segment.xy;
+	float t = clamp(dot(p - segment.xy, direction) / max(dot(direction, direction), 0.0001), 0.0, 1.0);
+	return length(p - mix(segment.xy, segment.zw, t));
+}
+
+vec2 wave_slope(vec2 p, vec2 direction, float frequency, float speed, float strength) {
+	float phase = dot(p, direction) * frequency + TIME * speed;
+	return direction * cos(phase) * strength;
+}
+
 void vertex() {
 	world_xz = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 }
 
 void fragment() {
 	vec2 p = world_xz;
-	vec2 flow = p + vec2(TIME * 0.81, TIME * 0.12);
+	vec2 flow = p + vec2(TIME * 0.61, TIME * 0.17);
 	float depth = texture(shore_depth, (p - shore_origin) / shore_size).r * shore_range;
+	for (int edge = 0; edge < 4; edge++) {
+		depth = min(depth, bank_distance(p, far_bank[edge]));
+		vec4 rock = shore_boulders[edge];
+		float outline = (length((p - rock.xy) / max(rock.zw, vec2(0.01))) - 1.0) * min(rock.z, rock.w);
+		depth = min(depth, max(0.0, outline));
+	}
 	float shallows = 1.0 - smoothstep(0.3, 3.2, depth);
 	float bank_shadow = smoothstep(0.01, 1.22, depth);
 	float broad = noise_at(p * vec2(0.33, 0.64));
-	float swell = noise_at(flow * vec2(1.16, 2.45));
-	float ripple = noise_at(flow * vec2(2.84, 11.6) + vec2(swell * 1.1, swell * 1.7));
-	float wave = noise_at((p - vec2(TIME * 0.35, 0.0)) * vec2(0.69, 4.65));
-	float broken_glints = smoothstep(0.70, 0.96, ripple) * smoothstep(0.30, 0.81, wave + swell * 0.14);
-	vec3 color = mix(vec3(0.021, 0.067, 0.082), vec3(0.056, 0.139, 0.145), shallows);
-	color *= 0.76 + broad * 0.23 + swell * 0.27;
-	float moon_path = 0.19 + 0.81 * lantern(p, vec2(12.4, 2.0), vec2(4.5, 15.0));
-	color += vec3(0.39, 0.64, 0.65) * broken_glints * moon_path * 0.64;
-	float wash = 1.0 - smoothstep(0.035, 0.15, abs(depth - 0.46 - 0.11 * sin(p.x * 2.04 + p.y - TIME * 1.83)));
-	color += vec3(0.16, 0.32, 0.31) * wash * smoothstep(0.40, 0.81, swell) * 0.66;
-	float warm = max(lantern(p, vec2(11.9, 18.7), vec2(1.7, 3.0)),
-		max(lantern(p, vec2(26.9, 16.9), vec2(1.5, 4.0)), lantern(p, vec2(6.7, 19.8), vec2(1.47, 2.85))));
-	color *= 0.56 + bank_shadow * 0.44;
-	color += vec3(0.48, 0.22, 0.076) * warm * smoothstep(0.37, 0.82, ripple) * wave * 0.64;
-	vec2 drift = (p + vec2(TIME * 0.06, sin(TIME * 0.55) * 0.033)) * vec2(5.6, 8.3);
+	float swell = noise_at(flow * vec2(1.10, 2.63));
+	float crosswind = noise_at(flow * vec2(5.1, 10.1) + vec2(0.0, swell * 1.40));
+	vec2 warped = flow + vec2(swell * 0.31, broad * 0.51);
+	vec2 slope = wave_slope(warped, vec2(0.39, 0.92), 16.8, 2.9, 0.16)
+		+ wave_slope(warped, vec2(-0.49, 0.87), 12.1, -2.0, 0.15)
+		+ wave_slope(warped, vec2(0.76, 0.65), 23.2, 4.8, 0.08);
+	vec3 normal = normalize(vec3(slope.x, 1.0, slope.y));
+	vec3 view = normalize(INV_VIEW_MATRIX[3].xyz - vec3(p.x, -1.60, p.y));
+	vec3 half_vector = normalize(view + normalize(vec3(-0.13, 0.73, -0.61)));
+	float reflection = pow(clamp(dot(normal, half_vector), 0.0, 1.0), 72.0);
+	float fresnel = pow(1.0 - clamp(dot(view, normal), 0.0, 1.0), 2.5);
+	vec3 color = mix(vec3(0.043, 0.095, 0.119), vec3(0.079, 0.169, 0.175), shallows);
+	color *= (0.77 + broad * 0.25 + swell * 0.16) * (0.58 + bank_shadow * 0.42);
+	color += vec3(0.056, 0.129, 0.152) * fresnel * (0.38 + crosswind * 0.68);
+	float moon_path = 0.17 + 0.83 * lantern(p, vec2(12.20, -1.65), vec2(3.38, 13.0));
+	float shimmer = smoothstep(0.44, 0.83, crosswind) * reflection;
+	color += vec3(0.48, 0.73, 0.80) * shimmer * moon_path * 0.92;
+	float wash = 1.0 - smoothstep(0.027, 0.084, abs(depth - 0.32 - 0.09 * sin(p.x * 3.12 + p.y * 1.51 - TIME * 1.83)));
+	color += vec3(0.29, 0.46, 0.48) * wash * smoothstep(0.48, 0.84, crosswind) * 0.43;
+
+	vec2 slip = vec2(slope.x * 1.36, slope.y * 0.65);
+	float warm = max(lantern(p + slip, vec2(11.5, 18.8), vec2(1.77, 3.69)),
+		max(lantern(p + slip, vec2(26.9, 16.95), vec2(1.53, 3.98)), lantern(p + slip, vec2(5.8, 19.8), vec2(1.28, 2.75))));
+	color += vec3(0.87, 0.53, 0.19) * warm * smoothstep(0.42, 0.94, reflection) * (0.19 + crosswind * 0.60);
+
+	vec2 drift = (p + vec2(TIME * 0.047, sin(TIME * 0.47) * 0.052)) * vec2(4.75, 5.3);
 	vec2 seed = floor(drift);
-	vec2 leaf_center = vec2(grain(seed), grain(seed + vec2(3.2, 1.5))) * 0.58 + 0.21;
+	vec2 leaf_center = vec2(grain(seed), grain(seed + vec2(3.2, 1.5))) * 0.40 + 0.30;
 	vec2 leaf = fract(drift) - leaf_center;
-	float scatter = smoothstep(0.62, 0.9, noise_at(p * vec2(0.72, 0.57)));
-	float fleck = (1.0 - smoothstep(0.06, 0.16, length(leaf * vec2(1.0, 1.6)))) * step(0.82, grain(seed + 13.04));
-	color = mix(color, vec3(0.31, 0.18, 0.079), fleck * scatter * (0.30 + shallows * 0.50));
+	float turn = grain(seed + 6.43) * 6.283 + sin(TIME * 0.45) * 0.18;
+	leaf = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * leaf;
+	float raft = max(lantern(p, vec2(10.2, -3.2), vec2(2.7, 1.13)),
+		max(lantern(p, vec2(16.32, 19.71), vec2(2.47, 1.53)), lantern(p, vec2(29.35, 18.73), vec2(2.15, 1.56))));
+	float scatter = max(raft, smoothstep(0.64, 0.79, noise_at(p * vec2(0.57, 0.49))) * shallows);
+	float outline = length(vec2(leaf.x, leaf.y * 1.65)) + abs(leaf.x) * 0.13;
+	float fleck = (1.0 - smoothstep(0.17, 0.21, outline)) * step(0.61, grain(seed + 13.04));
+	vec3 autumn = mix(vec3(0.38, 0.20, 0.095), vec3(0.72, 0.46, 0.20), grain(seed + 23.8));
+	color = mix(color, autumn, fleck * scatter * 0.88);
 	ALBEDO = color;
 }

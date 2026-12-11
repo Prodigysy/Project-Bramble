@@ -98,10 +98,13 @@ var shot_visuals: Array[MeshInstance3D] = []
 var gem_visuals: Array[MeshInstance3D] = []
 var actor_body: MeshInstance3D
 var metrics_left: float = 0.0
+var ranged_visual_aim: Vector2 = Vector2.RIGHT
+var ranged_visual_turn_left: float = 0.0
 
 
 func _ready() -> void:
 	get_window().title = "Project Bramble — 3D-прототип"
+	add_child(preload("res://game/level_resolution.gd").new())
 	_setup_world()
 	var interface: Node = hud.get_parent()
 	interface.add_child(screen_effects)
@@ -149,7 +152,6 @@ func _setup_world() -> void:
 	crawler_pack_overlay.shader = preload("res://game/crawler_pack_glow.gdshader")
 
 	world.add_child(actor)
-	world.add_prop(actor, world.disc_mesh, Vector3(0.0, 0.025, 0.0), Vector3(0.85, 0.04, 0.85), Color("#26323a"))
 	actor.add_child(placeholder_actor)
 	actor_body = world.add_prop(placeholder_actor, capsule_mesh, Vector3(0.0, 0.64, 0.0), Vector3(0.85, 1.04, 0.74), Color("#e8bf86"))
 	world.add_prop(placeholder_actor, world.box_mesh, Vector3(0.0, 1.23, -0.04), Vector3(0.33, 0.32, 0.32), Color("#f2d5b1"))
@@ -474,7 +476,12 @@ func _sync_actor(delta: float) -> void:
 	var moving: bool = displacement.length_squared() > 0.00001
 	actor.position = next_position
 	var using_garruk: bool = hero == Heroes.Kind.GARRUK
-	var smooth_turn: bool = using_garruk and garruk_actor.visible and delta > 0.0
+	var smooth_turn: bool = moving and delta > 0.0
+	var pace: float = displacement.length() / (delta * hero_data.speed * WORLD_SCALE) if moving and delta > 0.0 else 1.0
+	ranged_visual_turn_left = maxf(0.0, ranged_visual_turn_left - delta)
+	if ranged_attack_started:
+		ranged_visual_aim = aim
+		ranged_visual_turn_left = 0.14
 	garruk_slash_turn_left = maxf(0.0, garruk_slash_turn_left - delta)
 	if using_garruk and slash_time > 0.0:
 		garruk_slash_turn_left = slash_time + maxf(0.0, GARRUK_HALF_TURN_TIME - SLASH_DURATION)
@@ -491,17 +498,20 @@ func _sync_actor(delta: float) -> void:
 		facing = dash_direction
 	elif using_garruk and garruk_slash_turn_left > 0.0:
 		facing = slash_aim
-	elif moving and not ranged_attack_started:
+	elif not using_garruk and ranged_visual_turn_left > 0.0:
+		facing = ranged_visual_aim
+	elif moving:
 		facing = Vector2(displacement.x, displacement.z)
 	if using_garruk:
-		garruk_actor.sync_pose(moving, slash_time > 0.0, dash_time > 0.0, stage == Stage.LOST)
+		garruk_actor.sync_pose(moving, slash_time > 0.0, dash_time > 0.0, stage == Stage.LOST, pace)
 	elif female_model != null:
-		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST)
+		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST, pace)
 	else:
 		actor_body.material_override = world.material_for(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
 	var target_yaw: float = atan2(-facing.x, -facing.y)
-	if smooth_turn:
-		actor.rotation.y = rotate_toward(actor.rotation.y, target_yaw, GARRUK_TURN_SPEED * delta)
+	if smooth_turn and dash_time <= 0.0:
+		var turn_speed: float = GARRUK_TURN_SPEED if using_garruk else 24.0
+		actor.rotation.y = rotate_toward(actor.rotation.y, target_yaw, turn_speed * delta)
 	else:
 		actor.rotation.y = target_yaw
 	ranged_attack_started = false
@@ -514,7 +524,7 @@ func _female_visual(kind: Heroes.Kind) -> QuaterniusHeroVisual:
 	actor.add_child(visual)
 	var model_path: String = VESPER_MODEL if kind == Heroes.Kind.VESPER else MIRA_MODEL
 	var fallback_path: String = VESPER_FALLBACK_MODEL if kind == Heroes.Kind.VESPER else MIRA_FALLBACK_MODEL
-	var cast_contact: float = 0.09 if kind == Heroes.Kind.MIRA else 0.0
+	var cast_contact: float = 0.078 if kind == Heroes.Kind.MIRA else 0.043
 	var loaded: bool = visual.load_model(model_path, HERO_CLIPS, HERO_MODEL_SCALE, cast_contact)
 	if not loaded:
 		push_warning("Не удалось загрузить новую модель: " + model_path)

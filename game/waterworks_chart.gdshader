@@ -5,6 +5,7 @@ uniform sampler2D terrain_mask : filter_linear, repeat_disable;
 uniform vec2 map_dimensions;
 uniform vec2 chart_size;
 uniform float margin_px = 8.0;
+uniform bool expanded = false;
 
 
 float grain(vec2 point) {
@@ -61,9 +62,16 @@ void fragment() {
 	ink *= 1.0 - falloff * 0.21;
 	ink += (grain(floor(pixel * 1.15)) - 0.5) * 0.022;
 
-	vec2 corner = abs(pixel - chart_size * 0.5) - chart_size * 0.5 + 7.0;
-	float shape = length(max(corner, vec2(0.0))) + min(max(corner.x, corner.y), 0.0) - 7.0;
-	float trim = smoothstep(-2.0, -0.85, shape);
-	ink = mix(ink, vec3(0.45, 0.36, 0.24), trim * 0.68);
-	COLOR = vec4(ink, 1.0 - smoothstep(-0.75, 0.75, shape));
+	if (expanded) {
+		float alpha = land * 0.26 + coastline * 0.25 + waterline * 0.16;
+		vec3 chart = mix(vec3(0.41, 0.62, 0.68), ink * 0.78 + vec3(0.24, 0.22, 0.18), land);
+		chart = mix(chart, vec3(0.77, 0.68, 0.51), coastline * 0.75);
+		COLOR = vec4(chart, alpha);
+	} else {
+		vec2 corner = abs(pixel - chart_size * 0.5) - chart_size * 0.5 + 7.0;
+		float shape = length(max(corner, vec2(0.0))) + min(max(corner.x, corner.y), 0.0) - 7.0;
+		float trim = smoothstep(-2.0, -0.85, shape);
+		ink = mix(ink, vec3(0.45, 0.36, 0.24), trim * 0.68);
+		COLOR = vec4(ink, 1.0 - smoothstep(-0.75, 0.75, shape));
+	}
 }

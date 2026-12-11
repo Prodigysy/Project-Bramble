@@ -110,14 +110,17 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 	lighting.environment.background_mode = Environment.BG_COLOR
 	lighting.environment.background_color = Color("#121822")
 	lighting.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	lighting.environment.ambient_light_color = Color("#a3b9b6")
-	lighting.environment.ambient_light_energy = 0.60
+	lighting.environment.ambient_light_color = Color("#a3b3c9")
+	lighting.environment.ambient_light_energy = 0.58
 	add_child(lighting)
 	var key_light: DirectionalLight3D = DirectionalLight3D.new()
 	world_key = key_light
-	key_light.rotation_degrees = Vector3(-58.0, -32.0, 0.0)
-	key_light.light_color = Color("#e8e4ce")
-	key_light.light_energy = 0.99
+	key_light.rotation_degrees = Vector3(-53.0, -40.0, 0.0)
+	key_light.light_color = Color("#d2dfec")
+	key_light.light_energy = 0.92
+	key_light.shadow_enabled = true
+	key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	key_light.directional_shadow_max_distance = 31.0
 	add_child(key_light)
 
 	if not _build_imported_grove():
@@ -169,18 +172,39 @@ func _build_imported_grove() -> bool:
 		ground_point(GroveMap.NESTS[GroveEncounters.District.GARDEN].position),
 		WORLD_SCALE,
 	))
-	var stump: Node3D = map_model.find_child("roots-split-stump", true, false) as Node3D
-	if stump != null:
-		_register_trunk(stump, 0.28)
 	_setup_grove_landmarks(map_model)
 	var terrain: GroveTerrain = GroveTerrain.new()
 	grove_3d.add_child(terrain)
+	var crossings: Array[Rect2] = []
+	for bridge: Rect2 in GroveMap.BRIDGES:
+		crossings.append(Rect2(bridge.position * WORLD_SCALE, bridge.size * WORLD_SCALE))
 	terrain.setup(map_model, GroveMap.ALTAR * WORLD_SCALE, GroveMap.NESTS[GroveEncounters.District.GARDEN].position * WORLD_SCALE, GroveMap.PORTAL * WORLD_SCALE,
+		GroveMap.NESTS[GroveEncounters.District.ROOTS].position * WORLD_SCALE,
 		Rect2(GroveMap.CHANNEL.position * WORLD_SCALE, GroveMap.CHANNEL.size * WORLD_SCALE).grow(0.16), [
 		Rect2(GroveMap.ALTAR * WORLD_SCALE - Vector2.ONE * 2.45, Vector2.ONE * 4.9),
 		Rect2(GroveMap.NESTS[GroveEncounters.District.GREENHOUSE].position * WORLD_SCALE - Vector2(4.3, 3.9), Vector2(8.65, 6.5)),
 		Rect2(GroveMap.NESTS[GroveEncounters.District.GARDEN].position * WORLD_SCALE - Vector2(3.9, 3.4), Vector2(8.4, 7.7)),
-	])
+	], crossings)
+	var water: MeshInstance3D = map_model.find_child("River water surface*", true, false) as MeshInstance3D
+	if water != null:
+		var bounds: AABB = water.global_transform * water.get_aabb()
+		var surface: ShaderMaterial = ShaderMaterial.new()
+		surface.shader = preload("res://game/grove_river.gdshader")
+		surface.set_shader_parameter("banks", Vector2(bounds.position.x, bounds.end.x))
+		water.material_override = surface
+		water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var timber: ShaderMaterial = ShaderMaterial.new()
+	timber.shader = preload("res://game/waterworks_masonry.gdshader")
+	timber.set_shader_parameter("tint", Color("#766456"))
+	timber.set_shader_parameter("timber", true)
+	for node: Node in map_model.find_children("Deck planks*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).material_override = timber
+	var bank: ShaderMaterial = ShaderMaterial.new()
+	bank.shader = timber.shader
+	bank.set_shader_parameter("tint", Color("#566355"))
+	bank.set_shader_parameter("bank", true)
+	for node: Node in map_model.find_children("Wet bank edge*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).material_override = bank
 	grove_river = map_model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if grove_river != null and grove_river.has_animation("river_flow"):
 		grove_river.get_animation("river_flow").loop_mode = Animation.LOOP_LINEAR
@@ -192,6 +216,74 @@ func _register_trunk(trunk: Node3D, radius: float) -> void:
 	var pivot: Vector3 = trunk.global_position / WORLD_SCALE
 	var width: float = trunk.global_basis.x.length()
 	trunk_circles.append(Vector3(pivot.x, pivot.z, radius * width / WORLD_SCALE))
+
+
+func _replace_sculpture(anchor: Node3D, geometry: Mesh, label: String) -> MeshInstance3D:
+	for child: Node in anchor.get_children():
+		if child is Node3D:
+			(child as Node3D).hide()
+	var sculpture: MeshInstance3D = MeshInstance3D.new()
+	sculpture.name = label
+	sculpture.mesh = geometry
+	anchor.add_child(sculpture)
+	return sculpture
+
+
+func _install_grove_sculptures(model: Node3D) -> void:
+	var stump: Node3D = model.find_child("roots-split-stump", true, false) as Node3D
+	if stump != null:
+		var trunk: MeshInstance3D = _replace_sculpture(stump, preload("res://art/environment/grove/roots/hollow-stump.res"), "Hollow stump")
+		trunk.rotation.y = -stump.rotation.y
+		_register_trunk(trunk, 0.77)
+		var branches: Array[Vector2] = [
+			Vector2(-1.7, 0.84), Vector2(1.56, -0.6), Vector2(1.92, 0.98),
+			Vector2(-0.94, -1.28), Vector2(-0.6, 0.84), Vector2(0.76, -1.64),
+			Vector2(-0.22, -1.65), Vector2(-1.84, -0.24), Vector2(1.32, 1.52),
+		]
+		for branch: Vector2 in branches:
+			for reach: float in [0.54, 0.81]:
+				var foot: Vector3 = trunk.to_global(Vector3(branch.x, 0.0, branch.y) * reach)
+				trunk_circles.append(Vector3(foot.x, foot.z, 0.39 - reach * 0.28) / WORLD_SCALE)
+		for fork: Node in model.find_children("roots-fork*", "Node3D", true, false):
+			(fork as Node3D).hide()
+	for shelf: Node in model.find_children("spore-shelf-fan*", "Node3D", true, false):
+		(shelf as Node3D).hide()
+	var colonies: Array[Mesh] = [
+		preload("res://art/environment/grove/spore-garden/plum-0.res"),
+		preload("res://art/environment/grove/spore-garden/plum-1.res"),
+		preload("res://art/environment/grove/spore-garden/plum-2.res"),
+	]
+	var index: int = 0
+	for node: Node in model.find_children("spore-plum-cap*", "Node3D", true, false):
+		var anchor: Node3D = node as Node3D
+		var colony: MeshInstance3D = _replace_sculpture(anchor, colonies[index % colonies.size()], "Fluted colony")
+		colony.rotation.y = -anchor.rotation.y + sin(float(index) * 2.4) * 0.58
+		index += 1
+	var parts: Dictionary[String, Mesh] = {
+		"*Bridge_Section_*": preload("res://art/environment/grove/roots/bridge-deck.res"),
+		"North_Stone_Bollard*": preload("res://art/environment/grove/greenhouse/buttress.res"),
+		"Side_rib_*": preload("res://art/environment/grove/greenhouse/tracery.res"),
+		"greenhouse-pier*": preload("res://art/environment/grove/greenhouse/buttress.res"),
+		"greenhouse-planter*": preload("res://art/environment/grove/greenhouse/planter.res"),
+		"greenhouse-rib*": preload("res://art/environment/grove/greenhouse/tracery.res"),
+		"greenhouse-lantern*": preload("res://art/environment/grove/greenhouse/lantern-cage.res"),
+	}
+	for pattern: String in parts:
+		for node: Node in model.find_children(pattern, "Node3D", true, false):
+			var anchor: Node3D = node as Node3D
+			var sculpture: MeshInstance3D = _replace_sculpture(anchor, parts[pattern], "Grove detail")
+			if pattern == "North_Stone_Bollard*":
+				sculpture.scale = Vector3(0.73, 0.53, 0.73)
+			elif pattern == "Side_rib_*":
+				sculpture.position.y = 0.38
+				sculpture.scale.y = 0.65
+			elif pattern == "greenhouse-rib*":
+				sculpture.position.y = 0.37
+			elif pattern == "greenhouse-lantern*":
+				sculpture.position.z = 0.36
+				var glass: MeshInstance3D = MeshInstance3D.new()
+				glass.mesh = preload("res://art/environment/grove/greenhouse/lantern-glass.res")
+				sculpture.add_child(glass)
 
 
 func _setup_grove_landmarks(map_model: Node3D) -> void:
@@ -208,32 +300,54 @@ func _setup_grove_landmarks(map_model: Node3D) -> void:
 	for pattern: String in ["spore-plum-cap*", "spore-shelf-fan*", "spore-pale-bells*"]:
 		for node: Node in map_model.find_children(pattern, "Node3D", true, false):
 			(node as Node3D).position.y -= 0.09
-	_tint_grove_meshes(map_model, "Plum cap*", Color("#845266"), 0.58)
-	_tint_grove_meshes(map_model, "Cool paving*", Color("#52615b"), 0.37)
+	var paving: ShaderMaterial = ShaderMaterial.new()
+	paving.shader = preload("res://game/grove_stone.gdshader")
+	paving.set_shader_parameter("rock", preload("res://art/environment/refuge/canal-bank-schist.png"))
+	paving.set_shader_parameter("slabs", preload("res://art/environment/waterworks/materials/floodplain-stone.png"))
+	paving.set_shader_parameter("tint", Color("#333b41"))
+	var rubble: ShaderMaterial = paving.duplicate() as ShaderMaterial
+	rubble.set_shader_parameter("tint", Color("#353832"))
+	for pattern: String in ["Rough stone*", "Stone*", "Greenhouse platform*", "Raised edge*", "Foot*", "Upper plinth*"]:
+		for item: Node in map_model.find_children(pattern, "MeshInstance3D", true, false):
+			(item as MeshInstance3D).material_override = rubble
+	var wood: ShaderMaterial = paving.duplicate() as ShaderMaterial
+	wood.set_shader_parameter("tint", Color("#43352d"))
+	wood.set_shader_parameter("wood", true)
+	for pattern: String in ["Wet braided root*", "Split heartwood*", "Wet wood*"]:
+		for item: Node in map_model.find_children(pattern, "MeshInstance3D", true, false):
+			(item as MeshInstance3D).material_override = wood
+	if ring != null:
+		var slate: ShaderMaterial = paving.duplicate() as ShaderMaterial
+		slate.set_shader_parameter("tint", Color("#484037"))
+		for node: Node in ring.find_children("Slate*", "MeshInstance3D", true, false):
+			(node as MeshInstance3D).material_override = slate
 	for node: Node in map_model.find_children("Cool paving*", "MeshInstance3D", true, false):
 		var tile: MeshInstance3D = node as MeshInstance3D
+		tile.material_override = paving
 		var bounds: AABB = tile.global_transform * tile.get_aabb()
 		greenhouse_floor_height = maxf(greenhouse_floor_height, bounds.end.y)
-	_tint_grove_meshes(map_model, "Wet braided root*", Color("#54413a"), 0.48)
+	_tint_grove_meshes(map_model, "Sedge*", Color("#363d25"), 0.91)
+	_tint_grove_meshes(map_model, "Briar foliage*", Color("#492937"), 0.95)
+	_install_grove_sculptures(map_model)
 	for node: Node in map_model.find_children("spore-plum-cap*", "Node3D", true, false):
 		var mushroom: Node3D = node as Node3D
 		_register_trunk(mushroom, 0.27)
-		for cap: Node in mushroom.find_children("Plum cap*", "MeshInstance3D", true, false):
-			caps.append(cap as MeshInstance3D)
+		caps.append(mushroom.get_node("Fluted colony") as MeshInstance3D)
 	for node: Node in map_model.find_children("greenhouse-pier*", "Node3D", true, false):
 		_register_trunk(node as Node3D, 0.26)
 	for node: Node in map_model.find_children("greenhouse-lantern*", "Node3D", true, false):
-		_register_trunk(node as Node3D, 0.18)
+		var lantern: Node3D = node as Node3D
+		_register_trunk(lantern, 0.18)
+		var glow: OmniLight3D = OmniLight3D.new()
+		glow.position = Vector3(0.0, 0.27, 0.58)
+		glow.light_color = Color("#ffc17d")
+		glow.light_energy = 2.15
+		glow.omni_range = 3.1
+		lantern.add_child(glow)
 	for node: Node in map_model.find_children("*Bollard*", "Node3D", true, false):
 		_register_trunk(node as Node3D, 0.18)
 	for node: Node in map_model.find_children("South timber post*", "Node3D", true, false):
 		_register_trunk(node as Node3D, 0.17)
-	for node: Node in map_model.find_children("roots-fork*", "Node3D", true, false):
-		var fork: Node3D = node as Node3D
-		_register_trunk(fork, 0.235)
-		for offset: float in [-0.39, 0.44]:
-			var joint: Vector3 = fork.to_global(Vector3(offset, 0, 0)) / WORLD_SCALE
-			trunk_circles.append(Vector3(joint.x, joint.z, 7.0))
 	for node: Node in map_model.find_children("greenhouse-planter*", "Node3D", true, false):
 		_register_grove_wall(node as Node3D, Vector2(0.58, 0.23))
 	for node: Node in map_model.find_children("spore-mycelium-log*", "Node3D", true, false):
@@ -410,6 +524,11 @@ func _build_conservatory(center: Vector2, radius: float, hall: Node3D) -> void:
 	sunlight.spot_attenuation = 0.8
 	_add_candle_light(ground_point(center + Vector2(0, -422), 3.40), 4.5, 9.2)
 	for side: float in [-1.0, 1.0]:
+		if imported_hall:
+			for degrees: float in [48.0, 111.0]:
+				var angle: float = deg_to_rad(degrees) * side
+				var rim: Vector2 = center + Vector2(sin(angle), -cos(angle)) * (radius - 15.0)
+				_add_candle_light(ground_point(rim, 0.72), 1.36, 4.4)
 		for i: int in (0 if imported_hall else 3):
 			var angle: float = side * (0.50 + i * 0.30)
 			var radial: Vector2 = Vector2(sin(angle), -cos(angle))
@@ -996,10 +1115,11 @@ func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int],
 	portal_light.visible = portal_open
 	if in_throne != throne_lighting:
 		throne_lighting = in_throne
-		world_environment.environment.ambient_light_color = Color("#a3a1c8") if in_throne else Color("#a3b9b6")
-		world_environment.environment.ambient_light_energy = 0.45 if in_throne else 0.60
-		world_key.light_color = Color("#b7c7e0") if in_throne else Color("#e8e4ce")
-		world_key.light_energy = 0.68 if in_throne else 0.99
+		world_environment.environment.ambient_light_color = Color("#a3a1c8") if in_throne else Color("#a3b3c9")
+		world_environment.environment.ambient_light_energy = 0.45 if in_throne else 0.58
+		world_key.light_color = Color("#b7c7e0") if in_throne else Color("#d2dfec")
+		world_key.light_energy = 0.68 if in_throne else 0.92
+		world_key.shadow_enabled = not in_throne
 	if grove_river != null:
 		grove_river.active = not in_throne
 	if not in_throne:

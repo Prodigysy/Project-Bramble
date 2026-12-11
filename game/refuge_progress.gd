@@ -1,10 +1,13 @@
 extends RefCounted
 
 const SAVE: String = "user://refuge.cfg"
+const Heroes = preload("res://game/heroes.gd")
+const STARTING_ROSTER: Array[Heroes.Kind] = [Heroes.Kind.VESPER, Heroes.Kind.GARRUK, Heroes.Kind.MIRA]
 
 var path: String
 var shard_found: bool = false
 var amulet_trace: bool = false
+var unlocked_heroes: Array[Heroes.Kind] = STARTING_ROSTER.duplicate()
 
 
 func _init(save_path: String = SAVE) -> void:
@@ -17,6 +20,18 @@ func load_state() -> void:
 		return
 	shard_found = config.get_value("evidence", "shard", false) == true
 	amulet_trace = shard_found and config.get_value("evidence", "amulet_trace", false) == true
+	unlocked_heroes = STARTING_ROSTER.duplicate()
+	for kind: int in config.get_value("roster", "unlocked", PackedInt32Array()):
+		if kind >= 0 and kind < Heroes.profiles.size() and not unlocked_heroes.has(kind):
+			unlocked_heroes.append(kind as Heroes.Kind)
+
+
+func unlock_hero(kind: Heroes.Kind) -> bool:
+	if unlocked_heroes.has(kind) or kind < 0 or kind >= Heroes.profiles.size():
+		return false
+	unlocked_heroes.append(kind)
+	_save()
+	return true
 
 
 func find_shard() -> bool:
@@ -37,6 +52,7 @@ func _save() -> void:
 	var config: ConfigFile = ConfigFile.new()
 	config.set_value("evidence", "shard", shard_found)
 	config.set_value("evidence", "amulet_trace", amulet_trace)
+	config.set_value("roster", "unlocked", PackedInt32Array(unlocked_heroes))
 	var pending: String = path + ".tmp"
 	var result: Error = config.save(pending)
 	if result == OK:

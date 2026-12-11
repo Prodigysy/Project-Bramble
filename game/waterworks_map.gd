@@ -38,19 +38,12 @@ var barriers: Array[Rect2] = []
 var channels: Array[Rect2] = []
 var expanded: bool = false
 var chart: TextureRect = TextureRect.new()
-var backdrop: ColorRect = ColorRect.new()
 var chart_material: ShaderMaterial = ShaderMaterial.new()
 var map_frame: Rect2
 var zoom: float
 
 
 func _ready() -> void:
-	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	backdrop.show_behind_parent = true
-	backdrop.color = Color("#10141bdc")
-	add_child(backdrop)
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.hide()
 	chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chart.show_behind_parent = true
 	chart.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -82,6 +75,8 @@ func track(at: Vector2, objective: Vector2) -> void:
 	if not at.is_equal_approx(player_cell) or objective != objective_cell:
 		player_cell = at
 		objective_cell = objective
+		if expanded:
+			_position_chart()
 		queue_redraw()
 
 
@@ -100,15 +95,18 @@ func _layout() -> void:
 		return
 	zoom = minf(size.x * 0.79 / grid_size.x, size.y * 0.74 / grid_size.y) if expanded else COMPACT_ZOOM
 	var map_size: Vector2 = Vector2(grid_size) * zoom
-	var origin: Vector2 = (size - map_size) * 0.5 if expanded else Vector2(26.0, size.y - map_size.y - 39.0)
-	map_frame = Rect2(origin, map_size)
-	var chart_rect: Rect2 = map_frame.grow(CHART_MARGIN)
-	chart.position = chart_rect.position
-	chart.size = chart_rect.size
-	chart_material.set_shader_parameter("chart_size", chart_rect.size)
+	map_frame.size = map_size
+	chart.size = map_size + Vector2.ONE * (2.0 * CHART_MARGIN)
+	chart_material.set_shader_parameter("chart_size", chart.size)
+	chart_material.set_shader_parameter("expanded", expanded)
+	_position_chart()
 	z_index = 1 if expanded else 0
-	backdrop.visible = expanded
 	queue_redraw()
+
+
+func _position_chart() -> void:
+	map_frame.position = size * 0.5 - player_cell * zoom if expanded else Vector2(26.0, size.y - map_frame.size.y - 39.0)
+	chart.position = map_frame.position - Vector2.ONE * CHART_MARGIN
 
 
 func _draw() -> void:
@@ -119,7 +117,7 @@ func _draw() -> void:
 	for channel: Rect2 in channels:
 		var start: Vector2 = origin + Vector2(channel.get_center().x, channel.position.y) * zoom
 		var end: Vector2 = start + Vector2.DOWN * channel.size.y * zoom
-		draw_line(start, end, Color("#26252690"), maxf(0.8, channel.size.x * zoom), true)
+		draw_line(start, end, Color("#26252640") if expanded else Color("#26252690"), maxf(0.8, channel.size.x * zoom), true)
 		draw_line(start, end, Color("#8ab4aa91"), 0.9 if expanded else 0.65, true)
 	for passage: Rect2 in barriers:
 		var center: Vector2 = origin + passage.get_center() * zoom
@@ -128,7 +126,9 @@ func _draw() -> void:
 		_draw_gate(center, span * zoom, 2.6 if expanded else 1.6)
 	var font: Font = ThemeDB.fallback_font
 	if expanded:
-		draw_string(TITLE_FONT, chart_rect.position + Vector2(2.0, -12.0), "Корневые водоводы", HORIZONTAL_ALIGNMENT_LEFT, -1, 25, TEXT)
+		var title_at: Vector2 = Vector2(22.0, size.y - 49.0)
+		draw_string_outline(TITLE_FONT, title_at, "Корневые водоводы", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 4, INK)
+		draw_string(TITLE_FONT, title_at, "Корневые водоводы", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, TEXT)
 		for index: int in LANDMARKS.size():
 			var at: Vector2 = origin + POSITIONS[index] * zoom
 			var caption: String = LANDMARKS[index]
@@ -144,7 +144,7 @@ func _draw() -> void:
 				MinimapCaption.draw(self, chart_rect.position - Vector2(0.0, 4.0), chart_rect.size.x, district)
 				break
 	var marker_radius: float = 6.0 if expanded else 3.4
-	var marker: Vector2 = origin + player_cell * zoom
+	var marker: Vector2 = size * 0.5 if expanded else origin + player_cell * zoom
 	if objective_cell.x >= 0.0:
 		var target: Vector2 = origin + objective_cell * zoom
 		if target.distance_to(marker) <= marker_radius + 1.6:
@@ -155,14 +155,14 @@ func _draw() -> void:
 	draw_circle(marker, marker_radius + 2.0, INK, true, -1.0, true)
 	draw_circle(marker, marker_radius, PLAYER, true, -1.0, true)
 	draw_circle(marker, marker_radius * 0.46, Color("#385454"), true, -1.0, true)
-	var footer: Vector2 = Vector2(chart_rect.position.x + 4.0, chart_rect.end.y + 16.0)
+	var footer: Vector2 = Vector2(22.0, size.y - 25.0) if expanded else Vector2(chart_rect.position.x + 4.0, chart_rect.end.y + 16.0)
 	var controls: String = "[M] Закрыть карту" if expanded else "[M] Карта Водоводов"
 	draw_string_outline(font, footer, controls, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, INK)
 	draw_string(font, footer, controls, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, TEXT)
 	if expanded and not barriers.is_empty():
 		var legend: String = "Закрытый проход"
 		var width: float = font.get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-		var line: Vector2 = Vector2(chart_rect.end.x - width - 4.0, footer.y)
+		var line: Vector2 = Vector2(size.x - width - 22.0, footer.y)
 		_draw_gate(line - Vector2(13.0, 5.0), Vector2(10.0, 0.0), 2.3)
 		draw_string(font, line, legend, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, TEXT)
 

@@ -6,9 +6,13 @@ const MODELS: Array[String] = [
 	"res://art/concepts/refuge-dancer/moon-bells-fitting-v3.glb",
 ]
 const TITLES: Array[String] = ["Алый мак", "Янтарный веер", "Серебряные колокольчики"]
+const REST_SPOTS: Array[Vector3] = [Vector3(1.47, 0.0, -5.51), Vector3(2.94, 0.0, 0.25)]
+const REST_DIRECTIONS: Array[Vector3] = [Vector3.BACK, Vector3.LEFT]
 const DANCE: StringName = &"Dance_Turn"
 
 var models: Dictionary[int, Node3D] = {}
+var rigs: Dictionary[int, Skeleton3D] = {}
+var resting: Array[int] = []
 var dancer_index: int = -1
 var animator: AnimationPlayer
 var source: Skeleton3D
@@ -25,45 +29,109 @@ func _ready() -> void:
 
 
 func select_dancer(index: int) -> bool:
-	if not models.has(0):
-		var lead: Node3D = _load_model(0)
-		if lead == null:
-			return false
-		animator = lead.find_child("AnimationPlayer", true, false) as AnimationPlayer
-		for node: Node in lead.find_children("*", "Skeleton3D", true, false):
-			source = node as Skeleton3D
-			break
-		if animator == null or source == null or not animator.has_animation(DANCE):
-			models.erase(0)
-			lead.queue_free()
-			animator = null
-			source = null
-			return false
-		animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-		animator.get_animation(DANCE).loop_mode = Animation.LOOP_LINEAR
-		animator.play(DANCE)
-		animator.advance(0.0)
+	if index < 0 or index >= MODELS.size() or not _prepare_cast() or not rigs.has(index):
+		return false
 	if index == dancer_index:
 		return true
-	var model: Node3D = models.get(index)
-	if model == null:
-		model = _load_model(index)
-		if model == null:
-			return false
-	if index != 0:
-		var skeleton: Skeleton3D
-		for node: Node in model.find_children("*", "Skeleton3D", true, false):
-			skeleton = node as Skeleton3D
-			break
-		if skeleton == null:
-			return false
-		_retarget_to(skeleton)
-	else:
-		target = null
 	dancer_index = index
-	for variant: int in models:
-		models[variant].visible = variant == dancer_index
+	resting.clear()
+	for variant: int in MODELS.size():
+		if not rigs.has(variant):
+			continue
+		var model: Node3D = models[variant]
+		if variant == index:
+			model.position = Vector3.ZERO
+			model.rotation.y = -0.15
+			_retarget_to(rigs[variant])
+		else:
+			_seat(variant, resting.size())
+			resting.append(variant)
+		model.show()
 	return true
+
+
+func _prepare_cast() -> bool:
+	if animator != null:
+		return true
+	var lead: Node3D = _load_model(0)
+	if lead == null:
+		return false
+	var driver: Node3D = lead.duplicate() as Node3D
+	add_child(driver)
+	driver.hide()
+	animator = driver.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	source = _rig(driver)
+	if animator == null or source == null or not animator.has_animation(DANCE):
+		driver.queue_free()
+		animator = null
+		source = null
+		return false
+	animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	animator.get_animation(DANCE).loop_mode = Animation.LOOP_LINEAR
+	animator.play(DANCE)
+	animator.advance(0.0)
+	for index: int in MODELS.size():
+		var model: Node3D = lead if index == 0 else _load_model(index)
+		if model == null:
+			continue
+		var skeleton: Skeleton3D = _rig(model)
+		if skeleton == null:
+			continue
+		rigs[index] = skeleton
+		var player: AnimationPlayer = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if player != null:
+			player.stop()
+			player.active = false
+	return rigs.has(0)
+
+
+func _rig(model: Node3D) -> Skeleton3D:
+	var bones: Array[Node] = model.find_children("*", "Skeleton3D", true, false)
+	return null if bones.is_empty() else bones[0] as Skeleton3D
+
+
+func _seat(index: int, slot: int) -> void:
+	var model: Node3D = models[index]
+	var rig: Skeleton3D = rigs[index]
+	rig.reset_bone_poses()
+	var hip: int = rig.find_bone("Hips")
+	var toe: int = rig.find_bone("LeftToes")
+	var foot: int = rig.find_bone("LeftFoot")
+	var forward: Vector3 = rig.get_bone_global_rest(toe).origin - rig.get_bone_global_rest(foot).origin
+	forward.y = 0.0
+	forward = forward.normalized()
+	var left: Vector3 = rig.get_bone_global_rest(rig.find_bone("LeftUpperLeg")).origin - rig.get_bone_global_rest(rig.find_bone("RightUpperLeg")).origin
+	left.y = 0.0
+	left = left.normalized()
+	var natural: Vector3 = model.global_basis.inverse() * rig.global_basis * forward
+	var facing: Vector3 = REST_DIRECTIONS[slot]
+	model.rotation.y = atan2(facing.x, facing.z) - atan2(natural.x, natural.z)
+	model.position = REST_SPOTS[slot]
+	var parent: int = rig.get_bone_parent(hip)
+	var pelvis: Vector3 = rig.get_bone_global_pose(hip).origin
+	var seat_height: float = rig.to_local(to_global(model.position + Vector3.UP * 0.645)).y
+	var drop: Vector3 = rig.get_bone_global_pose(parent).basis.inverse() * Vector3.UP * (seat_height - pelvis.y)
+	rig.set_bone_pose_position(hip, rig.get_bone_pose_position(hip) + drop)
+	for side: String in ["Left", "Right"]:
+		var outward: Vector3 = left if side == "Left" else -left
+		_aim(rig, side + "UpperLeg", side + "LowerLeg", forward + outward * 0.18 - Vector3.UP * 0.17)
+		_aim(rig, side + "LowerLeg", side + "Foot", -Vector3.UP + forward * 0.18)
+		_aim(rig, side + "Foot", side + "Toes", forward - Vector3.UP * 0.16)
+		_aim(rig, side + "UpperArm", side + "LowerArm", -Vector3.UP + outward * 0.26 + forward * 0.11)
+		_aim(rig, side + "LowerArm", side + "Hand", forward * 0.66 - Vector3.UP * 0.71 - outward * 0.19)
+
+
+func _aim(rig: Skeleton3D, name: String, end_name: String, direction: Vector3) -> void:
+	var bone: int = rig.find_bone(name)
+	var end: int = rig.find_bone(end_name)
+	if bone < 0 or end < 0:
+		return
+	var pose: Transform3D = rig.get_bone_global_pose(bone)
+	var before: Vector3 = rig.get_bone_global_pose(end).origin - pose.origin
+	var parent: Basis = rig.get_bone_global_pose(rig.get_bone_parent(bone)).basis.orthonormalized()
+	var aim: Quaternion = Quaternion(before.normalized(), direction.normalized())
+	var desired: Basis = parent.inverse() * Basis(aim) * pose.basis.orthonormalized()
+	rig.set_bone_pose_rotation(bone, desired.get_rotation_quaternion())
 
 
 func _process(delta: float) -> void:

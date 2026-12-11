@@ -31,7 +31,7 @@ const PLAYER_HEALTH: float = 120.0
 const ATTACK_REACH: float = 8.5
 const LEVERS: Array[Vector3] = [Vector3(99.6, 0, 25.8), Vector3(123.3, 0, 25.8)]
 const SURFACE_COLORS: Array[Color] = [
-	Color("#23434e"), Color("#766b59"), Color("#5c4c39"), Color("#785d46"),
+	Color("#23434e"), Color("#88745d"), Color("#614a36"), Color("#785d46"),
 ]
 const STONE_AREAS: Array[Rect2i] = [
 	Rect2i(2, 17, 9, 10),
@@ -140,6 +140,7 @@ func _ready() -> void:
 		set_physics_process(false)
 		set_process_unhandled_input(false)
 		return
+	add_child(preload("res://game/level_resolution.gd").new())
 	var sun: DirectionalLight3D = DirectionalLight3D.new()
 	add_child(sun)
 	var environment: WorldEnvironment = WorldEnvironment.new()
@@ -157,16 +158,17 @@ func _ready() -> void:
 
 
 func apply_lighting(light: DirectionalLight3D, environment: Environment) -> void:
-	light.rotation_degrees = Vector3(-56.0, -28.0, 0.0)
-	light.light_color = Color("#d6dbc0")
-	light.light_energy = 0.76
+	light.rotation_degrees = Vector3(-49.0, -35.0, 0.0)
+	light.light_color = Color("#f4d8ac")
+	light.light_energy = 0.88
 	light.shadow_enabled = true
+	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	light.directional_shadow_max_distance = 36.0
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color("#151e21")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#9fbbb1")
-	environment.ambient_light_energy = 0.50
+	environment.ambient_light_color = Color("#94b9b9")
+	environment.ambient_light_energy = 0.51
 
 
 func _physics_process(delta: float) -> void:

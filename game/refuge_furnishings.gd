@@ -12,12 +12,14 @@ var world: World
 var door_left: Node3D
 var door_right: Node3D
 var evidence: MeshInstance3D
+var record: MeshInstance3D
 var active_assets: PackedStringArray = []
 var drawer_iron: StandardMaterial3D
 var cloth: StandardMaterial3D
 var dark_glass: StandardMaterial3D
 var glass_green: StandardMaterial3D
 var glass_honey: StandardMaterial3D
+var hammered_copper: StandardMaterial3D
 var evidence_material: StandardMaterial3D
 var sphere: SphereMesh = SphereMesh.new()
 var brass_ring: TorusMesh = TorusMesh.new()
@@ -30,6 +32,10 @@ func build(level: World) -> void:
 	dark_glass = world.material(Color("#584c69"))
 	glass_green = world.material(Color("#50655a"))
 	glass_honey = world.material(Color("#936b42"))
+	hammered_copper = world.bronze.duplicate() as StandardMaterial3D
+	hammered_copper.albedo_color = Color("#985930")
+	hammered_copper.metallic = 0.67
+	hammered_copper.roughness = 0.44
 	sphere.radial_segments = 12
 	sphere.rings = 6
 	brass_ring.inner_radius = 0.38
@@ -41,6 +47,8 @@ func build(level: World) -> void:
 	_laboratory()
 	_altar()
 	_dance_hall()
+	_gramophone(Vector3(27.30, 0.0, 14.16))
+	_weapon_stand(Vector3(19.73, 0.0, 5.26))
 
 
 func _entry() -> void:
@@ -118,6 +126,7 @@ func _cartography() -> void:
 	_scroll(at + Vector3(-0.60, 0.992, 0.25), 0.10)
 	_compass(at + Vector3(0.55, 1.00, 0.19))
 	_candles(at + Vector3(-0.60, 0.965, -0.25), 3)
+	world.glow(at + Vector3(-0.47, 1.58, 0.10), Color("#ffaf54"), 0.85, 2.1)
 	var chart_cloth: MeshInstance3D = world.box(at + Vector3(0.52, 0.765, 0.44), Vector3(0.31, 0.47, 0.016), cloth)
 	chart_cloth.rotation.z = 0.042
 	world.box(at + Vector3(0.53, 0.558, 0.452), Vector3(0.29, 0.017, 0.013), world.gilding)
@@ -150,6 +159,8 @@ func _laboratory() -> void:
 	evidence.rotation.z = -0.36
 	evidence.hide()
 	for x: float in [2.28, 4.49, 6.72]:
+		world.arch(Vector3(x, 2.85, 1.64), 1.99, 0.58, 0.078, 0.18, world.oak)
+		world.arch(Vector3(x, 2.85, 1.74), 1.86, 0.49, 0.028, 0.042, world.gilding)
 		var shelf: Vector3 = Vector3(x, 0, 1.8)
 		_desk(shelf, 1.97, 0.70, 0.96)
 		world.collision(Rect2(x - 0.995, 1.39, 1.99, 0.82))
@@ -160,8 +171,11 @@ func _laboratory() -> void:
 				_bottle(shelf + Vector3(-0.82 + i * 0.226, y + 0.058, -0.20), 0.19 + 0.066 * ((i + int(y * 10)) % 4), color)
 		for side: float in [-1, 1]:
 			world.box(shelf + Vector3(side * 0.96, 1.78, -0.28), Vector3(0.1, 2.23, 0.55), world.oak)
-	_retort(Vector3(2.23, 1.01, 1.92))
+	world.lantern(Vector3(7.5, 1.02, 2.02), 0.54)
+	world.glow(at + Vector3(-0.52, 2.12, 0.68), Color("#ffbd71"), 1.24, 3.31)
+	_copper_still(Vector3(2.14, 1.03, 2.05))
 	_retort(Vector3(6.6, 1.01, 1.94))
+	_open_book(Vector3(4.52, 1.027, 1.96))
 	for i: int in 4:
 		var z: float = 3.45 + float(i) * 1.48
 		var holder: Vector3 = Vector3(1.23, 0.0, z)
@@ -202,11 +216,10 @@ func _altar() -> void:
 		for angle: float in [0.48, 1.87, 3.48, 5.02]:
 			var offset: Vector3 = Vector3(cos(angle), 0, sin(angle)) * 1.36
 			world.lantern(at + offset, 0.34)
+	for x: float in [-1.0, 1.0]:
+		world.halo(at + Vector3(x * 0.61, 0.91, -0.35), 1.22)
+		world.halo(at + Vector3(x * 0.94, 0.39, 0.67), 0.96)
 	world.collision(Rect2(World.ALTAR - Vector2(1.21, 1.14), Vector2(2.42, 2.28)))
-	var railing_at: Vector3 = Vector3(15.15, 0.87, 4.03)
-	world.arch(railing_at, 3.87, 1.06, 0.060, 0.10, world.gilding)
-	for i: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
-		world.beam(railing_at + Vector3(i * 1.24, 0.0, 0), railing_at + Vector3(i * 1.65, 0.68, 0), 0.024, world.copper)
 
 
 func _dance_hall() -> void:
@@ -219,14 +232,14 @@ func _dance_hall() -> void:
 		rug.size = Vector2(5.67, 5.70)
 		var weave: StandardMaterial3D = StandardMaterial3D.new()
 		weave.albedo_texture = rug_art
-		weave.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		weave.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		weave.roughness = 0.99
 		world.mesh(rug, center, weave).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var textile: Texture2D = World.surface_texture(DIR + "six-witnesses.png")
 	if textile != null:
 		var paint: StandardMaterial3D = StandardMaterial3D.new()
 		paint.albedo_texture = textile
-		paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		paint.roughness = 0.98
 		paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 		var cloth_mesh: QuadMesh = QuadMesh.new()
@@ -244,7 +257,7 @@ func _dance_hall() -> void:
 	_bench(Vector3(28.74, 0.0, 12.53), 2.22, -PI * 0.5)
 	world.collision(Rect2(22.69, 3.01, 5.94, 0.95))
 	world.collision(Rect2(28.31, 4.67, 0.91, 9.03))
-	for at: Vector3 in [Vector3(22.43, 0.0, 5.45), Vector3(22.54, 0.0, 13.72), Vector3(27.31, 0.0, 14.22)]:
+	for at: Vector3 in [Vector3(22.43, 0.0, 5.45), Vector3(22.54, 0.0, 13.72)]:
 		var pillar: CylinderMesh = CylinderMesh.new()
 		pillar.top_radius = 0.31
 		pillar.bottom_radius = 0.24
@@ -254,10 +267,161 @@ func _dance_hall() -> void:
 		_candles(at + Vector3.UP * 0.61, 3)
 		world.collision(Rect2(Vector2(at.x, at.z) - Vector2.ONE * 0.30, Vector2.ONE * 0.60))
 	_planter(Vector3(28.66, 0, 14.61), 1.08)
-	for x: float in [21.91, 29.08]:
-		for panel: int in 8:
-			var drape: MeshInstance3D = world.box(Vector3(x + (panel * 0.081) * (1.0 if x < 23.0 else -1.0), 2.99 - panel * 0.026, 3.15 + sin(panel * 1.9) * 0.038), Vector3(0.10, 1.59 + panel * 0.054, 0.100), cloth)
-			drape.rotation.z = panel * 0.020
+	var velvet: StandardMaterial3D = world.material(Color("#57252a")).duplicate() as StandardMaterial3D
+	velvet.cull_mode = BaseMaterial3D.CULL_DISABLED
+	velvet.vertex_color_use_as_albedo = true
+	_drape(Vector3(22.02, 3.73, 3.09), 1.0, velvet)
+	_drape(Vector3(29.00, 3.73, 3.09), -1.0, velvet)
+
+
+func _gramophone(at: Vector3) -> void:
+	_desk(at, 1.16, 0.76, 0.87)
+	world.collision(Rect2(Vector2(at.x - 0.59, at.z - 0.38), Vector2(1.18, 0.76)))
+	world.box(at + Vector3.UP * 0.98, Vector3(0.85, 0.15, 0.66), world.oak)
+	world.box(at + Vector3(0, 1.056, 0), Vector3(0.85, 0.024, 0.65), world.bronze)
+	var disk: CylinderMesh = CylinderMesh.new()
+	disk.top_radius = 0.264
+	disk.bottom_radius = 0.264
+	disk.height = 0.022
+	disk.radial_segments = 42
+	record = world.mesh(disk, at + Vector3(-0.09, 1.079, 0.074), drawer_iron)
+	var groove: MeshInstance3D = world.mesh(brass_ring, Vector3.UP * 0.013, world.material(Color("#665654")), record)
+	groove.scale = Vector3(0.475, 0.023, 0.475)
+	world.box(Vector3(0, 0.015, 0), Vector3(0.138, 0.013, 0.129), cloth, record)
+	world.box(Vector3(-0.042, 0.023, 0.012), Vector3(0.050, 0.009, 0.018), world.gilding, record)
+	world.beam(at + Vector3(0.24, 1.10, 0.18), at + Vector3(0.24, 1.165, -0.02), 0.027, world.bronze)
+	world.beam(at + Vector3(0.24, 1.165, -0.02), at + Vector3(0.085, 1.11, 0.12), 0.022, world.gilding)
+	var base: Vector3 = at + Vector3(0.18, 1.060, -0.20)
+	world.beam(base, base + Vector3.UP * 0.25, 0.066, hammered_copper)
+	var horn: SurfaceTool = SurfaceTool.new()
+	horn.begin(Mesh.PRIMITIVE_TRIANGLES)
+	horn.set_smooth_group(0)
+	var lining: SurfaceTool = SurfaceTool.new()
+	lining.begin(Mesh.PRIMITIVE_TRIANGLES)
+	lining.set_smooth_group(0)
+	var rings: PackedVector3Array = PackedVector3Array()
+	var inner_rings: PackedVector3Array = PackedVector3Array()
+	var aim: Vector3 = Vector3(-0.31, 0.37, 0.89).normalized()
+	var side: Vector3 = aim.cross(Vector3.UP).normalized()
+	var up: Vector3 = side.cross(aim).normalized()
+	var origin: Vector3 = base + Vector3.UP * 0.23
+	for row: int in 10:
+		var phase: float = float(row) / 9.0
+		for index: int in 24:
+			var angle: float = float(index) * TAU / 24.0
+			var rim: float = (0.055 + pow(phase, 2.55) * 0.33) * (1.0 + cos(angle * 6.0) * phase * 0.062)
+			var radial: Vector3 = side * cos(angle) + up * sin(angle)
+			var center: Vector3 = origin + aim * (phase * 0.79)
+			rings.append(center + radial * rim)
+			inner_rings.append(center + radial * (rim - 0.016))
+	for row: int in 9:
+		for angle: int in 24:
+			var a: int = row * 24 + angle
+			var b: int = row * 24 + (angle + 1) % 24
+			for index: int in [a, b, a + 24, b, b + 24, a + 24]:
+				horn.add_vertex(rings[index])
+			for index: int in [a, a + 24, b, b, a + 24, b + 24]:
+				lining.add_vertex(inner_rings[index])
+	for index: int in 24:
+		var a: int = 216 + index
+		var b: int = 216 + (index + 1) % 24
+		for vertex: Vector3 in [rings[a], rings[b], inner_rings[a], rings[b], inner_rings[b], inner_rings[a]]:
+			horn.add_vertex(vertex)
+	horn.generate_normals()
+	horn.index()
+	lining.generate_normals()
+	lining.index()
+	var brass: StandardMaterial3D = hammered_copper.duplicate() as StandardMaterial3D
+	brass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	brass.albedo_color = Color("#c18b50")
+	world.mesh(horn.commit(), Vector3.ZERO, brass)
+	var inner_brass: StandardMaterial3D = brass.duplicate() as StandardMaterial3D
+	inner_brass.albedo_color = Color("#704126")
+	inner_brass.roughness = 0.67
+	world.mesh(lining.commit(), Vector3.ZERO, inner_brass)
+	world.glow(at + Vector3(-0.1, 1.50, -0.12), Color("#f0b879"), 0.24, 2.38)
+
+
+func _weapon_stand(at: Vector3) -> void:
+	_desk(at, 1.29, 0.61, 0.88)
+	world.collision(Rect2(Vector2(at.x - 0.67, at.z - 0.33), Vector2(1.34, 0.66)))
+	world.box(at + Vector3(-0.28, 0.98, 0.02), Vector3(0.28, 0.07, 0.26), world.edge_stone)
+	var grip: Vector3 = at + Vector3(-0.53, 1.01, 0.24)
+	var tip: Vector3 = at + Vector3(0.51, 1.04, -0.18)
+	world.beam(grip, tip, 0.036, world.bronze)
+	var blade: MeshInstance3D = world.box(tip + Vector3(-0.07, 0.001, -0.053), Vector3(0.27, 0.038, 0.126), drawer_iron)
+	blade.rotation.y = 0.38
+
+
+func _drape(at: Vector3, side: float, velvet: Material) -> void:
+	const FOLDS: int = 26
+	const ROWS: int = 12
+	var folds: SurfaceTool = SurfaceTool.new()
+	folds.begin(Mesh.PRIMITIVE_TRIANGLES)
+	folds.set_smooth_group(0)
+	var point_grid: PackedVector3Array = PackedVector3Array()
+	var colors: PackedColorArray = PackedColorArray()
+	for row: int in ROWS + 1:
+		var fall: float = float(row) / ROWS
+		var gather: float = exp(-pow((fall - 0.55) * 4.9, 2.0))
+		for column: int in FOLDS + 1:
+			var across: float = float(column) / FOLDS
+			var pleat: float = cos(across * TAU * 5.0 + fall * 0.7)
+			var span: float = 0.91 - gather * 0.62
+			var x: float = (across - 0.5) * span + side * (0.32 - gather * 0.29)
+			point_grid.append(Vector3(x, -fall * 2.65 + pleat * 0.040 * fall, pleat * (0.068 - gather * 0.040) + gather * 0.062))
+			var shadow: float = 0.75 + pleat * 0.23 + across * 0.17
+			colors.append(Color(shadow, shadow, shadow))
+	for row: int in ROWS:
+		for column: int in FOLDS:
+			var a: int = row * (FOLDS + 1) + column
+			var next: int = a + FOLDS + 1
+			for index: int in [a, a + 1, next, next, a + 1, next + 1]:
+				folds.set_color(colors[index])
+				folds.add_vertex(point_grid[index])
+	folds.index()
+	folds.generate_normals()
+	world.mesh(folds.commit(), at, velvet)
+	var tie: Vector3 = at + Vector3(side * 0.03, -1.45, 0.11)
+	world.beam(tie - Vector3.RIGHT * 0.15, tie + Vector3.RIGHT * 0.15, 0.022, world.gilding)
+	for direction: float in [-1, 1]:
+		world.beam(tie + Vector3(direction * 0.09, 0, 0), tie + Vector3(direction * 0.17, -0.22, 0.025), 0.013, world.gilding)
+
+
+func _copper_still(at: Vector3) -> void:
+	world.box(at, Vector3(0.83, 0.072, 0.46), drawer_iron)
+	var kettle: MeshInstance3D = world.mesh(sphere, at + Vector3.UP * 0.39, hammered_copper)
+	kettle.scale = Vector3(0.77, 0.71, 0.65)
+	var seam: MeshInstance3D = world.mesh(brass_ring, at + Vector3.UP * 0.38, world.bronze)
+	seam.scale = Vector3(0.78, 0.36, 0.68)
+	var cap: MeshInstance3D = world.mesh(sphere, at + Vector3.UP * 0.71, hammered_copper)
+	cap.scale = Vector3(0.47, 0.19, 0.44)
+	var pipe: Array[Vector3] = [
+		Vector3(0.0, 0.76, 0), Vector3(0.0, 1.21, 0), Vector3(0.067, 1.35, 0),
+		Vector3(0.20, 1.39, -0.01), Vector3(0.69, 1.39, -0.01), Vector3(0.80, 1.31, -0.01),
+		Vector3(0.84, 1.18, 0), Vector3(0.84, 0.48, 0),
+	]
+	for index: int in range(1, pipe.size()):
+		world.beam(at + pipe[index - 1], at + pipe[index], 0.038, hammered_copper)
+	for offset: Vector3 in [Vector3(0.0, 0.82, 0), Vector3(0.84, 1.10, 0)]:
+		world.beam(at + offset, at + offset + Vector3.UP * 0.042, 0.048, world.gilding)
+	_bottle(at + Vector3(0.84, 0.012, 0), 0.47, glass_green)
+	world.glow(at + Vector3(-0.2, 1.13, 0.73), Color("#ffb474"), 0.45, 2.9)
+
+
+func _open_book(at: Vector3) -> void:
+	var leather: Material = world.material(Color("#4b2d25"))
+	var vellum: Material = world.material(Color("#bba078"))
+	var ink: Material = world.material(Color("#715540"))
+	world.box(at, Vector3(0.62, 0.051, 0.36), leather)
+	for side: float in [-1, 1]:
+		var page: Node3D = Node3D.new()
+		page.position = at + Vector3(side * 0.143, 0.042, 0.0)
+		page.rotation.z = -side * 0.12
+		world.terrain.add_child(page)
+		world.box(Vector3.ZERO, Vector3(0.282, 0.036, 0.32), vellum, page)
+		for row: int in 5:
+			world.box(Vector3(0.0, 0.020, 0.102 - row * 0.043), Vector3(0.16 + 0.014 * float(row % 3), 0.004, 0.009), ink, page)
 
 
 func _rug(at: Vector3, size: Vector2, tone: Color) -> void:
@@ -326,6 +490,7 @@ func _retort(at: Vector3) -> void:
 
 
 func _candles(at: Vector3, count: int) -> void:
+	world.halo(at + Vector3.UP * 0.17, 1.42)
 	for index: int in count:
 		var offset: Vector3 = Vector3(float(index) * 0.098 - 0.12, 0, sin(float(index) * 1.73) * 0.071)
 		var height: float = 0.10 + float(index % 3) * 0.047
