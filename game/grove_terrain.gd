@@ -1,14 +1,22 @@
 extends Node3D
 
+const GroveLife = preload("res://game/grove_life.gd")
 const TRAILS: Texture2D = preload("res://art/environment/grove/terrain/trail-mask.png")
 const TERRAIN_SIZE: Vector2 = Vector2(49.28, 27.72)
 const MOSS_COLOR: Color = Color("#52634d")
 const FERN_COLOR: Color = Color("#31534c")
 
+var cover: ShaderMaterial = ShaderMaterial.new()
+var grass_wind: ShaderMaterial = ShaderMaterial.new()
+var life: GroveLife
+var restored: float = 0.0
+var step_at: Vector2 = Vector2(-100.0, -100.0)
+var age: float = 1.0
+
 
 func setup(map_model: Node3D, altar: Vector2, garden: Vector2, portal: Vector2, roots: Vector2, channel: Rect2, clearings: Array[Rect2], crossings: Array[Rect2]) -> void:
 	var origin: Vector3 = map_model.global_position
-	var cover: ShaderMaterial = ShaderMaterial.new()
+	grass_wind.shader = preload("res://game/grove_grass.gdshader")
 	cover.shader = preload("res://game/grove_terrain.gdshader")
 	cover.set_shader_parameter("trail_mask", TRAILS)
 	cover.set_shader_parameter("silt", preload("res://art/environment/waterworks/materials/floodplain-silt.png"))
@@ -29,6 +37,23 @@ func setup(map_model: Node3D, altar: Vector2, garden: Vector2, portal: Vector2, 
 	if plaza != null:
 		plaza.hide()
 	_add_grass(origin, channel, clearings, map_model, crossings)
+	life = GroveLife.new()
+	add_child(life)
+	life.setup(altar, garden, portal, roots)
+
+
+func sync(hero: Vector3, remaining: Array[int], altar: bool, portal: bool, delta: float) -> void:
+	var at: Vector2 = Vector2(hero.x, hero.z)
+	restored = minf(1.0, restored + delta * 0.48) if altar and remaining.max() == -1 else 0.0
+	age += delta
+	if at.distance_squared_to(step_at) > 0.21:
+		step_at = at
+		age = 0.0
+	cover.set_shader_parameter("footstep", Vector3(step_at.x, step_at.y, minf(age, 1.0)))
+	grass_wind.set_shader_parameter("hero", at)
+	life.sync(at, remaining, altar, portal, delta)
+	cover.set_shader_parameter("progress", Vector4(life.gold, life.cured, restored, life.gateway))
+	cover.set_shader_parameter("drained", life.drained)
 
 
 func _contact_shade(model: Node3D, origin: Vector3) -> ImageTexture:
@@ -91,9 +116,43 @@ func _add_grass(origin: Vector3, channel: Rect2, clearings: Array[Rect2], model:
 				var scale_factor: float = random.randf_range(0.7, 1.4)
 				ferns.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3.ONE * scale_factor), spot))
 				fern_colors.append(Color("#311c22") if clump == 1 or (planter and clump % 4 == 0) else Color("#1c2a23").lerp(Color("#364430"), random.randf()))
+	_add_litter(origin, atlas, random, channel)
 	_add_banks(origin, channel, random, points, colors, crossings)
 	_scatter(_grass_mesh(false), points, colors)
 	_scatter(_grass_mesh(true), ferns, fern_colors)
+
+
+func _add_litter(origin: Vector3, atlas: Image, random: RandomNumberGenerator, channel: Rect2) -> void:
+	var blade: SurfaceTool = SurfaceTool.new()
+	blade.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i: int in 6:
+		var angle: float = random.randf() * TAU
+		var axis: Vector3 = Vector3(cos(angle), 0.0, sin(angle))
+		var across: Vector3 = axis.cross(Vector3.UP) * 0.041
+		var start: Vector3 = axis * random.randf_range(0.01, 0.23)
+		var mid: Vector3 = start + axis * 0.057
+		var tip: Vector3 = start + axis * 0.143 + Vector3.UP * 0.012
+		for vertex: Vector3 in [start, mid + across, tip, tip, mid - across, start]:
+			blade.set_normal(Vector3.UP)
+			blade.add_vertex(vertex)
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.vertex_color_use_as_albedo = true
+	blade.set_material(material)
+	var places: Array[Transform3D] = []
+	var palette: PackedColorArray = []
+	for i: int in 2430:
+		var uv: Vector2 = Vector2(random.randf(), random.randf())
+		var route: float = atlas.get_pixelv(Vector2i(uv * Vector2(atlas.get_size() - Vector2i.ONE))).r
+		if (route < 0.02 or route > 0.83) and i % 11 != 0:
+			continue
+		var at: Vector2 = Vector2(origin.x, origin.z) + (uv - Vector2.ONE * 0.5) * TERRAIN_SIZE
+		if channel.has_point(at):
+			continue
+		var size: float = random.randf_range(0.41, 0.89)
+		places.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3.ONE * size), Vector3(at.x, 0.009, at.y)))
+		palette.append(Color("#70473c").lerp(Color("#af7045"), random.randf()))
+	_scatter(blade.commit(), places, palette)
 
 
 func _add_banks(origin: Vector3, channel: Rect2, random: RandomNumberGenerator, reeds: Array[Transform3D], colors: PackedColorArray, crossings: Array[Rect2]) -> void:
@@ -142,18 +201,26 @@ func _add_banks(origin: Vector3, channel: Rect2, random: RandomNumberGenerator, 
 
 
 func _scatter(geometry: Mesh, points: Array[Transform3D], colors: PackedColorArray) -> void:
-	var grass: MultiMesh = MultiMesh.new()
-	grass.transform_format = MultiMesh.TRANSFORM_3D
-	grass.use_colors = true
-	grass.mesh = geometry
-	grass.instance_count = points.size()
+	var groups: Dictionary[Vector2i, Array] = {}
 	for index: int in points.size():
-		grass.set_instance_transform(index, points[index])
-		grass.set_instance_color(index, colors[index])
-	var instance: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	instance.multimesh = grass
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(instance)
+		var at: Vector3 = points[index].origin
+		var cell: Vector2i = Vector2i(floori(at.x / 9.0), floori(at.z / 9.0))
+		if not groups.has(cell):
+			groups[cell] = []
+		groups[cell].append(index)
+	for indices: Array in groups.values():
+		var grass: MultiMesh = MultiMesh.new()
+		grass.transform_format = MultiMesh.TRANSFORM_3D
+		grass.use_colors = true
+		grass.mesh = geometry
+		grass.instance_count = indices.size()
+		for i: int in indices.size():
+			grass.set_instance_transform(i, points[indices[i]])
+			grass.set_instance_color(i, colors[indices[i]])
+		var instance: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		instance.multimesh = grass
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(instance)
 
 
 func _grass_mesh(fern: bool) -> ArrayMesh:
@@ -192,8 +259,5 @@ func _grass_mesh(fern: bool) -> ArrayMesh:
 			for vertex: Vector3 in vertices:
 				blade.set_normal(Vector3.UP)
 				blade.add_vertex(vertex)
-	var material: StandardMaterial3D = StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	blade.set_material(material)
+	blade.set_material(grass_wind)
 	return blade.commit()

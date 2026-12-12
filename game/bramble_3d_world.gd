@@ -29,6 +29,7 @@ const ARCADE_BAY: PackedScene = preload("res://art/environment/throne/architectu
 const THRONE_HALL: PackedScene = preload("res://art/environment/throne/scenes/throne-hall.glb")
 const GroveCaptureVisuals = preload("res://game/grove_capture_visuals.gd")
 const GroveTerrain = preload("res://game/grove_terrain.gd")
+const ThroneCourt = preload("res://game/throne_court.gd")
 const GroveTrees = preload("res://game/grove_trees.gd")
 const ROOT_BARREL: PackedScene = preload("res://art/environment/grove/roots/barrel-body.glb")
 const ROOT_LID: PackedScene = preload("res://art/environment/grove/roots/barrel-plain-lid.glb")
@@ -58,6 +59,7 @@ static var portal_field_scene: PackedScene
 
 var trunk_circles: Array[Vector3] = []
 var grove_walls: Array[Rect2] = GroveMap.river_obstacles()
+var grove_terrain: GroveTerrain
 var capture_visuals: GroveCaptureVisuals
 var greenhouse_floor_height: float = 0.02
 var barrel_models: Dictionary[Vector2, Node3D] = {}
@@ -110,13 +112,13 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 	lighting.environment.background_mode = Environment.BG_COLOR
 	lighting.environment.background_color = Color("#121822")
 	lighting.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	lighting.environment.ambient_light_color = Color("#a3b3c9")
+	lighting.environment.ambient_light_color = Color("#a8bcd4")
 	lighting.environment.ambient_light_energy = 0.58
 	add_child(lighting)
 	var key_light: DirectionalLight3D = DirectionalLight3D.new()
 	world_key = key_light
 	key_light.rotation_degrees = Vector3(-53.0, -40.0, 0.0)
-	key_light.light_color = Color("#d2dfec")
+	key_light.light_color = Color("#c3dbf2")
 	key_light.light_energy = 0.92
 	key_light.shadow_enabled = true
 	key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -174,6 +176,7 @@ func _build_imported_grove() -> bool:
 	))
 	_setup_grove_landmarks(map_model)
 	var terrain: GroveTerrain = GroveTerrain.new()
+	grove_terrain = terrain
 	grove_3d.add_child(terrain)
 	var crossings: Array[Rect2] = []
 	for bridge: Rect2 in GroveMap.BRIDGES:
@@ -234,6 +237,7 @@ func _install_grove_sculptures(model: Node3D) -> void:
 	if stump != null:
 		var trunk: MeshInstance3D = _replace_sculpture(stump, preload("res://art/environment/grove/roots/hollow-stump.res"), "Hollow stump")
 		trunk.rotation.y = -stump.rotation.y
+		trunk.scale.y = 1.35
 		_register_trunk(trunk, 0.77)
 		var branches: Array[Vector2] = [
 			Vector2(-1.7, 0.84), Vector2(1.56, -0.6), Vector2(1.92, 0.98),
@@ -474,6 +478,11 @@ func _build_throne(center: Vector2, radius: float, safe_radius: float, pillars: 
 		var point: Vector2 = pillars[index]
 		var mount: Marker3D = _add_marker(throne_mounts, "Pillar%d" % (index + 1), ground_point(point, -0.021))
 		_build_throne_pillar(mount, center.direction_to(point))
+	if static_cover != null:
+		var court: ThroneCourt = ThroneCourt.new()
+		court.position = ground_point(center)
+		throne_3d.add_child(court)
+		court.dress(hall, pillar_visuals)
 	_build_thorn_floor(center, safe_radius, radius)
 
 
@@ -503,6 +512,7 @@ func _build_conservatory(center: Vector2, radius: float, hall: Node3D) -> void:
 	var painted: StandardMaterial3D = StandardMaterial3D.new()
 	painted.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	painted.albedo_texture = preload("res://art/environment/throne/backdrop/conservatory.webp")
+	painted.albedo_color = Color("#d0bcca")
 	quad.material = painted
 	plate.mesh = quad
 	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -517,18 +527,18 @@ func _build_conservatory(center: Vector2, radius: float, hall: Node3D) -> void:
 	throne_3d.add_child(sunlight)
 	sunlight.position = ground_point(center + Vector2(18, -415), 7.8)
 	sunlight.look_at(ground_point(center + Vector2(0, -235)), Vector3.UP)
-	sunlight.light_color = Color("#ffc0a2")
-	sunlight.light_energy = 4.1
+	sunlight.light_color = Color("#ff9d99")
+	sunlight.light_energy = 3.32
 	sunlight.spot_range = 22.0
 	sunlight.spot_angle = 47.0
 	sunlight.spot_attenuation = 0.8
-	_add_candle_light(ground_point(center + Vector2(0, -422), 3.40), 4.5, 9.2)
+	_add_candle_light(ground_point(center + Vector2(0, -422), 3.40), 5.2, 8.4)
 	for side: float in [-1.0, 1.0]:
 		if imported_hall:
-			for degrees: float in [48.0, 111.0]:
+			for degrees: float in [46.0, 81.0, 118.0, 150.0]:
 				var angle: float = deg_to_rad(degrees) * side
 				var rim: Vector2 = center + Vector2(sin(angle), -cos(angle)) * (radius - 15.0)
-				_add_candle_light(ground_point(rim, 0.72), 1.36, 4.4)
+				_add_candle_light(ground_point(rim, 0.91), 2.32, 4.6)
 		for i: int in (0 if imported_hall else 3):
 			var angle: float = side * (0.50 + i * 0.30)
 			var radial: Vector2 = Vector2(sin(angle), -cos(angle))
@@ -567,7 +577,7 @@ func _build_throne_ground(center: Vector2, radius: float, backdrop: Node3D, back
 		var color: Color = Color("#544944").lerp(Color("#3d4739"), distance / 3.0)
 		add_prop(throne_3d, box_mesh, ground_point(step, -0.15 - distance * 0.035), Vector3(2.6 + distance * 0.16, 0.22, 0.44), color)
 	for side: float in [-1.0, 1.0]:
-		for index: int in 5:
+		for index: int in (0 if imported_hall else 5):
 			var angle: float = side * (0.25 + float(index) * 0.19)
 			var radial: Vector2 = Vector2(sin(angle), cos(angle))
 			var edge: Vector2 = center + radial * (radius + 18.0 + 29.0 * sin(float(index) * 6.8))
@@ -601,7 +611,7 @@ func _finish_imported_hall(hall: Node3D, center: Vector2) -> void:
 		var marble: Dictionary[Color, ShaderMaterial] = {}
 		for node: Node in floor.find_children("*", "MeshInstance3D", true, false):
 			var tile: MeshInstance3D = node as MeshInstance3D
-			if not String(tile.name).begins_with("Arena Stone") and not String(tile.name).begins_with("Arena_Stone"):
+			if not String(tile.name).begins_with("Curved Slate Slab") and not String(tile.name).begins_with("Octagon Medallion"):
 				continue
 			for index: int in tile.mesh.get_surface_count():
 				var stone: StandardMaterial3D = tile.get_active_material(index) as StandardMaterial3D
@@ -612,6 +622,7 @@ func _finish_imported_hall(hall: Node3D, center: Vector2) -> void:
 					var surface: ShaderMaterial = ShaderMaterial.new()
 					surface.shader = preload("res://game/throne_marble.gdshader")
 					surface.set_shader_parameter("stone_color", color)
+					surface.set_shader_parameter("slate", preload("res://art/environment/refuge/canal-bank-schist.png"))
 					surface.set_shader_parameter("arena_center", center * WORLD_SCALE)
 					marble[color] = surface
 				tile.set_surface_override_material(index, marble[color])
@@ -1115,10 +1126,10 @@ func update_stage(in_throne: bool, portal_open: bool, pillar_health: Array[int],
 	portal_light.visible = portal_open
 	if in_throne != throne_lighting:
 		throne_lighting = in_throne
-		world_environment.environment.ambient_light_color = Color("#a3a1c8") if in_throne else Color("#a3b3c9")
+		world_environment.environment.ambient_light_color = Color("#a3a1c8") if in_throne else Color("#a8bcd4")
 		world_environment.environment.ambient_light_energy = 0.45 if in_throne else 0.58
-		world_key.light_color = Color("#b7c7e0") if in_throne else Color("#d2dfec")
-		world_key.light_energy = 0.68 if in_throne else 0.92
+		world_key.light_color = Color("#e2d7ee") if in_throne else Color("#c3dbf2")
+		world_key.light_energy = 0.82 if in_throne else 0.92
 		world_key.shadow_enabled = not in_throne
 	if grove_river != null:
 		grove_river.active = not in_throne

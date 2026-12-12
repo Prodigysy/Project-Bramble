@@ -1,6 +1,9 @@
 extends Node3D
 
 const BANK_SHADER: Shader = preload("res://game/waterworks_bank.gdshader")
+const BRACKEN: Mesh = preload("res://art/environment/waterworks/bracken.res")
+const TREES: Array[Mesh] = [preload("res://art/environment/waterworks/canopy-0.res"), preload("res://art/environment/waterworks/canopy-1.res")]
+const ARCADE: Mesh = preload("res://art/environment/waterworks/canal-arcade.res")
 const WATER: int = 0
 const SILT: int = 2
 const TIMBER: int = 3
@@ -110,6 +113,120 @@ func build(grid: PackedByteArray, size: Vector2i, cell_scale: float, silt: Textu
 						_edge(bank, reeds, Vector2(first_corner) * cell_scale, Vector2(last_corner) * cell_scale, first, last, direction, surface == SILT)
 			_finish(bank)
 			_finish(reeds)
+	_riverside(grid, size, cell_scale)
+
+
+func _riverside(grid: PackedByteArray, size: Vector2i, cell_scale: float) -> void:
+	var batches: Dictionary[Vector2i, Dictionary] = {}
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 71751
+	if rock_meshes.is_empty():
+		for variant: int in 4:
+			rock_meshes.append(_make_rock(float(variant) * 1.73))
+	for z: int in size.y:
+		for x: int in size.x:
+			var cell: Vector2i = Vector2i(x, z)
+			var ground: int = _at(grid, size, cell)
+			if ground == WATER or ground == TIMBER:
+				continue
+			for step: Vector2i in ADJACENT:
+				if _at(grid, size, cell + step) != WATER:
+					continue
+				var outward: Vector3 = Vector3(step.x, 0, step.y)
+				var along: Vector3 = outward.cross(Vector3.UP)
+				var edge: Vector3 = (Vector3(x + 0.5, 0, z + 0.5) + outward * 0.5) * cell_scale
+				if absf(edge.x - 95.0) < 6.0 and absf(edge.z - 44.0) < 5.2:
+					continue
+				var pool: bool = edge.x >= 64.0 and edge.x <= 88.0 and edge.z >= 58.0 and edge.z <= 70.0
+				var outer: bool = edge.z <= 20 or edge.z >= 68 or edge.x <= 20 or edge.x >= 124 or (edge.x >= 98 and edge.z >= 64)
+				if edge.x > 91 and edge.x < 99 and edge.z > 18 and edge.z < 65:
+					outer = false
+				var open_bank: bool = true
+				for check: int in [2, 3]:
+					if _at(grid, size, cell + step * check) != WATER:
+						open_bank = false
+				for j: int in 2:
+					var root: Vector3 = edge + along * rng.randf_range(-0.88, 0.88)
+					var width: float = rng.randf_range(0.52, 1.5)
+					var tall: float = rng.randf_range(0.66, 1.18) if not pool else rng.randf_range(0.48, 0.79)
+					var rock: Vector3 = root + outward * rng.randf_range(0.43, 0.93) - Vector3.UP * 0.75
+					_place(batches, rock_meshes[rng.randi_range(0, 3)], rock, Vector3(width, tall, width * 0.93), rng.randf() * TAU)
+					if rng.randf() < 0.71:
+						_place(batches, BRACKEN, root - outward * 0.11, Vector3.ONE * rng.randf_range(0.43, 0.94), rng.randf() * TAU)
+				if pool or not open_bank or not outer:
+					continue
+				var ridge: Vector3 = edge + outward * rng.randf_range(2.65, 3.25)
+				var clear: bool = true
+				for corner: Vector2i in [Vector2i(-1, -1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(1, 1)]:
+					if _at(grid, size, cell + step * 2 + corner) != WATER:
+						clear = false
+				if not clear:
+					continue
+				var height: float = rng.randf_range(1.48, 2.26)
+				_place(batches, rock_meshes[rng.randi_range(0, 3)], ridge - Vector3.UP * 1.09, Vector3(rng.randf_range(3.55,5.08), height, rng.randf_range(3.33,4.87)), rng.randf() * TAU)
+				if (x + z) % 2 == 0:
+					var spread: float = rng.randf_range(0.83, 1.37)
+					if step.y > 0:
+						spread *= 0.6
+					_place(batches, TREES[rng.randi_range(0, 1)], ridge + Vector3.UP * (height - 1.36), Vector3.ONE * spread, rng.randf() * TAU)
+					_place(batches, BRACKEN, ridge + Vector3.UP * (height - 1.13), Vector3.ONE * 1.45, rng.randf() * TAU)
+				if (x + z) % 3 == 0 and _at(grid, size, cell + step * 4) == WATER and _at(grid, size, cell + step * 5) == WATER:
+					var far: Vector3 = ridge + outward * 4.1 + along * rng.randf_range(-1.3, 1.3)
+					_place(batches, rock_meshes[2], far - Vector3.UP * 1.4, Vector3(8.5, 2.3, 7.8), rng.randf() * TAU)
+					_place(batches, TREES[0], far + Vector3.UP * 0.6, Vector3.ONE * rng.randf_range(1.38, 1.81), rng.randf() * TAU)
+	var galleries: Array[Vector4] = [
+		Vector4(24, 5.85, 12, 0), Vector4(74, 11.84, 2, 0), Vector4(86, 11.84, 2, 0),
+		Vector4(98, 19.83, 2, 0), Vector4(120, 19.83, 2, 0), Vector4(126.31, 20, 14, 1),
+		Vector4(3.84, 34, 6, 1), Vector4(15.71, 48, 4, 1), Vector4(19.8, 60, 3, 1),
+		Vector4(97.73, 24, 5, 1), Vector4(97.73, 48, 5, 1),
+		Vector4(34.5, 40.33, 5, 0), Vector4(49, 38.41, 3, 0),
+		Vector4(62.1, 19.72, 3, 0), Vector4(68.08, 27.61, 3, 0),
+	]
+	for run: Vector4 in galleries:
+		for i: int in int(run.z):
+			var distance: float = 1.5 + i * 3.0
+			var at: Vector3 = Vector3(run.x + distance * (1.0 - run.w), -0.07, run.y + distance * run.w)
+			var axis: Vector3 = Vector3(1.0 - run.w, 0, run.w)
+			var blocked: bool = false
+			for end: float in [-1.48, 0.0, 1.48]:
+				var foot: Vector3 = at + axis * end
+				if _at(grid, size, Vector2i(floori(foot.x / cell_scale), floori(foot.z / cell_scale))) != WATER:
+					blocked = true
+			if blocked:
+				continue
+			_place(batches, ARCADE, at, Vector3(1.0, rng.randf_range(0.72, 0.85) if run.y < 38.0 or run.w > 0 else 0.39, 1.0), run.w * PI * 0.5)
+	for focus: Vector2 in [Vector2(34.7, 56.0), Vector2(48.15, 62.65), Vector2(83.62, 18.18), Vector2(40.44, 27.1)]:
+		for i: int in 13:
+			var offset: Vector2 = Vector2.from_angle(2.4 * i) * rng.randf_range(0.65, 1.0)
+			offset *= Vector2(3.35, 1.63) if focus.x < 45 else Vector2(1.63, 0.98)
+			var pos: Vector3 = Vector3(focus.x + offset.x, 0, focus.y + offset.y)
+			_place(batches, BRACKEN, pos, Vector3.ONE * rng.randf_range(0.38, 0.84), rng.randf() * TAU)
+			_place(batches, rock_meshes[i % 4], pos - Vector3.UP * 0.15, Vector3(0.56, 0.23, 0.42), rng.randf() * TAU)
+	var cliff: ShaderMaterial = bank_material.duplicate() as ShaderMaterial
+	cliff.set_shader_parameter("slate", preload("res://art/environment/refuge/canal-bank-schist.png"))
+	cliff.set_shader_parameter("silt", preload("res://art/environment/refuge/canal-bank-schist.png"))
+	for group: Dictionary in batches.values():
+		for geometry: Mesh in group:
+			var placements: Array = group[geometry]
+			var batch: MultiMesh = MultiMesh.new()
+			batch.transform_format = MultiMesh.TRANSFORM_3D
+			batch.mesh = geometry
+			batch.instance_count = placements.size()
+			for index: int in placements.size():
+				batch.set_instance_transform(index, placements[index])
+			var cluster: MultiMeshInstance3D = MultiMeshInstance3D.new()
+			cluster.multimesh = batch
+			if rock_meshes.has(geometry):
+				cluster.material_override = cliff
+			cluster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(cluster)
+
+
+func _place(batches: Dictionary[Vector2i, Dictionary], geometry: Mesh, point: Vector3, size: Vector3, yaw: float) -> void:
+	var sector: Vector2i = Vector2i(floori(point.x / 16.0), floori(point.z / 16.0))
+	var group: Dictionary = batches.get_or_add(sector, {})
+	var placements: Array = group.get_or_add(geometry, [])
+	placements.append(Transform3D(Basis(Vector3.UP, yaw).scaled_local(size), point))
 
 
 func _at(grid: PackedByteArray, size: Vector2i, point: Vector2i) -> int:

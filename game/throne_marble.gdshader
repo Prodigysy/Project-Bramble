@@ -2,6 +2,7 @@ shader_type spatial;
 
 uniform vec4 stone_color : source_color;
 uniform vec2 arena_center;
+uniform sampler2D slate : source_color, repeat_enable, filter_linear_mipmap;
 varying vec2 world_xz;
 
 float grain_at(vec2 point) {
@@ -28,10 +29,19 @@ void fragment() {
 	float wear = wear_at(p * 3.8) * 0.66 + wear_at(p * 13.0) * 0.34;
 	float vein = pow(max(swirl, 0.0), 19.0) * (0.035 + wear * 0.09);
 	float fleck = smoothstep(0.60, 0.78, wear) * smoothstep(0.58, 0.92, grain);
-	float contact = length(abs(p) - vec2(3.36, 2.78));
-	float perimeter = 1.0 - smoothstep(7.7, 9.0, length(p));
-	float shadow = mix(0.52, 1.0, smoothstep(0.36, 1.18, contact)) * mix(0.73, 1.0, perimeter);
-	vec3 rose = stone_color.rgb * vec3(1.09, 0.76, 0.92);
-	ALBEDO = rose * (0.83 + 0.18 * wear + 0.08 * grain + vein - fleck * 0.14) * shadow;
-	ROUGHNESS = mix(0.64, 0.88, wear);
+	vec2 offset = abs(p) - vec2(3.36, 2.78);
+	float contact = length(offset);
+	float cast = length(vec2(offset.x * 1.45, (p.y - sign(p.y) * 2.78 - 0.54) * 0.65));
+	float rim = smoothstep(6.7, 9.0, length(p));
+	float shadow = (0.24 + 0.76 * smoothstep(0.38, 1.19, contact)) * (0.63 + 0.37 * smoothstep(0.2, 1.68, cast));
+	vec3 grain_color = texture(slate, p * vec2(0.127, 0.154) + wear * 0.019).rgb;
+	vec3 stone = mix(stone_color.rgb, vec3(0.303, 0.265, 0.297), 0.47);
+	float facet = smoothstep(0.14, 0.66, grain_color.g);
+	float aperture = abs(fract((p.x + 0.18 * p.y) * 0.53 + 0.5) - 0.5);
+	float rays = (1.0 - smoothstep(0.23, 0.45, aperture)) * (1.0 - smoothstep(1.7, 4.1, abs(p.x + p.y * 0.18)));
+	float reflection = rays * (1.0 - smoothstep(-8.1, 0.9, p.y)) * (0.35 + wear * 0.61);
+	ALBEDO = stone * vec3(1.05, 0.95, 1.02) * (0.59 + facet * 0.25 + 0.21 * wear + 0.11 * grain + vein - fleck * 0.14) * shadow * (1.0 - rim * 0.29);
+	EMISSION = vec3(0.185, 0.058, 0.081) * reflection * shadow;
+	ROUGHNESS = mix(0.37, 0.67, wear);
+	SPECULAR = 0.34;
 }

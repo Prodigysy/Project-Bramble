@@ -1,6 +1,7 @@
 shader_type spatial;
 
 uniform vec4 tone : source_color = vec4(0.32, 0.29, 0.25, 1.0);
+uniform sampler2D occlusion : filter_linear, repeat_disable;
 uniform bool timber = false;
 uniform bool textured_timber = false;
 uniform sampler2D surface_detail : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -86,6 +87,12 @@ void fragment() {
 		relief = height * 0.029 + erosion * 0.003;
 		ROUGHNESS = 0.86 - 0.32 * damp;
 	}
+	float contact = texture(occlusion, p / vec2(32.0, 24.0)).r;
+	ALBEDO *= 1.0 - 0.43 * contact;
+	vec2 glass = vec2(p.x - 15.1 - (p.y - 5.0) * 0.51, p.y - 4.0);
+	float light = (1.0 - smoothstep(0.13, 1.0, length(glass / vec2(6.7, 7.3)))) * smoothstep(0.0, 1.1, glass.y);
+	float bars = smoothstep(0.01, 0.16, abs(fract(glass.x / 1.1) - 0.5));
+	EMISSION = ALBEDO * vec3(0.053, 0.105, 0.17) * light * (0.32 + bars * 0.68);
 	vec3 screen_x = dFdx(VERTEX);
 	vec3 screen_y = dFdy(VERTEX);
 	vec3 tangent = cross(screen_y, NORMAL);

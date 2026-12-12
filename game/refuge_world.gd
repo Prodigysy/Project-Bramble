@@ -11,8 +11,10 @@ const Stonework = preload("res://game/refuge_stonework.gd")
 const FOLIAGE: Shader = preload("res://game/refuge_foliage.gdshader")
 const CANAL: Shader = preload("res://game/refuge_canal.gdshader")
 const LANTERN: PackedScene = preload("res://art/environment/waterworks/iron-lantern.glb")
-const ROOTS: PackedScene = preload("res://art/environment/grove/roots/roots-fork.glb")
-const TREELINE: PackedScene = preload("res://art/environment/grove/forest/quaternius-dead-trees.glb")
+const MAPLES: Array[Mesh] = [
+	preload("res://art/environment/refuge/canal-maple-0.res"),
+	preload("res://art/environment/refuge/canal-maple-1.res"),
+]
 const FittedModel = preload("res://game/fitted_model.gd")
 const WaterworksWater = preload("res://game/waterworks_water.gd")
 
@@ -162,24 +164,27 @@ func _lighting() -> void:
 	atmosphere.background_mode = Environment.BG_COLOR
 	atmosphere.background_color = Color("#101d24")
 	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	atmosphere.ambient_light_color = Color("#bbadb1")
-	atmosphere.ambient_light_energy = 0.53
+	atmosphere.ambient_light_color = Color("#9daec6")
+	atmosphere.ambient_light_energy = 0.36
 	environment.environment = atmosphere
 	add_child(environment)
 	var dusk: DirectionalLight3D = DirectionalLight3D.new()
-	dusk.rotation_degrees = Vector3(-65, 156, 0)
-	dusk.light_color = Color("#a5c1e3")
-	dusk.light_energy = 0.43
-	dusk.shadow_opacity = 0.58
+	dusk.rotation_degrees = Vector3(-53, 144, 0)
+	dusk.light_color = Color("#9dc8ef")
+	dusk.light_energy = 0.39
+	dusk.shadow_opacity = 0.66
 	dusk.shadow_enabled = true
 	dusk.directional_shadow_max_distance = 63.0
 	add_child(dusk)
-	glow(Vector3(3.82, 3.05, 3.8), Color("#ffb870"), 2.56, 6.8, true)
+	glow(Vector3(3.82, 3.05, 3.8), Color("#ffc488"), 2.92, 6.8, true)
 	glow(Vector3(3.35, 2.85, 16.7), Color("#ffb779"), 1.73, 6.4)
-	glow(Vector3(15.1, 2.25, 5.55), Color("#ffb160"), 1.86, 4.8)
-	glow(Vector3(24.2, 3.15, 5.45), Color("#ffcb8f"), 2.61, 8.6, true)
-	glow(Vector3(27.7, 2.35, 12.35), Color("#ffd08a"), 1.74, 6.0)
-	glow(Vector3(15.0, 2.6, 13.0), Color("#ffcf99"), 0.66, 9.0)
+	glow(Vector3(15.1, 2.25, 5.55), Color("#ffb061"), 2.18, 5.42)
+	glow(Vector3(24.2, 3.15, 5.45), Color("#ffb467"), 1.82, 8.6, true)
+	glow(Vector3(27.7, 2.35, 12.35), Color("#ffbb74"), 1.83, 5.6)
+	glow(Vector3(15.0, 2.6, 13.0), Color("#ffd5a1"), 0.86, 8.1)
+	glow(Vector3(25.47, 3.42, 9.14), Color("#ffddb0"), 2.44, 5.35)
+	glow(Vector3(18.89, 2.07, 6.17), Color("#ffbe75"), 0.88, 3.50)
+	glow(Vector3(4.44, 2.45, 11.13), Color("#ffc183"), 1.23, 5.21)
 
 
 func _fanlight(at: Vector3) -> void:
@@ -241,8 +246,6 @@ func _floors_and_canal() -> void:
 	surface.size = Vector2(112, 90)
 	mesh(surface, Vector3(15.0, WATER_LEVEL, 10.0), water).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_canal_bank(water)
-	for edge: Vector2 in [Vector2(2.35, 17.12), Vector2(28.3, 14.56), Vector2(8.55, 17.0)]:
-		FittedModel.add(terrain, ROOTS, point(edge, -1.27), Vector3(2.3, 1.4, 1.4)).rotation_degrees.z = -21.0
 
 
 func _canal_bank(water: ShaderMaterial) -> void:
@@ -256,7 +259,7 @@ func _canal_bank(water: ShaderMaterial) -> void:
 		var top: float = 2.45 + float(index % 3) * 0.21
 		_retaining_wall(start, finish, top, 3.65, true)
 		for along: float in [0.16, 0.49, 0.84]:
-			var at: Vector2 = start.lerp(finish, along) + inward * (4.36 + rng.randf() * 0.98)
+			var at: Vector2 = start.lerp(finish, along) + inward * (6.7 + rng.randf() * 0.98)
 			_ledge(point(at, top - 2.88), Vector3(rng.randf_range(2.85, 3.96), rng.randf_range(3.21, 4.5), rng.randf_range(2.75, 4.10)), rng)
 	_retaining_wall(Vector2(0.7, 18.45), Vector2(1.66, 18.45), -0.06, 3.28, false)
 	_retaining_wall(Vector2(4.75, 18.45), Vector2(8.43, 18.45), -0.06, 3.28, false)
@@ -267,15 +270,15 @@ func _canal_bank(water: ShaderMaterial) -> void:
 
 	var ledges: Array[Vector3] = [
 		Vector3(-0.54, -2.28, 19.56), Vector3(6.88, -2.24, 19.50),
-		Vector3(11.78, -2.27, 19.30), Vector3(13.45, -2.28, 18.72),
+		Vector3(11.78, -2.27, 18.88), Vector3(13.45, -2.28, 18.72),
 		Vector3(19.98, -2.18, 19.27), Vector3(24.34, -2.18, 16.78),
-		Vector3(28.16, -2.25, 16.14), Vector3(30.98, -2.38, 17.88),
+		Vector3(28.16, -2.43, 16.14), Vector3(30.98, -2.38, 17.88),
 		Vector3(-0.54, -2.15, 5.74), Vector3(-1.03, -2.21, 2.23),
 		Vector3(31.1, -2.25, 7.48), Vector3(30.49, -2.16, 11.23),
 	]
 	var sizes: Array[Vector3] = [
 		Vector3(1.78, 2.28, 1.66), Vector3(1.37, 1.58, 1.29),
-		Vector3(1.81, 2.49, 1.60), Vector3(1.23, 1.49, 1.02),
+		Vector3(1.72, 2.12, 1.34), Vector3(1.23, 1.49, 1.02),
 		Vector3(1.65, 1.69, 1.28), Vector3(1.19, 1.84, 0.93),
 		Vector3(1.68, 2.30, 1.33), Vector3(2.02, 1.75, 1.41),
 		Vector3(1.14, 1.80, 1.86), Vector3(1.52, 2.71, 1.49),
@@ -296,26 +299,27 @@ func _canal_bank(water: ShaderMaterial) -> void:
 		if index % 3 != 0:
 			fern_anchors.append(planted - Vector3.UP * 0.06)
 
-	var trees: Array[Vector3] = [
-		Vector3(-2.2, -0.25, 1.21), Vector3(-1.55, -0.52, -1.35),
-		Vector3(21.8, 2.52, -10.78), Vector3(26.29, 2.64, -9.13),
-		Vector3(31.44, 2.48, -8.57), Vector3(34.15, 2.64, -7.52),
+	var trees: Array[Vector4] = [
+		Vector4(-2.78, -0.29, 1.77, 1.14), Vector4(-2.38, -0.23, 8.86, 0.94),
+		Vector4(32.38, -0.15, 2.71, 1.13), Vector4(32.06, -0.37, 11.71, 0.89),
+		Vector4(22.8, 2.36, -9.34, 1.05), Vector4(30.43, 2.41, -6.68, 0.99),
+		Vector4(32.97, -0.47, 19.59, 0.64), Vector4(-2.23, -0.48, 20.85, 0.62),
 	]
-	var bark: ShaderMaterial = _masonry(Color("#4c4033"))
-	bark.set_shader_parameter("bark", true)
-	var tree_set: Node3D = TREELINE.instantiate() as Node3D
 	for index: int in trees.size():
-		var at: Vector3 = trees[index]
-		var tree_base: Vector3 = _ledge(at + Vector3.DOWN * 1.34, Vector3(2.04, 1.44, 1.84), rng)
-		var model: MeshInstance3D = tree_set.get_child(index % tree_set.get_child_count()).duplicate() as MeshInstance3D
-		model.transform = Transform3D.IDENTITY
-		var tree: Node3D = FittedModel.fit(terrain, model, tree_base - Vector3.UP * 0.22, Vector3(5.3, rng.randf_range(5.6, 8.3), 5.3), true)
-		tree.rotation.y = rng.randf_range(-PI, PI)
-		model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		model.material_override = bark
-		if index < 2:
-			_tree_ivy(model, rng)
-	tree_set.free()
+		var at: Vector4 = trees[index]
+		var base: Vector3 = Vector3(at.x, at.y, at.z)
+		_ledge(base - Vector3.UP * 1.66, Vector3(2.05, 1.79, 2.16), rng)
+		var tree: MeshInstance3D = mesh(MAPLES[index % 2], base - Vector3.UP * 0.25, null)
+		tree.scale = Vector3.ONE * at.w
+		tree.rotation.y = float(index) * 2.47
+		tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i: int in 18:
+		var x: float = 5.68 + float(i) * 1.37
+		var z: float = 18.45 if x < 8.4 else (17.25 if x < 21.6 else 15.55)
+		var at: Vector3 = Vector3(x, -2.40, z + rng.randf_range(0.35, 0.93))
+		var top: Vector3 = _ledge(at, Vector3(rng.randf_range(0.96, 1.71), rng.randf_range(1.13, 1.84), rng.randf_range(0.88, 1.59)), rng)
+		if i % 2 == 0:
+			fern_anchors.append(top - Vector3.UP * 0.065)
 
 	ivy_anchors.append_array([
 		Vector4(1.18, 2.61, 18.77, 1.25), Vector4(1.80, 3.26, 18.48, 0.26), Vector4(6.82, 0.81, 18.72, 1.15),
@@ -329,28 +333,6 @@ func _canal_bank(water: ShaderMaterial) -> void:
 	glow(Vector3(28.2, 1.04, 16.86), Color("#f0af78"), 0.82, 4.7)
 	glow(Vector3(19.1, 1.8, -4.4), Color("#8ab9cb"), 0.79, 10.2)
 	glow(Vector3(27.5, 1.25, -0.5), Color("#a8b7b0"), 0.78, 8.3)
-
-
-func _tree_ivy(tree: MeshInstance3D, rng: RandomNumberGenerator) -> void:
-	var points: PackedVector3Array = tree.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	var bounds: AABB = tree.get_aabb()
-	var cluster: Array[Vector3] = []
-	for sample: int in 60:
-		var vertex: Vector3 = points[rng.randi_range(0, points.size() - 1)]
-		var height: float = (vertex.y - bounds.position.y) / bounds.size.y
-		if height < 0.50 or height > 0.89:
-			continue
-		var at: Vector3 = tree.to_global(vertex)
-		var spaced: bool = true
-		for placed: Vector3 in cluster:
-			if at.distance_squared_to(placed) < 0.65:
-				spaced = false
-				break
-		if spaced:
-			cluster.append(at)
-			ivy_anchors.append(Vector4(at.x, at.y, at.z + 0.06, rng.randf_range(0.39, 0.65)))
-			if cluster.size() == 5:
-				break
 
 
 func _retaining_wall(start: Vector2, finish: Vector2, top: float, bay_width: float, far_side: bool) -> void:
@@ -389,6 +371,7 @@ func _retaining_wall(start: Vector2, finish: Vector2, top: float, bay_width: flo
 			box(Vector3(x + side * (bay - jamb) * 0.50, bottom + height * 0.50, -0.23), Vector3(jamb + 0.04, height, 0.48), bank_masonry, face)
 			box(Vector3(x + side * opening * 0.50, lerpf(bottom, spring, 0.50), -0.05), Vector3(0.17, spring - bottom, 0.47), bank_masonry, face)
 		if far_side:
+			_sluice(face, x, spring, bottom, opening, rise, index)
 			arch(Vector3(x, spring, 0.19), opening, rise, 0.16, 0.19, dressed_stone, face)
 			for side: float in [-1.0, 1.0]:
 				box(Vector3(x + side * (opening * 0.5 - 0.08), (spring + bottom) * 0.5, 0.19), Vector3(0.16, spring - bottom, 0.19), dressed_stone, face)
@@ -434,6 +417,25 @@ func _retaining_wall(start: Vector2, finish: Vector2, top: float, bay_width: flo
 	mesh(facing.commit(), Vector3.ZERO, dressed_stone, face)
 
 
+func _sluice(face: Node3D, x: float, spring: float, bottom: float, opening: float, rise: float, index: int) -> void:
+	var shadow: StandardMaterial3D = material(Color("#1a2931"))
+	box(Vector3(x, (spring + rise + bottom) * 0.5, -0.29), Vector3(opening, spring + rise - bottom, 0.08), shadow, face)
+	for bar: int in range(-4, 5):
+		var fraction: float = bar * 0.20
+		var height: float = spring - bottom + rise * sqrt(1.0 - fraction * fraction)
+		var center: Vector3 = face.to_global(Vector3(x + fraction * opening * 0.5, bottom + height * 0.5, -0.08))
+		box(center, Vector3(0.046, height, 0.046), bronze)
+	for y: float in [spring, bottom + 0.55]:
+		box(face.to_global(Vector3(x, y, -0.025)), Vector3(opening, 0.075, 0.072), bronze).rotation.y = face.rotation.y
+	for side: float in [-1.0, 1.0]:
+		var pin: Vector3 = face.to_global(Vector3(x + side * opening * 0.30, spring, 0.028))
+		box(pin, Vector3(0.15, 0.15, 0.07), bronze).rotation = Vector3(0.0, face.rotation.y, PI * 0.25)
+	if index % 2 == 0:
+		var lamp: Vector3 = face.to_global(Vector3(x, spring + rise - 0.82, 0.19))
+		beam(lamp, lamp + Vector3.UP * 0.87, 0.026, bronze)
+		lantern(lamp, 0.62)
+
+
 func _ashlar(surface: SurfaceTool, center: float, bottom: float, top: float, width: float, seed: int) -> void:
 	var height: float = top - bottom - 0.065
 	if height < 0.13:
@@ -455,9 +457,9 @@ func _ashlar(surface: SurfaceTool, center: float, bottom: float, top: float, wid
 func _ledge(at: Vector3, size: Vector3, rng: RandomNumberGenerator) -> Vector3:
 	var rock: SurfaceTool = SurfaceTool.new()
 	rock.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const SIDES: int = 11
+	const SIDES: int = 14
 	const HEIGHTS: Array[float] = [0.0, 0.21, 0.39, 0.51, 0.66, 0.84, 0.96, 1.0]
-	const RADII: Array[float] = [0.69, 0.94, 1.0, 0.89, 0.88, 0.65, 0.49, 0.31]
+	const RADII: Array[float] = [0.78, 0.97, 1.0, 0.94, 0.86, 0.79, 0.67, 0.52]
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
 	var rotation: float = rng.randf_range(0, TAU)
@@ -466,13 +468,17 @@ func _ledge(at: Vector3, size: Vector3, rng: RandomNumberGenerator) -> Vector3:
 		for side: int in SIDES:
 			var angle: float = rotation + float(side) * TAU / SIDES + sin(float(side) * 4.15 + rotation) * 0.068
 			var r: float = RADII[row] * (1.0 + cos(angle * 3.0 + rotation) * 0.16 + rng.randf_range(-0.062, 0.061))
-			var shelf: float = (cos(angle + rotation) * 0.11 + sin(angle * 2.0) * 0.052) * RADII[row]
+			var shear: float = 0.27 * sin(rotation) + 0.18
+			var shelf: float = (cos(angle) * shear + sin(angle * 2.0 + rotation) * 0.072) * RADII[row]
+			var edge: Vector2 = Vector2(cos(angle), sin(angle))
+			edge /= pow(pow(absf(edge.x), 3.8) + pow(absf(edge.y), 3.8), 1.0 / 3.8)
+			edge = edge.rotated(rotation * 0.22)
 			var y: float = HEIGHTS[row] + shelf + rng.randf_range(-0.028, 0.028)
-			vertices.append(Vector3(cos(angle) * r + slope.x * y, y, sin(angle) * r + slope.y * y) * size)
+			vertices.append(Vector3(edge.x * r + slope.x * y, y, edge.y * r + slope.y * y) * size)
 			colors.append(Color(smoothstep(0.37, 0.96, y), rng.randf_range(0.44, 0.85), 1.0))
 	for row: int in HEIGHTS.size() - 1:
 		for side: int in SIDES:
-			rock.set_smooth_group(row * 6 + floori(float(side) * 0.5))
+			rock.set_smooth_group(floori(row * 0.5) * SIDES + floori(float(side) * 0.5))
 			var a: int = row * SIDES + side
 			var b: int = row * SIDES + (side + 1) % SIDES
 			for index: int in [a, b, a + SIDES, b, b + SIDES, a + SIDES]:
@@ -805,20 +811,8 @@ func _rail(start: Vector2, finish: Vector2, height: float) -> void:
 
 func halo(at: Vector3, diameter: float) -> void:
 	if aura == null:
-		var profile: Gradient = Gradient.new()
-		profile.offsets = PackedFloat32Array([0.0, 0.09, 0.28, 0.58, 1.0])
-		profile.colors = PackedColorArray([Color("#fff0b1c9"), Color("#ffb65182"), Color("#ff8b3342"), Color("#fd772619"), Color("#ff712000")])
-		var glow_map: GradientTexture2D = GradientTexture2D.new()
-		glow_map.fill = GradientTexture2D.FILL_RADIAL
-		glow_map.fill_from = Vector2(0.5, 0.5)
-		glow_map.fill_to = Vector2(1.0, 0.5)
-		glow_map.gradient = profile
-		var light: StandardMaterial3D = StandardMaterial3D.new()
-		light.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		light.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		light.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		light.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		light.albedo_texture = glow_map
+		var light: ShaderMaterial = ShaderMaterial.new()
+		light.shader = preload("res://game/refuge_flame.gdshader")
 		aura = QuadMesh.new()
 		aura.material = light
 	var sprite: MeshInstance3D = mesh(aura, at + Vector3(0.0, 0.12, 0.15), null)
@@ -831,7 +825,7 @@ func lantern(at: Vector3, height: float) -> void:
 	for node: Node in holder.find_children("*Glass*", "MeshInstance3D", true, false):
 		(node as MeshInstance3D).material_override = amber
 	halo(at + Vector3(0, height * 0.53, 0.08), height * 3.35)
-	glow(at + Vector3(0, height * 0.61, 0.24), Color("#ffad54"), 0.85, 2.55)
+	glow(at + Vector3(0, height * 0.61, 0.24), Color("#ffad54"), 1.09, 2.85)
 
 
 func collision(area: Rect2) -> void:
@@ -855,7 +849,24 @@ func point(at: Vector2, height: float = 0.0) -> Vector3:
 	return Vector3(at.x, height, at.y)
 
 
+func _bake_floor_shade() -> void:
+	var mask: Image = Image.create(512, 384, false, Image.FORMAT_R8)
+	for obstacle: Rect2 in walk_obstacles:
+		var area: Rect2 = Rect2(obstacle.position * 16.0, obstacle.size * 16.0)
+		var bounds: Rect2i = Rect2i(area.grow(17.0)).intersection(Rect2i(Vector2i.ZERO, mask.get_size()))
+		for y: int in range(bounds.position.y, bounds.end.y):
+			for x: int in range(bounds.position.x, bounds.end.x):
+				var point_xy: Vector2 = Vector2(x, y)
+				var d: float = point_xy.distance_to(point_xy.clamp(area.position, area.end))
+				var weight: float = 0.45 * (1.0 - smoothstep(0.0, 4.5, d)) + 0.55 * (1.0 - smoothstep(0.0, 16.0, d))
+				mask.set_pixel(x, y, Color(maxf(weight, mask.get_pixel(x, y).r), 0.0, 0.0))
+	var shade: Texture2D = ImageTexture.create_from_image(mask)
+	slate.set_shader_parameter("occlusion", shade)
+	boards.set_shader_parameter("occlusion", shade)
+
+
 func batch_static_primitives() -> void:
+	_bake_floor_shade()
 	var groups: Dictionary[String, Array] = {}
 	for child: Node in terrain.get_children():
 		var prop: MeshInstance3D = child as MeshInstance3D

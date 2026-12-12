@@ -44,22 +44,25 @@ void fragment() {
 	float facing_up = smoothstep(-0.02, 0.74, n.y);
 	float cover = clamp(max(facing_up, bedding ? 0.28 : 0.15) * 0.29 + patch * 0.59
 		+ fragments * 0.22 + COLOR.r * 0.13 - wet * 0.17, 0.0, 1.0);
-	float moss = smoothstep(0.62, 0.86, cover);
+	float moss = smoothstep(0.68, 0.88, cover + 0.11 * (fragments - 0.5));
 	float value = dot(stone, vec3(0.299, 0.587, 0.114));
 	float strata_height = dot(p, vec3(-0.34, 2.8, 0.65)) + patch * 0.43 + fragments * 0.08;
 	float seam = 1.0 - smoothstep(0.033, 0.105, abs(fract(strata_height) - 0.5));
 	float striation = seam * smoothstep(0.19, 0.66, patch) * (1.0 - facing_up * 0.56);
-	vec3 green = mix(vec3(0.198, 0.223, 0.108), vec3(0.384, 0.368, 0.192), fragments);
+	vec3 green = mix(vec3(0.115, 0.146, 0.087), vec3(0.30, 0.315, 0.154), fragments);
 	green *= 0.76 + value * 0.65 + patch * 0.20;
 	vec3 strata = stone * tone.rgb * (0.79 + COLOR.g * 0.34 - striation * 0.26);
 	if (dressed) {
 		strata = mix(stone, vec3(value * 1.28), 0.57) * tone.rgb * (0.73 + COLOR.g * 0.46);
 	}
-	vec3 color = mix(strata, green, moss * 0.71);
+	if (!bedding) {
+		strata *= vec3(0.93, 0.99, 1.09) * (1.0 - striation * 0.34);
+	}
+	vec3 color = mix(strata, green, moss * 0.67);
 	color *= mix(vec3(1.0), vec3(0.62, 0.71, 0.73), wet);
 	ALBEDO = color;
-	ROUGHNESS = mix(0.88, 0.48, wet) + moss * 0.06 + striation * 0.04;
-	float relief = value * 0.105 + fragments * moss * 0.014 - striation * 0.020;
+	ROUGHNESS = mix(0.86, 0.27, wet) + moss * 0.06 + striation * 0.04;
+	float relief = value * 0.067 + fragments * moss * 0.014 - striation * 0.020;
 	vec3 sx = dFdx(VERTEX);
 	vec3 sy = dFdy(VERTEX);
 	vec3 tx = cross(sy, NORMAL);

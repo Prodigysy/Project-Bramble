@@ -5,6 +5,9 @@ uniform sampler2D silt : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D shale : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D shade : filter_linear, repeat_disable;
 uniform vec2 banks;
+uniform vec4 progress;
+uniform float drained;
+uniform vec3 footstep;
 uniform vec2 terrain_origin;
 uniform vec2 altar_center;
 uniform vec2 garden_center;
@@ -34,10 +37,14 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 local = (ground - terrain_origin) / TERRAIN_SIZE + 0.5;
-	float variation = detail(ground * 1.15);
+	vec2 gate_delta = ground - portal_center;
+	float refraction = progress.w * (1.0 - smoothstep(0.44, 1.83, length(gate_delta)));
+	vec2 distortion = vec2(sin(ground.y * 22.0 - TIME * 3.2), cos(ground.x * 17.0 + TIME * 3.9)) * refraction;
+	vec2 local = (ground + distortion * 0.08 - terrain_origin) / TERRAIN_SIZE + 0.5;
+	float variation = detail(ground * 1.15 + distortion * 0.12);
 	float plaza = 1.0 - smoothstep(2.15, 2.74, distance(ground, altar_center) + (variation - 0.5) * 0.48);
-	float route = max(texture(trail_mask, local).r, plaza);
+	vec2 bend = vec2(variation - 0.5, detail(ground * 1.36 + 3.8) - 0.5);
+	float route = max(texture(trail_mask, local + bend * 0.48 / TERRAIN_SIZE).r, plaza);
 	float grain = detail(ground * 32.0);
 	float worn = smoothstep(0.12, 0.86, route + (detail(ground * 7.0) - 0.5) * 0.34);
 	float moss = smoothstep(0.31, 0.72, detail(ground * 2.2) * 0.68 + variation * 0.32);
@@ -59,7 +66,7 @@ void fragment() {
 	float shore = 1.0 - smoothstep(0.0, 1.36, edge + variation * 0.41);
 	float shadow = texture(shade, local).r;
 	vec2 warp = vec2(variation, moss) * 0.085;
-	vec3 mud = texture(silt, ground * 0.18 + warp * 0.32).rgb;
+	vec3 mud = texture(silt, ground * 0.18 + distortion * 0.014 + warp * 0.32).rgb;
 	vec3 stone = texture(shale, ground * vec2(0.22, 0.27) + warp * 0.24).rgb;
 	float veins = smoothstep(0.12, 0.29, stone.g);
 	vec3 forest = mix(meadow * vec3(1.0, 0.88, 0.91), vec3(0.119, 0.134, 0.144), variation * 0.64);
@@ -68,11 +75,19 @@ void fragment() {
 	base = mix(base, vec3(0.135, 0.143, 0.152), max(roots, shore) * (1.0 - worn * 0.57) * 0.82);
 	base *= 0.42 + mud.g * 1.28 + stone.g * 0.97;
 	base *= 1.0 - 0.64 * shadow;
-	float marsh = max(roots, damp);
+	vec2 paving = ground * vec2(2.6, 3.5) + bend * 0.15;
+	paving.x += floor(paving.y) * 0.5;
+	vec2 joint = abs(fract(paving) - 0.5);
+	float paving_mask = (1.0 - smoothstep(0.35, 0.51, max(joint.x, joint.y))) * worn * smoothstep(0.50, 0.79, variation + grain * 0.14);
+	base = mix(base, vec3(0.22, 0.218, 0.20) * (0.32 + stone.g + hash_cell(floor(paving)) * 0.55), paving_mask * 0.75);
+	float sun = detail(ground * 0.51 + sin(TIME * 0.38 + ground.y * 1.7) * 0.053) + 0.32 * moss;
+	base *= mix(0.73, 1.27, smoothstep(0.31, 0.95, sun));
+	base *= mix(vec3(1.0), vec3(1.16, 1.28, 1.12), progress.z * (1.0 - worn));
+	float marsh = max(roots * (1.0 - 0.47 * drained), damp);
 	float wet = max(marsh, shore * 0.61);
 	float depression = detail(ground * vec2(0.82, 1.23) + warp * 1.7);
 	float level = depression * 0.65 + variation * 0.27 + stone.g * 0.18 + grain * 0.046;
-	float contour = level - (0.96 - wet * 0.247 + plaza * 0.19 + worn * 0.065);
+	float contour = level - (0.915 - wet * 0.272 + plaza * 0.19 + worn * 0.065);
 	float pool = smoothstep(-0.009, 0.009, contour);
 	float rim = smoothstep(-0.097, 0.002, contour);
 	base *= 1.0 - rim * 0.25;
@@ -82,12 +97,24 @@ void fragment() {
 	float radius = length(fract(drop) - 0.5);
 	float wave = radius - phase * 0.47;
 	float rings = sin(wave * 113.0) * (1.0 - smoothstep(0.0, 0.095, abs(wave))) * (1.0 - phase);
+	float step_wave = distance(ground, footstep.xy) - footstep.z * 1.34;
+	rings += sin(step_wave * 74.0) * (1.0 - smoothstep(0.0, 0.16, abs(step_wave))) * (1.0 - footstep.z);
 	vec2 mirror = ground + vec2(0.05 * sin(ground.y * 34.0 + TIME * 1.7) + rings * 0.09, 0.0);
 	float sky = smoothstep(0.26, 0.78, detail(mirror * vec2(3.1, 1.3)) * 0.63 + detail(mirror * 7.4) * 0.37);
-	vec3 water = mix(vec3(0.098, 0.113, 0.124), vec3(0.252, 0.294, 0.325), sky);
+	vec3 water = mix(vec3(0.098, 0.113, 0.124), vec3(0.251, 0.354, 0.398), sky);
 	water *= (0.86 + smoothstep(0.0, 0.066, contour) * 0.14) * (1.0 - shadow * 0.73);
 	water += vec3(0.16, 0.2, 0.23) * max(0.0, rings);
 	ALBEDO = mix(base, water, pool);
+	float radius_to_gate = distance(ground, portal_center);
+	float gate = (1.0 - smoothstep(0.18, 2.67, radius_to_gate + bend.y * 0.38)) * (0.13 + progress.w * 0.79);
+	float strand = abs(moss * 0.31 + variation + 0.22 * stone.g - 0.72);
+	float gold = smoothstep(0.0, 0.06, progress.x) * (1.0 - smoothstep(progress.x * 32.0, progress.x * 32.0 + 1.5, distance(ground, altar_center)));
+	float path_edge = min(abs(route - 0.43), strand);
+	float thread = (1.0 - smoothstep(0.001, 0.034, path_edge)) * worn;
+	EMISSION = vec3(0.36, 0.062, 0.59) * gate * (0.72 + 0.12 * sin(TIME * 2.4 - radius_to_gate * 6.0))
+		+ vec3(0.98, 0.65, 0.18) * gold * (0.39 * thread + 0.052 * worn)
+		+ vec3(0.047, 0.017, 0.068) * damp * (1.0 - progress.y)
+		+ vec3(0.062, 0.088, 0.108) * pool * sky;
 	ROUGHNESS = mix(0.93, 0.19, rim);
 	SPECULAR = mix(0.23, 0.52, pool);
 }

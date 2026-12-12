@@ -96,6 +96,14 @@ void fragment() {
 		warm = max(warm, max(lantern(p, vec2(80.0, 15.14), 3.7), lantern(p, vec2(86.05, 15.25), 3.7)));
 		float streak = smoothstep(0.56, 0.96, 0.55 + cos(midwave * 1.47) * 0.31 + cos(capillary) * 0.13);
 		color += lantern_light.rgb * warm * warm * streak * 0.26;
+		if (p.x > 64.0 && p.x < 88.0 && p.y > 58.0 && p.y < 70.0) {
+			vec2 local = vec2(mod(p.x - 64.0, 8.0) - 4.0, (p.y - 64.0) * 0.68);
+			float radius = length(local);
+			float curl = atan(local.y, local.x + 0.001) * 5.0 + radius * 10.0 - t * 1.15;
+			float eddy = smoothstep(0.49, 0.99, sin(curl + bend * 6.4 + 1.65 * noise(p * 1.71))) * smoothstep(0.3, 0.88, noise(p * 2.57));
+			float pool = (1.0 - smoothstep(2.35, 4.05, radius)) * smoothstep(0.04, 0.9, shore);
+			color += pool * (vec3(0.0, 0.083, 0.035) + vec3(0.22, 0.34, 0.24) * eddy);
+		}
 		float shoal = length((p - shoal_center) * vec2(0.76, 1.20));
 		float wake = 1.0 - smoothstep(0.031, 0.115, abs(fract(shoal * 1.65 - t * 1.35 + bend * 0.25) - 0.5));
 		color += moonlight.rgb * shoal_strength * wake * (1.0 - smoothstep(0.26, 1.52, shoal)) * 0.19;

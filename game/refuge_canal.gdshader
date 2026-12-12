@@ -69,15 +69,24 @@ void fragment() {
 	vec3 color = mix(vec3(0.043, 0.095, 0.119), vec3(0.079, 0.169, 0.175), shallows);
 	color *= (0.77 + broad * 0.25 + swell * 0.16) * (0.58 + bank_shadow * 0.42);
 	color += vec3(0.056, 0.129, 0.152) * fresnel * (0.38 + crosswind * 0.68);
-	float moon_path = 0.17 + 0.83 * lantern(p, vec2(12.20, -1.65), vec2(3.38, 13.0));
+	float moon_path = 0.17 + 0.83 * lantern(p, vec2(11.04, -1.65), vec2(3.1, 13.0));
 	float shimmer = smoothstep(0.44, 0.83, crosswind) * reflection;
-	color += vec3(0.48, 0.73, 0.80) * shimmer * moon_path * 0.92;
+	color += vec3(0.48, 0.73, 0.80) * shimmer * moon_path * 0.76;
+	color += vec3(0.037, 0.094, 0.106) * moon_path * bank_shadow * (0.49 + swell * 0.63);
 	float wash = 1.0 - smoothstep(0.027, 0.084, abs(depth - 0.32 - 0.09 * sin(p.x * 3.12 + p.y * 1.51 - TIME * 1.83)));
 	color += vec3(0.29, 0.46, 0.48) * wash * smoothstep(0.48, 0.84, crosswind) * 0.43;
 
 	vec2 slip = vec2(slope.x * 1.36, slope.y * 0.65);
 	float warm = max(lantern(p + slip, vec2(11.5, 18.8), vec2(1.77, 3.69)),
 		max(lantern(p + slip, vec2(26.9, 16.95), vec2(1.53, 3.98)), lantern(p + slip, vec2(5.8, 19.8), vec2(1.28, 2.75))));
+	warm = max(warm, max(lantern(p + slip, vec2(12.8, 2.67), vec2(0.79, 3.64)), lantern(p + slip, vec2(17.4, 2.67), vec2(0.79, 3.64))));
+	if (p.y < 0.0) {
+		for (int i = 0; i < 3; i++) {
+			vec2 lamp = mix(far_bank[i].xy, far_bank[i].zw, 0.25);
+			warm = max(warm, lantern(p + slip, lamp + vec2(0.0, 1.28), vec2(0.86, 3.14)));
+		}
+	}
+	color += vec3(0.15, 0.067, 0.012) * warm * (0.4 + crosswind);
 	color += vec3(0.87, 0.53, 0.19) * warm * smoothstep(0.42, 0.94, reflection) * (0.19 + crosswind * 0.60);
 
 	vec2 drift = (p + vec2(TIME * 0.047, sin(TIME * 0.47) * 0.052)) * vec2(4.75, 5.3);

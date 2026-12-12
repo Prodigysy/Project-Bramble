@@ -47,7 +47,7 @@ Surface stone_face(vec2 p, vec2 along_edges, vec2 tile, vec2 grain_data, bool ar
 	float wear = grain(tile + vec2(12.0, -17.0));
 	float chipping = smoothstep(0.52, 0.88, mottling(p * 12.1)) * (0.023 + 0.030 * wear);
 	float corner = (1.0 - smoothstep(0.049, 0.145, length(along_edges))) * (0.034 + wear * 0.052);
-	float relief = smoothstep(0.006, 0.048 + chipping + corner * 0.77, edge);
+	float relief = smoothstep(0.002, 0.027 + chipping * 0.72 + corner * 0.56, edge);
 	float patina = mottling(p * 0.74) * 0.52 + worn * 0.30 + grit * 0.18;
 	float moss = smoothstep(0.54, 0.77, patina + (1.0 - relief) * 0.13);
 	vec3 rock = mix(stone_tint.rgb, slate_tint.rgb, wear * 0.50);
@@ -56,12 +56,12 @@ Surface stone_face(vec2 p, vec2 along_edges, vec2 tile, vec2 grain_data, bool ar
 	float cleft = dot(p, vec2(cos(angle), sin(angle))) * 3.8 + worn * 0.17;
 	float fracture = (1.0 - smoothstep(0.011, 0.053, abs(fract(cleft) - 0.59)))
 		* smoothstep(0.64, 0.91, mottling(p * 3.14 + vec2(21.3))) * step(0.53, wear);
-	vec3 mortar = mix(silt_tint.rgb, slate_tint.rgb, patina * 0.51) * (0.60 + grit * 0.19);
+	vec3 mortar = mix(silt_tint.rgb, slate_tint.rgb, patina * 0.51) * (0.79 + grit * 0.21);
 	rock = mix(rock, moss_tint.rgb, moss * (arena ? 0.22 : 0.57));
 	rock *= 1.0 - fracture * 0.25;
 	Surface result;
 	result.color = mix(mortar, rock, relief);
-	result.height = relief * (0.019 + wear * 0.008 + worn * 0.010 - fracture * 0.006);
+	result.height = relief * (0.009 + wear * 0.005 + worn * 0.006 - fracture * 0.006);
 	result.roughness = mix(0.97, 0.72 + patina * 0.20, relief);
 	return result;
 }
@@ -138,6 +138,13 @@ Surface floodplain(vec2 p, vec2 grain_data) {
 	float lowland = dot(earth, vec3(0.30, 0.46, 0.24));
 	float slab = dot(stone, vec3(0.29, 0.46, 0.25));
 	Surface result;
+	vec2 bed = (p - vec2(35.0, 56.2)) * vec2(0.77, 1.0);
+	float furrows = length(bed) + sin(p.x * 0.62 + p.y * 0.49) + 0.66 * sediment;
+	float silt_wave = sin(furrows * 11.6 + 2.13 * sin(furrows * 3.3) + grain_data.x);
+	float trough = (1.0 - smoothstep(5.3, 13.6, length(bed))) * (0.32 + basin * 0.68);
+	earth *= 1.0 - trough * (0.33 + 0.13 * silt_wave);
+	float wet = smoothstep(0.66, 0.73, runnels * 0.74 + sediment * 0.21 + grain_data.x * 0.07);
+	earth = mix(earth, vec3(0.16, 0.22, 0.23) * (0.78 + 0.56 * sediment), wet * trough);
 	result.color = mix(earth, stone, exposure);
 	result.height = lowland * 0.024 + sediment * 0.002 + (slab - lowland) * exposure * 0.043;
 	result.roughness = mix(0.94 - basin * 0.43, 0.78 + sediment * 0.12, exposure);
@@ -176,7 +183,7 @@ void fragment() {
 	if (surface_kind == 3) {
 		ground = old_timber(p, grain_data);
 	} else if (surface_kind == 4) {
-		ground = flagstones(p, vec2(1.37, 1.08), grain_data, true);
+		ground = flagstones(p, vec2(0.84, 0.66), grain_data, true);
 		float frame = box_distance(p - vec2(112.0, 42.0), vec2(12.05, 19.85), 1.35);
 		float inlay = 1.0 - smoothstep(0.021, 0.058, min(abs(frame), abs(frame + 0.28)));
 		inlay *= (0.20 + grain_data.x * 0.36 + mottling(p * 0.95) * 0.25) * (0.78 + grain_data.y * 0.22);
@@ -187,7 +194,7 @@ void fragment() {
 		float erosion = mottling(p * 0.84) * 0.63 + mottling(p * 3.4) * 0.37;
 		float spread = district.r + (erosion - 0.5) * 0.69;
 		float earth = smoothstep(0.15, 0.85, spread);
-		ground = flagstones(p, vec2(0.79, 0.58), grain_data, false);
+		ground = flagstones(p, vec2(0.56, 0.41), grain_data, false);
 		vec2 bell_court = vec2(41.8, 12.4);
 		vec2 pump_court = vec2(79.0, 37.5);
 		vec2 entry_court = vec2(9.92, 40.1);
@@ -215,6 +222,8 @@ void fragment() {
 		slope = clamp(slope, vec2(-0.49), vec2(0.49));
 		NORMAL = normalize((VIEW_MATRIX * vec4(-slope.x, 1.0, -slope.y, 0.0)).xyz);
 	}
-	ALBEDO = ground.color;
+	float age = mottling(p * 0.34) * 0.63 + grain_data.x * 0.37;
+	float shade = 0.77 + age * 0.27;
+	ALBEDO = ground.color * vec3(1.02, 0.94, 0.88) * shade;
 	ROUGHNESS = ground.roughness;
 }

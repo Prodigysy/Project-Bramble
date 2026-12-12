@@ -14,7 +14,7 @@ const CELL_SCALE: float = 2.0
 const FittedModel = preload("res://game/fitted_model.gd")
 const FERRY_MODEL: PackedScene = preload("res://art/environment/waterworks/ferry-deck.glb")
 const BLADE_MODEL: PackedScene = preload("res://art/environment/waterworks/sluice-blade.glb")
-const ROOTS: PackedScene = preload("res://art/environment/grove/roots/roots-fork.glb")
+const ROOTS: Mesh = preload("res://art/environment/waterworks/eel-weir.res")
 const MASONRY: Shader = preload("res://game/waterworks_masonry.gdshader")
 const EEL_SHADER: Shader = preload("res://game/waterworks_eel.gdshader")
 const WaterworksWater = preload("res://game/waterworks_water.gd")
@@ -122,9 +122,10 @@ func _ready() -> void:
 		var roots: Node3D = Node3D.new()
 		roots.position = Vector3(69.7 + index * 8.0, -0.43, 64.0)
 		add_child(roots)
-		for section: int in [-1, 0, 1]:
-			var segment: Node3D = FittedModel.add(roots, ROOTS, Vector3(section * 0.10, 0.0, section * 3.65), Vector3(4.05, 0.95, 1.05))
-			segment.rotation.y = PI * (0.48 if section % 2 == 0 else -0.48)
+		var weir: MeshInstance3D = MeshInstance3D.new()
+		weir.mesh = ROOTS
+		weir.rotation.y = PI if index == 1 else 0.0
+		roots.add_child(weir)
 		eel_roots.append(roots)
 	var eel_mesh: ArrayMesh = _make_eel()
 	for index: int in 7:

@@ -822,10 +822,10 @@ func _physics_process(delta: float) -> void:
 	if spore_traps.advance(delta, player, in_grove, _can_take_damage()):
 		_hurt(SporeTraps.DAMAGE, "Ядовитые споры")
 	_update_acid(delta)
-	if stage == Stage.GROVE:
-		_update_grove(delta)
-	elif stage == Stage.PORTAL and _inside_grove_portal(player):
+	if _grove_portal_open() and _inside_grove_portal(player):
 		_enter_throne()
+	elif stage == Stage.GROVE:
+		_update_grove(delta)
 	elif stage == Stage.THRONE:
 		_update_queen(delta)
 	_update_enemies(delta)
@@ -1772,6 +1772,10 @@ func _detonate_pools() -> void:
 				break
 
 
+func _grove_portal_open() -> bool:
+	return stage == Stage.PORTAL or (stage == Stage.GROVE and altar_done and grove_encounters.remaining.max() == -1)
+
+
 func _update_grove(delta: float) -> void:
 	if time >= float(WAVES.back().until):
 		stage = Stage.PORTAL
@@ -2607,7 +2611,7 @@ func _xp_goal() -> int:
 func _enter_throne() -> void:
 	throne_return_stage = stage
 	throne_return_position = player
-	if stage == Stage.PORTAL and _inside_grove_portal(player):
+	if _grove_portal_open() and _inside_grove_portal(player):
 		throne_return_position = PORTAL + Vector2(0.0, 80.0)
 	throne_return_enemies = enemies
 	throne_return_gems = gems
@@ -2887,6 +2891,8 @@ func _refresh_hud(snap: bool = false) -> void:
 	var objective: String = WAVES[wave_index].name
 	if stage == Stage.PORTAL:
 		objective = "Войди в портал"
+	elif _grove_portal_open():
+		objective = "Роща очищена · портал открыт"
 	elif stage == Stage.THRONE_EXIT:
 		objective = "Войди в портал в Водоводы"
 		seconds = ceili(maxf(0.0, BOSS_LIMIT - throne_time))
@@ -2903,7 +2909,7 @@ func _refresh_hud(snap: bool = false) -> void:
 	var notice := banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
 	hud.update_run(seconds, objective, notice, aim_mode)
 	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
-	var portal_open: bool = stage == Stage.PORTAL or queen != null
+	var portal_open: bool = _grove_portal_open() or queen != null
 	var altar: GrovePauseMap.Altar = GrovePauseMap.Altar.WAITING
 	if altar_reward_claimed:
 		altar = GrovePauseMap.Altar.CLAIMED

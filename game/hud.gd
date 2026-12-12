@@ -244,8 +244,8 @@ func _ready() -> void:
 
 func _setup_run_panels() -> void:
 	status.add_child(map_overlay)
-	map_overlay.position = Vector2(236.0, 159.0)
-	map_overlay.size = Vector2(808.0, 476.0)
+	map_overlay.position = Vector2(143.0, 67.0)
+	map_overlay.size = Vector2(994.0, 586.0)
 	map_overlay.hide()
 
 	minimap.compact = true
@@ -253,7 +253,8 @@ func _setup_run_panels() -> void:
 	minimap.position = Vector2(24.0, 557.0)
 	minimap.size = Vector2(204.0, 118.0)
 	map_overlay.visibility_changed.connect(func() -> void:
-		minimap.show_location = not map_overlay.visible
+		build_panel.visible = not map_overlay.visible
+		minimap.visible = not map_overlay.visible
 		minimap.queue_redraw()
 	)
 	map_hint.text = "Карта  [M]"
@@ -343,6 +344,8 @@ func update_build(skills: RunSkills, damage: Dictionary[String, float], uses_tou
 
 func update_grove_maps(player_position: Vector2, in_grove: bool, remaining: Array[int], altar: GrovePauseMap.Altar, altar_progress: float, portal_open: bool) -> void:
 	map_hint.text = "Карта  [M]" if in_grove else "Тронный зал  ·  Карта  [M]"
+	if map_overlay.visible:
+		map_hint.text = "[M] Закрыть карту"
 	minimap.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
 	map_overlay.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
 

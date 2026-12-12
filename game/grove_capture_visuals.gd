@@ -153,7 +153,9 @@ func _sync_garden(progress: float, remaining: int, delta: float) -> void:
 			light.emission = SPORE_COLOR.lerp(CLEAR_COLOR, 0.54 + 0.46 * strength)
 			light.emission_energy_multiplier = 0.14 + strength * 0.46
 	else:
-		_set_lights(garden_lights, progress, 0.035 if remaining > 0 else 0.0, 0.43)
+		for light: StandardMaterial3D in garden_lights:
+			light.emission = SPORE_COLOR
+		_set_lights(garden_lights, progress, 0.049 if remaining > 0 else 0.028, 0.43)
 
 
 func _set_lights(lights: Array[StandardMaterial3D], progress: float, idle: float, strength: float) -> void:

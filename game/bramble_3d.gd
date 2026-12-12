@@ -446,7 +446,7 @@ func _sync_presentation(delta: float = 0.0) -> void:
 		return
 	world.update_stage(
 		queen != null,
-		stage == Stage.PORTAL,
+		_grove_portal_open(),
 		pillar_hp,
 		1.0 + (throne_time - phase_three_safe_until) / QUEEN_WRATH_WARNING if stage == Stage.THRONE and phase == 3 else -1.0,
 		throne_exit_open if stage == Stage.THRONE_EXIT else -1.0,
@@ -460,7 +460,9 @@ func _sync_presentation(delta: float = 0.0) -> void:
 			delta,
 		)
 	if queen == null and world.grove_trees != null:
-		world.grove_trees.update_hero(PrototypeWorld.ground_point(player))
+		var hero_at: Vector3 = PrototypeWorld.ground_point(player)
+		world.grove_terrain.sync(hero_at, grove_encounters.remaining, altar_done, _grove_portal_open(), delta)
+		world.grove_trees.update_hero(hero_at, world.grove_terrain.restored)
 	if queen == null:
 		spore_visuals.sync(spore_traps, grove_encounters, GroveMap.NESTS[GroveEncounters.District.GARDEN].position, stage == Stage.GROVE)
 	mira_alchemy_visuals.sync(acid_pools)

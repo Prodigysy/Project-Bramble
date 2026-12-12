@@ -11,7 +11,6 @@ const GarrukVisual = preload("res://game/garruk_3d_visual.gd")
 const FittedModel = preload("res://game/fitted_model.gd")
 const PUMP_WHEEL: PackedScene = preload("res://art/environment/waterworks/pump-wheel.glb")
 const BELL_MODEL: PackedScene = preload("res://art/environment/waterworks/bell.glb")
-const WRECKAGE: PackedScene = preload("res://art/environment/grove/roots/roots-fork.glb")
 const SURFACE_SHADER: Shader = preload("res://game/waterworks_surface.gdshader")
 const FLOODPLAIN_SILT: String = "res://art/environment/waterworks/materials/floodplain-silt.png"
 const FLOODPLAIN_STONE: String = "res://art/environment/waterworks/materials/floodplain-stone.png"
@@ -31,7 +30,7 @@ const PLAYER_HEALTH: float = 120.0
 const ATTACK_REACH: float = 8.5
 const LEVERS: Array[Vector3] = [Vector3(99.6, 0, 25.8), Vector3(123.3, 0, 25.8)]
 const SURFACE_COLORS: Array[Color] = [
-	Color("#23434e"), Color("#88745d"), Color("#614a36"), Color("#785d46"),
+	Color("#23434e"), Color("#806750"), Color("#614a36"), Color("#785d46"),
 ]
 const STONE_AREAS: Array[Rect2i] = [
 	Rect2i(2, 17, 9, 10),
@@ -159,15 +158,15 @@ func _ready() -> void:
 
 func apply_lighting(light: DirectionalLight3D, environment: Environment) -> void:
 	light.rotation_degrees = Vector3(-49.0, -35.0, 0.0)
-	light.light_color = Color("#f4d8ac")
-	light.light_energy = 0.88
+	light.light_color = Color("#ffddaa")
+	light.light_energy = 0.77
 	light.shadow_enabled = true
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	light.directional_shadow_max_distance = 36.0
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color("#151e21")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#94b9b9")
+	environment.ambient_light_color = Color("#a1aabc")
 	environment.ambient_light_energy = 0.51
 
 
@@ -477,8 +476,9 @@ func _build_landmarks() -> void:
 	rafters_material.set_shader_parameter("timber", true)
 	_add_barrier(Rect2(18.5, 13.0, 2.25, 1.4))
 	_add_barrier(Rect2(16.0, 27.0, 3.2, 2.0))
-	var fallen_bell: Node3D = FittedModel.add(terrain, BELL_MODEL, Vector3(32.55, 1.09, 56.0), Vector3(2.52, 5.52, 3.05))
-	fallen_bell.rotation.z = -1.42
+	var fallen_bell: Node3D = FittedModel.add(terrain, BELL_MODEL, Vector3(32.55, 1.51, 56.0), Vector3(2.52, 5.52, 3.05))
+	fallen_bell.rotation.z = -1.59
+	fallen_bell.rotate_y(0.29)
 	_bell(WaterworksRoute.Action.BELL_HIGH, Vector2(16.6, 5.65), 0.63)
 	_bell(WaterworksRoute.Action.BELL_LOW, Vector2(20.85, 5.65), 1.05)
 	_bell(WaterworksRoute.Action.BELL_MID, Vector2(25.1, 5.65), 0.79)
@@ -486,7 +486,11 @@ func _build_landmarks() -> void:
 		_pump_wheel(Vector2(x + 0.8, 16.5))
 	_add_barrier(Rect2(41, 8.6, 1.8, 1.0))
 	WaterworksShore.add_rock(terrain, Vector3(83.8, -0.02, 18.2), Vector3(3.55, 0.67, 1.96))
-	FittedModel.add(terrain, WRECKAGE, Vector3(83.56, 0.21, 18.19), Vector3(3.38, 1.27, 1.79))
+	var stump: MeshInstance3D = MeshInstance3D.new()
+	stump.mesh = preload("res://art/environment/grove/roots/hollow-stump.res")
+	stump.position = Vector3(83.7, 0.29, 18.20)
+	stump.scale = Vector3(0.75, 0.52, 0.56)
+	terrain.add_child(stump)
 	for x: float in [68.05, 75.95, 83.85]:
 		_eel_pool_border(Vector2(x, 64.0))
 	var channel_water: ShaderMaterial = WaterworksWater.channel()
@@ -519,8 +523,8 @@ func _bell(note: WaterworksRoute.Action, cell: Vector2, width: float) -> void:
 	var hanger: Node3D = Node3D.new()
 	hanger.position = _point(cell, 3.40)
 	terrain.add_child(hanger)
-	var drop: float = width * 1.52
-	FittedModel.add(hanger, BELL_MODEL, Vector3(0, -drop, 0), Vector3(width * 1.46, drop, width * 1.46))
+	var drop: float = width * 2.07
+	FittedModel.add(hanger, BELL_MODEL, Vector3(0, -drop, 0), Vector3(width * 2.17, drop, width * 2.17))
 	var clapper: MeshInstance3D = MeshInstance3D.new()
 	var tip: SphereMesh = SphereMesh.new()
 	tip.radius = width * 0.14

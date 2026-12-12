@@ -1,9 +1,8 @@
 extends Node3D
 
-const ROOT_FORK: PackedScene = preload("res://art/environment/grove/roots/roots-fork.glb")
+const VAULT: Mesh = preload("res://art/environment/waterworks/hive-vault.res")
 const SPLIT_STUMP: PackedScene = preload("res://art/environment/grove/roots/roots-split-stump.glb")
 const Shore = preload("res://game/waterworks_shore.gd")
-const DEAD_TREES: PackedScene = preload("res://art/environment/grove/forest/quaternius-dead-trees.glb")
 const ENTRY_ARCH: PackedScene = preload("res://art/environment/waterworks/root-entrance.glb")
 const CRANE: PackedScene = preload("res://art/environment/waterworks/freight-crane.glb")
 const IRON_LANTERN: PackedScene = preload("res://art/environment/waterworks/iron-lantern.glb")
@@ -30,7 +29,6 @@ var stone_collisions: StaticBody3D = StaticBody3D.new()
 var fruit_cluster: Node3D
 var training_wheel: Node3D
 var branch_wheel: Node3D
-static var rooted_tree_meshes: Dictionary[Mesh, ArrayMesh] = {}
 
 
 func _ready() -> void:
@@ -38,7 +36,7 @@ func _ready() -> void:
 	lamp_glass.albedo_color = Color("#dcb278")
 	lamp_glass.emission_enabled = true
 	lamp_glass.emission = Color("#e4a95c")
-	lamp_glass.emission_energy_multiplier = 0.50
+	lamp_glass.emission_energy_multiplier = 1.05
 	lamp_glass.roughness = 0.35
 	fruit_glow.albedo_color = Color("#e9a23c")
 	fruit_glow.emission_enabled = true
@@ -85,6 +83,17 @@ func _freight() -> void:
 	_wall(Vector3(64.6, 0.0, 20.2), 2.85, 2.15)
 	_awning(Vector3(29.4, 0.0, 21.3), 5.2)
 	_awning(Vector3(49.8, 0.0, 19.45), 6.1)
+	for base: Vector3 in [Vector3(37.94, 0, 19.16), Vector3(45.75, 0, 17.14)]:
+		_stone(base - Vector3.UP * 0.39, Vector3(3.76, 0.78, 1.78), DARK_STONE)
+		for tier: int in 3:
+			for beam: int in 5 - tier:
+				var at: Vector3 = base + Vector3(0.08 * sin(float(beam)), tier * 0.29 + 0.14, (beam - 2.0 + tier * 0.5) * 0.31)
+				var timber: MeshInstance3D = _block(at, Vector3(3.4, 0.27, 0.29), WOOD)
+				timber.material_override = _wood_material(WOOD.lerp(TRIM, 0.058 * float(beam)))
+		for offset: float in [-1.15, 1.15]:
+			_block(base + Vector3(offset, 0.88, 0), Vector3(0.078, 0.05, 0.92), DARK_STONE)
+			for side: float in [-1.0, 1.0]:
+				_beam(base + Vector3(offset, 0.0, side * 0.83), base + Vector3(offset, 0.88, side * 0.43), 0.071, DARK_STONE)
 	for x: float in [27.0, 33.3, 57.8, 62.5]:
 		_lantern(Vector3(x, 1.56, 20.8))
 
@@ -196,9 +205,16 @@ func _fruit_leaf(surface: SurfaceTool, start: Vector3, direction: Vector3, lengt
 func _hive() -> void:
 	var origin: Vector3 = Vector3(82.95, 1.62, 14.10)
 	Shore.add_rock(self, origin - Vector3(0.0, 1.66, 0.81), Vector3(5.65, 3.30, 1.38), PI)
-	for side: int in [-1, 1]:
-		var root: Node3D = FittedModel.add(self, ROOT_FORK, origin + Vector3(side * 2.24, -1.60, -0.02), Vector3(2.56, 3.58, 1.34))
-		root.rotation.y = float(side) * 0.60
+	var vault: MeshInstance3D = MeshInstance3D.new()
+	vault.mesh = VAULT
+	vault.position = origin - Vector3(0, 1.62, 0.69)
+	add_child(vault)
+	var nectar: OmniLight3D = OmniLight3D.new()
+	nectar.position = origin + Vector3.BACK * 1.21
+	nectar.light_color = Color("#ff8c2c")
+	nectar.light_energy = 3.45
+	nectar.omni_range = 5.32
+	add_child(nectar)
 	var comb: SurfaceTool = SurfaceTool.new()
 	comb.begin(Mesh.PRIMITIVE_TRIANGLES)
 	comb.set_smooth_group(-1)
@@ -390,7 +406,6 @@ func _shores() -> void:
 			var top: float = Shore.rock_height(rock, at)
 			var stump: Node3D = FittedModel.add(self, SPLIT_STUMP, Vector3(at.x, top - 0.17, at.z), Vector3(0.66, 0.54, 0.71), true)
 			stump.rotation.y = index * 0.81
-	var tree_set: Node3D = DEAD_TREES.instantiate() as Node3D
 	var treeline: Array[Vector3] = [
 		Vector3(2.6, -0.3, 38.0), Vector3(2.3, -0.3, 47.6), Vector3(18.9, -0.3, 20.4),
 		Vector3(53.8, -0.3, 41.0), Vector3(64.8, -0.3, 58.2), Vector3(89.6, -0.3, 30.8),
@@ -402,8 +417,7 @@ func _shores() -> void:
 		var ground: MeshInstance3D = Shore.add_rock(self, at - Vector3.UP * 0.51, Vector3(3.43, 0.91, 2.64), yaw)
 		var split: Vector3 = Vector3(1.19, -0.46, 0.40).rotated(Vector3.UP, yaw)
 		Shore.add_rock(self, at + split, Vector3(1.85, 0.61, 1.45), yaw + 0.62)
-		var source: MeshInstance3D = tree_set.get_child(index % tree_set.get_child_count()) as MeshInstance3D
-		_plant_shore_tree(source, ground, at, yaw, 0.25 + float(index % 3) * 0.045)
+		_plant_shore_tree(ground, at, yaw, 0.52 + float(index % 3) * 0.07, index)
 	var fringes: Array[Vector3] = [
 		Vector3(4.0, 0.0, 27.1), Vector3(18.9, 0.0, 16.4),
 		Vector3(36.8, 0.0, 1.91), Vector3(52.4, 0.0, 2.53),
@@ -414,103 +428,29 @@ func _shores() -> void:
 		Vector3(35.9, 0.0, 72.0), Vector3(18.3, 0.0, 66.8),
 	]
 	for index: int in fringes.size():
-		_marsh_fringe(tree_set, fringes[index], index)
-	tree_set.free()
+		_marsh_fringe(fringes[index], index)
 
 
-func _marsh_fringe(tree_set: Node3D, center: Vector3, index: int) -> void:
+func _marsh_fringe(center: Vector3, index: int) -> void:
 	var yaw: float = float(index % 5) * 0.38
 	Shore.add_rock(self, center + Vector3(0.10, -0.89, 0.73), Vector3(8.0, 0.88, 4.9), yaw)
 	for i: int in 3:
 		var shift: Vector3 = Vector3(float(i - 1) * 2.15, 0.0, sin(float(i + index) * 1.6) * 0.98)
 		var at: Vector3 = center + shift.rotated(Vector3.UP, yaw * 0.47)
 		var seat: MeshInstance3D = Shore.add_rock(self, at - Vector3.UP * 0.87, Vector3(4.15, 1.16 + float((i + index) % 3) * 0.11, 3.74), yaw + i * 0.61)
-		var source: MeshInstance3D = tree_set.get_child((index + i * 2) % tree_set.get_child_count()) as MeshInstance3D
-		_plant_shore_tree(source, seat, at, yaw + i * 0.97, 0.34 + float((index + i) % 4) * 0.070)
+		_plant_shore_tree(seat, at, yaw + i * 0.97, 0.74 + float((index + i) % 4) * 0.095, index + i)
 	var outer: Vector3 = Vector3(-2.44, -0.76, 1.96).rotated(Vector3.UP, yaw)
 	Shore.add_rock(self, center + outer, Vector3(1.7, 0.63, 1.47), yaw + 0.7)
 
 
-func _plant_shore_tree(source: MeshInstance3D, rock: MeshInstance3D, at: Vector3, yaw: float, tree_scale: float) -> void:
-	if source == null:
-		return
-	var top: float = Shore.rock_height(rock, at)
-	var tree: MeshInstance3D = source.duplicate() as MeshInstance3D
-	var trunk: ArrayMesh = source.mesh as ArrayMesh
-	if trunk != null:
-		tree.mesh = _rooted_tree_mesh(trunk)
-	tree.position = Vector3(at.x, top - 0.049, at.z)
+func _plant_shore_tree(rock: MeshInstance3D, at: Vector3, yaw: float, tree_scale: float, variant: int) -> void:
+	var tree: MeshInstance3D = MeshInstance3D.new()
+	tree.mesh = Shore.TREES[variant % Shore.TREES.size()]
+	tree.position = Vector3(at.x, Shore.rock_height(rock, at) - 0.08, at.z)
 	tree.rotation.y = yaw
 	tree.scale = Vector3.ONE * tree_scale
+	tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(tree)
-	if trunk != null:
-		_amber_crown(tree, trunk, roundi(at.x * 47.0 + at.z * 113.0))
-
-
-func _amber_crown(tree: MeshInstance3D, trunk: ArrayMesh, seed: int) -> void:
-	var bounds: AABB = trunk.get_aabb()
-	var positions: PackedVector3Array = trunk.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	var random: RandomNumberGenerator = RandomNumberGenerator.new()
-	random.seed = seed
-	var clusters: PackedVector3Array = []
-	for attempt: int in 140:
-		if clusters.size() >= 11:
-			break
-		var at: Vector3 = positions[random.randi_range(0, positions.size() - 1)]
-		if at.y < bounds.position.y + bounds.size.y * 0.56:
-			continue
-		var clear: bool = true
-		for previous: Vector3 in clusters:
-			if at.distance_squared_to(previous) < 0.39:
-				clear = false
-				break
-		if clear:
-			clusters.append(at)
-	if clusters.is_empty():
-		return
-	var leaves: SurfaceTool = SurfaceTool.new()
-	leaves.begin(Mesh.PRIMITIVE_TRIANGLES)
-	leaves.set_smooth_group(-1)
-	for at: Vector3 in clusters:
-		for count: int in 12:
-			var yaw: float = random.randf_range(0.0, TAU)
-			var direction: Vector3 = Vector3(cos(yaw), 0.0, sin(yaw))
-			var root: Vector3 = at + direction * random.randf_range(0.0, 0.38) + Vector3.UP * random.randf_range(-0.09, 0.10)
-			var color: Color = Color("#694e31").lerp(Color("#cc9738"), random.randf_range(0.24, 0.93))
-			_fruit_leaf(leaves, root, direction, random.randf_range(0.26, 0.58), color)
-	leaves.generate_normals()
-	var canopy: MeshInstance3D = MeshInstance3D.new()
-	canopy.mesh = leaves.commit()
-	canopy.material_override = crown_material
-	canopy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tree.add_child(canopy)
-
-
-func _rooted_tree_mesh(source: ArrayMesh) -> ArrayMesh:
-	if rooted_tree_meshes.has(source):
-		return rooted_tree_meshes[source]
-	var grounded: ArrayMesh = ArrayMesh.new()
-	var base: float = source.get_aabb().position.y
-	for index: int in source.get_surface_count():
-		var data: Array = source.surface_get_arrays(index)
-		var points: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
-		var normals: PackedVector3Array = data[Mesh.ARRAY_NORMAL]
-		for i: int in points.size():
-			var point: Vector3 = points[i]
-			var height: float = point.y - base
-			if height >= 1.12:
-				continue
-			var angle: float = atan2(point.z, point.x)
-			var lobe: float = pow(cos(angle * 3.0 - 0.4) * 0.5 + 0.5, 2.4)
-			var flare: float = (1.0 - smoothstep(0.08, 1.12, height)) * (0.30 + lobe * 0.83)
-			points[i] = Vector3(point.x * (1.0 + flare), point.y - flare * 0.07, point.z * (1.0 + flare))
-			normals[i] = (normals[i] + Vector3.UP * flare * 0.39).normalized()
-		data[Mesh.ARRAY_VERTEX] = points
-		data[Mesh.ARRAY_NORMAL] = normals
-		grounded.add_surface_from_arrays(source.surface_get_primitive_type(index), data)
-		grounded.surface_set_material(index, source.surface_get_material(index))
-	rooted_tree_meshes[source] = grounded
-	return grounded
 
 
 func _wood_curve(surface: SurfaceTool, start: Vector3, elbow: Vector3, tip: Vector3, radius: float, taper: float) -> void:
@@ -601,7 +541,7 @@ func _lantern(at: Vector3) -> void:
 	var light: OmniLight3D = OmniLight3D.new()
 	light.position = at + Vector3(0.0, 0.03, 0.16)
 	light.light_color = Color("#ffb269")
-	light.light_energy = 0.92
+	light.light_energy = 1.75
 	light.omni_range = 3.45
 	add_child(light)
 

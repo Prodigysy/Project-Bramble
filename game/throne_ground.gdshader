@@ -18,7 +18,7 @@ void vertex() {
 void fragment() {
 	vec3 offset = world_position - backdrop_center;
 	vec2 picture_uv = vec2(offset.x, -dot(offset, backdrop_up)) / backdrop_size + 0.5;
-	vec3 garden = texture(conservatory, picture_uv).rgb;
+	vec3 garden = texture(conservatory, picture_uv).rgb * vec3(0.82, 0.74, 0.79);
 	float distance_to_wall = length(ground_position) - arena_radius;
 	float patches = sin(ground_position.x * 2.8 + cos(ground_position.y * 3.1))
 		* cos(ground_position.y * 2.2 + sin(ground_position.x * 4.3));
