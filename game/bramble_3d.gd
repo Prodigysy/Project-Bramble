@@ -6,6 +6,7 @@ const WaterworksRun = preload("res://game/waterworks_run.gd")
 const WaterworksCheckpoint = preload("res://game/waterworks_checkpoint.gd")
 const RESUME_WATERWORKS: StringName = &"bramble_resume_waterworks"
 const WORLD_SCALE: float = PrototypeWorld.WORLD_SCALE
+const LevelResolution = preload("res://game/level_resolution.gd")
 const CAMERA_PITCH_DEGREES: float = 50.0
 const THRONE_CAMERA_PITCH_DEGREES: float = 44.0
 const CAMERA_DISTANCE: float = 21.63
@@ -97,6 +98,7 @@ var crawler_pack_overlay: ShaderMaterial = ShaderMaterial.new()
 var shot_visuals: Array[MeshInstance3D] = []
 var gem_visuals: Array[MeshInstance3D] = []
 var actor_body: MeshInstance3D
+var resolution: LevelResolution = LevelResolution.new()
 var metrics_left: float = 0.0
 var ranged_visual_aim: Vector2 = Vector2.RIGHT
 var ranged_visual_turn_left: float = 0.0
@@ -104,7 +106,7 @@ var ranged_visual_turn_left: float = 0.0
 
 func _ready() -> void:
 	get_window().title = "Project Bramble — 3D-прототип"
-	add_child(preload("res://game/level_resolution.gd").new())
+	add_child(resolution)
 	_setup_world()
 	var interface: Node = hud.get_parent()
 	interface.add_child(screen_effects)
@@ -285,6 +287,7 @@ func _open_throne_exit() -> void:
 
 
 func _enter_waterworks(save_checkpoint: bool = true) -> void:
+	resolution.set_throne(false)
 	_clear_arena_effects()
 	enemies.clear()
 	gems.clear()
@@ -438,6 +441,7 @@ func _queue_combat_redraw() -> void:
 
 
 func _sync_presentation(delta: float = 0.0) -> void:
+	resolution.set_throne(queen != null and waterworks == null)
 	if waterworks != null:
 		mira_alchemy_visuals.sync(acid_pools)
 		_sync_actor(delta)
@@ -839,7 +843,7 @@ func _draw_projected_combat() -> void:
 		_ring(mine_pos, 27.0, MINT, 2.5)
 	if stage == Stage.THRONE:
 		if queen != null and queen_intro_left <= 0.0:
-			_draw_queen_health(screen_effects, Vector2(432.0, 96.0))
+			_draw_queen_health(screen_effects, Vector2(432.0, 80.0))
 		if queen != null:
 			_draw_sylvaria_attacks()
 	elif stage == Stage.THRONE_EXIT:
