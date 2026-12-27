@@ -17,6 +17,7 @@ const THRONE_INTRO_CAMERA_LEAD: float = 272.0
 const THRONE_PORTAL_FADE: float = 1.05
 const STRESS_FOES: int = 65
 const HIT_FADE_LEVELS: int = 6
+const CombatFeedback = preload("res://game/combat_feedback.gd")
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
 const BrambleEnemyVisual = preload("res://game/bramble_enemy_visual.gd")
@@ -81,6 +82,7 @@ var garruk_slash_turn_left: float = 0.0
 var female_actors: Dictionary[Heroes.Kind, QuaterniusHeroVisual] = {}
 var ranged_attack_started: bool = false
 var screen_effects: Node2D = Node2D.new()
+var feedback: CombatFeedback = CombatFeedback.new()
 var metrics: Label = Label.new()
 var capsule_mesh: CapsuleMesh = CapsuleMesh.new()
 var enemy_visuals: Array[MeshInstance3D] = []
@@ -143,6 +145,7 @@ func _setup_world() -> void:
 	world.grove_3d.add_child(spore_visuals)
 	spore_visuals.setup(spore_traps, WORLD_SCALE)
 	world.add_child(mira_alchemy_visuals)
+	world.add_child(feedback)
 	grove_trunks = world.trunk_circles
 	grove_walls = world.grove_walls
 	_refresh_grove_navigation()
@@ -192,6 +195,8 @@ func _show_home() -> void:
 func _physics_process(delta: float) -> void:
 	var was_playing: bool = menu == Menu.NONE
 	var last_player: Vector2 = player
+	if was_playing:
+		feedback.advance(delta)
 	super(delta)
 	if was_playing:
 		if stage == Stage.THRONE_EXIT:
@@ -332,11 +337,28 @@ func _update_enemies(delta: float) -> void:
 		super(delta)
 
 
-func _damage_enemy(index: int, damage: float, source: String, primary: bool = true, upgrade_power: float = 0.0, upgrade_name: String = "") -> void:
-	var target: Enemy = enemies[index]
-	super(index, damage, source, primary, upgrade_power, upgrade_name)
+func _enemy_impact(enemy: Enemy, amount: float, direction: Vector2, critical: bool, direct: bool, guarded: bool) -> void:
 	if stage == Stage.WATERWORKS:
-		waterworks.sync_health(target)
+		waterworks.sync_health(enemy)
+	if direction.is_zero_approx():
+		direction = enemy.pos - player
+	var origin: Vector3 = PrototypeWorld.ground_point(enemy.pos)
+	if enemy.district == GroveEncounters.District.GREENHOUSE:
+		origin.y += world.greenhouse_floor_height
+	feedback.hit(enemy, origin, direction, amount, critical, direct, guarded, time + throne_time)
+
+
+func _hurt(damage: float, source: String = "") -> void:
+	var before: float = hp
+	super(damage, source)
+	if hp < before:
+		feedback.hurt(PrototypeWorld.ground_point(player, actor.position.y), before - hp)
+
+
+func _clear_arena_effects() -> void:
+	super()
+	if stage != Stage.WON:
+		feedback.clear()
 
 
 func _field_damage_factor(enemy: Enemy) -> float:
@@ -804,6 +826,7 @@ func _draw_projected_combat() -> void:
 	if dash_time > 0.0:
 		AttackEffects.draw_dash(screen_effects, class_effects.dash_origin, player, clampf(dash_time / 0.19, 0.0, 1.0), hero_data.color, hero == Heroes.Kind.GARRUK, _project_position)
 	_draw_attack_feedback(screen_effects, _project_position, _project_dart)
+	feedback.numbers.draw(screen_effects, camera_3d, _project_position(player), hud.minimap.get_global_rect(), hud.build_panel.get_global_rect())
 	_draw_enemy_support(screen_effects)
 	_draw_ram_feedback(screen_effects)
 	_draw_heal_feedback(screen_effects)

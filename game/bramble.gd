@@ -2162,10 +2162,10 @@ func _update_shots(delta: float) -> void:
 				var extra: float = 0.0
 				if (shot.class_center or shot.class_edge != 0.0) and _class_hittable(enemy):
 					extra = _class_dart_hit(shot, enemy)
-					shot.critical = shot.critical or extra > 0.0
-				_damage_enemy(enemy_index, shot.power + extra, shot.damage_skill, not shot.secondary, extra, _class_source(Branch.AMBER))
+				var critical_hit: bool = shot.critical or extra > 0.0
+				_damage_enemy(enemy_index, shot.power + extra, shot.damage_skill, not shot.secondary, extra, _class_source(Branch.AMBER), critical_hit, shot.velocity)
 				if shot.dart_effect and enemy.hp < before:
-					var effect: AttackEffects.Kind = AttackEffects.Kind.CRITICAL_DART if shot.critical else AttackEffects.Kind.DART
+					var effect: AttackEffects.Kind = AttackEffects.Kind.CRITICAL_DART if critical_hit else AttackEffects.Kind.DART
 					var contact: Vector2 = Geometry2D.get_closest_point_to_segment(enemy.pos, previous, shot.pos)
 					attack_effects.add_impact(effect, contact, shot.velocity.normalized())
 				if not shot.returns and not shot.pierces:
@@ -2177,7 +2177,7 @@ func _update_shots(delta: float) -> void:
 					return
 
 
-func _damage_enemy(index: int, damage: float, source: String, primary: bool = true, upgrade_power: float = 0.0, upgrade_name: String = "") -> void:
+func _damage_enemy(index: int, damage: float, source: String, primary: bool = true, upgrade_power: float = 0.0, upgrade_name: String = "", critical: bool = false, direction: Vector2 = Vector2.ZERO) -> void:
 	if stage == Stage.WON:
 		return
 	var enemy := enemies[index]
@@ -2246,9 +2246,13 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 			if is_foe and run_skills.ranks[RunSkills.Kind.SPORES] > 0 and not spores_ready:
 				run_skills.spore_kills += 1
 			_reward(enemy)
-	if not is_foe or previous_hp <= enemy.hp:
-		return
 	var dealt: float = previous_hp - maxf(0.0, enemy.hp)
+	if dealt <= 0.0:
+		return
+	var direct: bool = primary and not (hero == Heroes.Kind.MIRA and source == hero_data.attack)
+	_enemy_impact(enemy, dealt, direction, critical, direct, applied_guard < 1.0 or field_factor < 1.0)
+	if not is_foe:
+		return
 	var base_applied: float = minf(dealt, (base_damage - upgrade_power) * ordinary_guard)
 	var skill_applied: float = minf(dealt, base_damage * ordinary_guard)
 	var frost_applied: float = minf(dealt, after_frost * ordinary_guard)
@@ -2269,6 +2273,9 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 		if run_skills.ranks[RunSkills.Kind.CHAIN] > 0 and run_skills.chain_left <= 0.0:
 			run_skills.chain_left = RunSkills.CHAIN_COOLDOWN
 			chain_origin = enemy
+
+
+@abstract func _enemy_impact(enemy: Enemy, amount: float, direction: Vector2, critical: bool, direct: bool, guarded: bool) -> void
 
 
 func _field_damage_factor(_enemy: Enemy) -> float:

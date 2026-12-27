@@ -8,6 +8,7 @@ const ACID_RIPPLE_LIMIT: int = 24
 const COPPER: Color = Color("#df904e")
 const GOLD: Color = Color("#efc879")
 const GOLD_LIGHT: Color = Color("#ffe6b3")
+const CRIT_GOLD: Color = Color("#f5c242")
 const VIOLET: Color = Color("#8777c3")
 const ACID: Color = Color("#75dcc0")
 const ACID_LIGHT: Color = Color("#c0f4d5")
@@ -59,7 +60,7 @@ func draw_impacts(canvas: CanvasItem, ground: Callable, air: Callable) -> void:
 			Kind.DART:
 				_draw_sparks(canvas, impact, air, ease, fade, GOLD, 4, 1.15, 24.0)
 			Kind.CRITICAL_DART:
-				_draw_sparks(canvas, impact, air, ease, fade, GOLD_LIGHT, 7, 2.15, 43.0)
+				_draw_sparks(canvas, impact, air, ease, fade, CRIT_GOLD, 7, 2.15, 43.0)
 				_draw_critical_flash(canvas, impact, air, ease, fade)
 			Kind.ACID_SPLASH:
 				_draw_splash(canvas, impact, ground, progress, ease, fade)
@@ -160,7 +161,7 @@ func _draw_critical_flash(canvas: CanvasItem, impact: Impact, project: Callable,
 		center - facing * radius, center - side * radius * 0.55,
 		center + facing * radius, center + side * radius * 0.55, center - facing * radius,
 	]
-	canvas.draw_polyline(glint, Color(GOLD_LIGHT, fade * 0.78), 1.8, true)
+	canvas.draw_polyline(glint, Color(CRIT_GOLD, fade * 0.78), 1.8, true)
 
 
 func _draw_splash(canvas: CanvasItem, impact: Impact, project: Callable, progress: float, ease: float, fade: float) -> void:
