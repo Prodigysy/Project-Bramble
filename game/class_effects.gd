@@ -1,5 +1,6 @@
 extends RefCounted
 
+const SkillCues = preload("res://game/skill_cues.gd")
 const HIT_FLASH: float = 0.24
 const MAX_FIELDS: int = 32
 const MAX_ANCHORS: int = 4
@@ -42,6 +43,7 @@ class Field:
 		slow = slow_time
 
 
+var cues: SkillCues = SkillCues.new()
 var anchors: Array[Anchor] = []
 var fields: Array[Field] = []
 var charge: float = 0.0
@@ -70,6 +72,7 @@ func arm(origin: Vector2, finish: Vector2, radius: float, damage: float, source:
 
 
 func advance(delta: float) -> Array[Field]:
+	cues.advance(delta)
 	var triggered: Array[Field] = []
 	reaper_left = maxf(0.0, reaper_left - delta)
 	shadow_left = maxf(0.0, shadow_left - delta)

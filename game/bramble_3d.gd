@@ -18,6 +18,7 @@ const THRONE_PORTAL_FADE: float = 1.05
 const STRESS_FOES: int = 65
 const HIT_FADE_LEVELS: int = 6
 const CombatFeedback = preload("res://game/combat_feedback.gd")
+const SkillMarks = preload("res://game/skill_marks.gd")
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
 const BrambleEnemyVisual = preload("res://game/bramble_enemy_visual.gd")
@@ -83,6 +84,7 @@ var female_actors: Dictionary[Heroes.Kind, QuaterniusHeroVisual] = {}
 var ranged_attack_started: bool = false
 var screen_effects: Node2D = Node2D.new()
 var feedback: CombatFeedback = CombatFeedback.new()
+var skill_marks: SkillMarks = SkillMarks.new()
 var metrics: Label = Label.new()
 var capsule_mesh: CapsuleMesh = CapsuleMesh.new()
 var enemy_visuals: Array[MeshInstance3D] = []
@@ -146,6 +148,7 @@ func _setup_world() -> void:
 	spore_visuals.setup(spore_traps, WORLD_SCALE)
 	world.add_child(mira_alchemy_visuals)
 	world.add_child(feedback)
+	world.add_child(skill_marks)
 	grove_trunks = world.trunk_circles
 	grove_walls = world.grove_walls
 	_refresh_grove_navigation()
@@ -464,6 +467,7 @@ func _queue_combat_redraw() -> void:
 
 func _sync_presentation(delta: float = 0.0) -> void:
 	resolution.set_throne(queen != null and waterworks == null)
+	skill_marks.sync(class_effects.cues, PrototypeWorld.ground_point, WORLD_SCALE)
 	if waterworks != null:
 		mira_alchemy_visuals.sync(acid_pools)
 		_sync_actor(delta)
