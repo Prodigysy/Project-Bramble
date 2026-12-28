@@ -985,7 +985,9 @@ func _move_across_field(origin: Vector2, target: Vector2, _delta: float) -> Vect
 
 
 func _target_distance(enemy: Enemy) -> float:
-	var distance := player.distance_to(enemy.pos)
+	if not _can_hit_enemy(enemy):
+		return INF
+	var distance: float = player.distance_to(enemy.pos)
 	if enemy.kind in [Foe.BARREL, Foe.ROOT]:
 		return distance + 90.0 if distance < 155.0 else INF
 	return distance
@@ -1095,10 +1097,12 @@ func _class_source(branch: ClassBuild.Branch) -> String:
 	return ClassBuild.BRANCH_NAMES[branch]
 
 
+func _can_hit_enemy(enemy: Enemy) -> bool:
+	return enemy.hp > 0.0 and (enemy.kind != Foe.QUEEN or (intermission <= 0.0 and queen_intro_left <= 0.0))
+
+
 func _class_hittable(enemy: Enemy) -> bool:
-	if enemy.hp <= 0.0 or enemy.kind in [Foe.BARREL, Foe.ROOT]:
-		return false
-	return enemy.kind != Foe.QUEEN or (intermission <= 0.0 and queen_intro_left <= 0.0)
+	return enemy.kind not in [Foe.BARREL, Foe.ROOT] and _can_hit_enemy(enemy)
 
 
 func _nearest_class_target(point: Vector2, reach: float, except: Enemy) -> Enemy:
@@ -1518,7 +1522,7 @@ func _crossed_breakthrough_targets(previous: Vector2) -> bool:
 	if previous.is_equal_approx(player):
 		return false
 	for enemy: Enemy in enemies:
-		if enemy.kind in [Foe.BARREL, Foe.ROOT] or enemy in breakthrough_contacts:
+		if enemy in breakthrough_contacts or not _class_hittable(enemy):
 			continue
 		if not _hit_segment(enemy.pos, previous, player, enemy.radius + PLAYER_RADIUS):
 			continue
@@ -1541,7 +1545,7 @@ func _trigger_breakthrough() -> void:
 func _hit_with_ram(previous: Vector2) -> void:
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy := enemies[index]
-		if enemy in ram_hits or not _hit_segment(enemy.pos, previous, player, enemy.radius + 18.0):
+		if enemy in ram_hits or not _can_hit_enemy(enemy) or not _hit_segment(enemy.pos, previous, player, enemy.radius + 18.0):
 			continue
 		if enemy.kind not in [Foe.BARREL, Foe.ROOT] and not ram_healed:
 			_heal_with_feedback(combat_stats.heal)
@@ -2241,7 +2245,7 @@ func _update_shots(delta: float) -> void:
 		else:
 			for enemy_index in range(enemies.size() - 1, -1, -1):
 				var enemy := enemies[enemy_index]
-				if enemy in shot.hits or not _hit_segment(enemy.pos, previous, shot.pos, enemy.radius + 4.0):
+				if enemy in shot.hits or not _hit_segment(enemy.pos, previous, shot.pos, enemy.radius + 4.0) or not _can_hit_enemy(enemy):
 					continue
 				shot.hits.append(enemy)
 				var before: float = enemy.hp
@@ -2267,7 +2271,7 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 	if stage == Stage.WON:
 		return
 	var enemy := enemies[index]
-	if enemy.kind == Foe.QUEEN and (intermission > 0.0 or queen_intro_left > 0.0):
+	if not _can_hit_enemy(enemy):
 		return
 	var field_factor: float = _field_damage_factor(enemy)
 	damage *= field_factor
@@ -2422,7 +2426,7 @@ func _apply_chain() -> void:
 		var target_index: int = -1
 		for index in enemies.size():
 			var enemy: Enemy = enemies[index]
-			if enemy in visited or enemy.kind in [Foe.BARREL, Foe.ROOT]:
+			if enemy in visited or not _class_hittable(enemy):
 				continue
 			var distance: float = origin.distance_squared_to(enemy.pos)
 			if distance < nearest:
@@ -2499,7 +2503,7 @@ func _update_mine(delta: float) -> void:
 	if mine_left <= 0.0 or rank == 0 or mine_left > 5.0:
 		return
 	for enemy: Enemy in enemies:
-		if enemy.kind not in [Foe.BARREL, Foe.ROOT] and enemy.pos.distance_to(mine_pos) <= 32.0 + enemy.radius:
+		if _class_hittable(enemy) and enemy.pos.distance_to(mine_pos) <= 32.0 + enemy.radius:
 			mine_left = 0.0
 			if rank == 2:
 				roots_pos = mine_pos
