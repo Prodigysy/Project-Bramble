@@ -7,6 +7,8 @@ const STARTING_ROSTER: Array[Heroes.Kind] = [Heroes.Kind.VESPER, Heroes.Kind.GAR
 var path: String
 var shard_found: bool = false
 var amulet_trace: bool = false
+var reagent: bool = false
+var ending: String = ""
 var unlocked_heroes: Array[Heroes.Kind] = STARTING_ROSTER.duplicate()
 
 
@@ -20,6 +22,9 @@ func load_state() -> void:
 		return
 	shard_found = config.get_value("evidence", "shard", false) == true
 	amulet_trace = shard_found and config.get_value("evidence", "amulet_trace", false) == true
+	reagent = config.get_value("evidence", "reagent", false) == true
+	var result: Variant = config.get_value("evidence", "ending", "")
+	ending = result if result in ["command", "refuse"] else ""
 	unlocked_heroes = STARTING_ROSTER.duplicate()
 	for kind: int in config.get_value("roster", "unlocked", PackedInt32Array()):
 		if kind >= 0 and kind < Heroes.profiles.size() and not unlocked_heroes.has(kind):
@@ -48,10 +53,24 @@ func reveal_amulet_trace() -> void:
 		_save()
 
 
+func recover_reagent() -> void:
+	if not reagent:
+		reagent = true
+		_save()
+
+
+func complete_story(take_command: bool) -> void:
+	reagent = true
+	ending = "command" if take_command else "refuse"
+	_save()
+
+
 func _save() -> void:
 	var config: ConfigFile = ConfigFile.new()
 	config.set_value("evidence", "shard", shard_found)
 	config.set_value("evidence", "amulet_trace", amulet_trace)
+	config.set_value("evidence", "reagent", reagent)
+	config.set_value("evidence", "ending", ending)
 	config.set_value("roster", "unlocked", PackedInt32Array(unlocked_heroes))
 	var pending: String = path + ".tmp"
 	var result: Error = config.save(pending)

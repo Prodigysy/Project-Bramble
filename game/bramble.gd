@@ -1,12 +1,12 @@
 @abstract
 extends Node3D
 
-enum Stage { GROVE, PORTAL, THRONE, WON, LOST, WATERWORKS, THRONE_EXIT }
+enum Stage { GROVE, PORTAL, THRONE, WON, LOST, WATERWORKS, THRONE_EXIT, CRADLE }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT, ROGACH, HEALER }
 enum QueenCast { NONE, OPENING, FAN, SUMMON, WITHERING }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, GLOSSARY_BUILD, SETTINGS, HISTORY, HISTORY_RESULT,
-	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE, REFUGE, BANISH,
+	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE, REFUGE, BANISH, EPILOGUE,
 }
 
 const GroveMap = preload("res://game/grove_map.gd")
@@ -451,6 +451,8 @@ func _show_refuge() -> void:
 	game_audio.set_menu_music(false)
 	hud.show_refuge(hero if run_started else Heroes.Kind.MIRA, refuge_progress.shard_found, refuge_progress.amulet_trace, arriving, refuge_progress.unlocked_heroes)
 	hud.refuge_view.root_profile = root_profile
+	hud.refuge_view.reagent = refuge_progress.reagent
+	hud.refuge_view.ending = refuge_progress.ending
 
 
 func _show_hero_selection(from_refuge: bool = false) -> void:
@@ -863,7 +865,7 @@ func _physics_process(delta: float) -> void:
 		_finish(true)
 	elif hp <= 0.0 or (stage == Stage.THRONE and throne_time >= BOSS_LIMIT):
 		_finish(false)
-	elif stage != Stage.WATERWORKS and altar_done and not altar_reward_claimed:
+	elif stage not in [Stage.WATERWORKS, Stage.CRADLE] and altar_done and not altar_reward_claimed:
 		_offer_altar_reward()
 	else:
 		_collect(delta)
@@ -2323,6 +2325,7 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 			ordinary_guard *= CRAWLER_PACK_DAMAGE_FACTOR
 			applied_guard *= CRAWLER_PACK_DAMAGE_FACTOR
 		damage *= applied_guard
+		damage = _limit_field_damage(enemy, damage)
 		enemy.hp -= damage
 		enemy.flash = ENEMY_HIT_TIME
 		if enemy.hp <= 0.0:
@@ -2366,6 +2369,10 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 
 
 @abstract func _enemy_impact(enemy: Enemy, amount: float, direction: Vector2, critical: bool, direct: bool, guarded: bool) -> void
+
+
+func _limit_field_damage(_enemy: Enemy, amount: float) -> float:
+	return amount
 
 
 func _field_damage_factor(_enemy: Enemy) -> float:
@@ -3025,7 +3032,7 @@ func _refresh_hud(snap: bool = false) -> void:
 		active_skill = ClassBuild.fusion_name(class_build.fusion)
 	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal() if level < LEVEL_CAP else 0, dash_cooldown, snap, active_skill, combat_stats.dash)
 	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
-	if stage == Stage.WATERWORKS:
+	if stage in [Stage.WATERWORKS, Stage.CRADLE]:
 		return
 	var notice: String = banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
 	if stage == Stage.THRONE:

@@ -3,6 +3,7 @@ extends "res://game/bramble.gd"
 const PrototypeWorld = preload("res://game/bramble_3d_world.gd")
 const WayfarerSigil = preload("res://game/wayfarer_sigil.gd")
 const EncounterMeter = preload("res://game/encounter_meter.gd")
+const CradleRun = preload("res://game/cradle_run.gd")
 const WaterworksRun = preload("res://game/waterworks_run.gd")
 const WaterworksCheckpoint = preload("res://game/waterworks_checkpoint.gd")
 const RESUME_WATERWORKS: StringName = &"bramble_resume_waterworks"
@@ -71,6 +72,7 @@ var world: PrototypeWorld = PrototypeWorld.new()
 var spore_visuals: SporeVisuals = SporeVisuals.new()
 var mira_alchemy_visuals: MiraAlchemyVisuals = MiraAlchemyVisuals.new()
 var waterworks: WaterworksRun
+var cradle: CradleRun
 var checkpoint: WaterworksCheckpoint = WaterworksCheckpoint.new()
 var checkpoint_id: String = ""
 var throne_exit_open: float = 0.0
@@ -138,7 +140,10 @@ func _ready() -> void:
 		get_tree().root.remove_meta(RESUME_WATERWORKS)
 		if checkpoint.read():
 			checkpoint_id = checkpoint.restore(self)
-			_enter_waterworks(false)
+			if checkpoint.in_cradle():
+				_enter_cradle(false)
+			else:
+				_enter_waterworks(false)
 	_sync_presentation()
 
 
@@ -178,6 +183,11 @@ func _setup_world() -> void:
 
 
 func _choose(index: int) -> void:
+	if menu == Menu.EPILOGUE:
+		if index in [0, 1]:
+			refuge_progress.complete_story(index == 0)
+			_finish(true)
+		return
 	if menu == Menu.HOME and index == HUD.HOME_CONTINUE:
 		if suspended_run:
 			suspended_run = false
@@ -230,6 +240,14 @@ func _physics_process(delta: float) -> void:
 		waterworks.level.navigation.visible = menu == Menu.NONE
 		hud.build_panel.visible = not waterworks.level.navigation.expanded
 		waterworks.set_animating(menu == Menu.NONE)
+	if cradle != null:
+		if cradle.victory and menu == Menu.NONE and stage == Stage.CRADLE:
+			menu = Menu.EPILOGUE
+			hud.show_epilogue()
+			screen_effects.queue_redraw()
+		cradle.navigation.visible = menu == Menu.NONE
+		hud.build_panel.visible = not cradle.navigation.expanded
+		cradle.world.dust.speed_scale = 1.0 if menu == Menu.NONE else 0.0
 	var animating: bool = menu == Menu.NONE or stage == Stage.LOST
 	var enemy_process: Node.ProcessMode = Node.PROCESS_MODE_INHERIT if menu == Menu.NONE else Node.PROCESS_MODE_DISABLED
 	if animated_enemy_root.process_mode != enemy_process:
@@ -271,11 +289,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		_travel_from_grove()
 		return
+	if stage == Stage.CRADLE and menu == Menu.NONE and event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_E or event.keycode == KEY_E:
+			cradle.interact(self)
+		elif event.physical_keycode in [KEY_M, KEY_BACKSLASH] or event.keycode in [KEY_M, KEY_BACKSLASH] or (cradle.navigation.expanded and event.is_action_pressed("ui_cancel")):
+			cradle.navigation.toggle()
+		else:
+			super(event)
+			return
+		get_viewport().set_input_as_handled()
+		return
 	if stage == Stage.WATERWORKS and menu == Menu.NONE and event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_E:
 			waterworks.interact(self)
 			if waterworks.level.route.completed:
-				_finish(true)
+				_enter_cradle()
 			get_viewport().set_input_as_handled()
 			return
 		if event.physical_keycode in [KEY_M, KEY_BACKSLASH] or event.keycode in [KEY_M, KEY_BACKSLASH]:
@@ -299,6 +327,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _finish(won: bool) -> void:
+	if cradle != null:
+		var result: String = "Командование принято" if refuge_progress.ending == "command" else "Отказ от власти"
+		var reason: String = "Сердце повержено · " + result if won else defeat_cause
+		_complete_run(won, reason, "Колыбель семени")
+		checkpoint.clear_if_current(checkpoint_id)
+		checkpoint_id = ""
+		return
 	if waterworks != null:
 		var cause: String = defeat_cause if not defeat_cause.is_empty() else "Потеряно всё здоровье"
 		_complete_run(won, "Смотритель повержен · реактив Миры найден" if won else cause, "Корневые водоводы")
@@ -327,6 +362,50 @@ func _open_throne_exit() -> void:
 	throne_exit_open = 0.0
 	stage = Stage.THRONE_EXIT
 	_announce("Сильвария повержена. Южный портал ведёт в Корневые водоводы.")
+
+
+func _enter_cradle(from_waterworks: bool = true) -> void:
+	var keep_checkpoint: bool = not checkpoint_id.is_empty()
+	if from_waterworks:
+		root_run.settle(root_profile, "waterworks")
+		refuge_progress.recover_reagent()
+	if waterworks != null:
+		waterworks.level.navigation.hide()
+		waterworks.level.navigation.queue_free()
+		waterworks.level.hide()
+		waterworks.level.queue_free()
+		waterworks = null
+	resolution.set_throne(false)
+	_clear_arena_effects()
+	enemies.clear()
+	gems.clear()
+	queen = null
+	seal_available = false
+	dash_time = 0.0
+	slash_time = 0.0
+	stage = Stage.CRADLE
+	world.grove_3d.hide()
+	world.throne_3d.hide()
+	hud.map_hint.hide()
+	hud.map_overlay.hide()
+	hud.minimap.hide()
+	hud.build_panel.show()
+	cradle = CradleRun.new()
+	cradle.enter(self, world.world_key, world.world_environment.environment)
+	if keep_checkpoint and from_waterworks:
+		var saved: String = checkpoint.save(self, "cradle")
+		if not saved.is_empty():
+			checkpoint_id = saved
+			cradle.announce("Колыбель семени · забег сохранён")
+		else:
+			cradle.announce("Не удалось сохранить вход в Колыбель.")
+	elif keep_checkpoint:
+		cradle.announce("Забег продолжен в Колыбели семени.")
+	else:
+		cradle.announce("Колыбель семени · переход без сохранения")
+	_update_camera()
+	_refresh_hud(true)
+	_sync_presentation()
 
 
 func _enter_waterworks(save_checkpoint: bool = true) -> void:
@@ -365,12 +444,17 @@ func _enter_waterworks(save_checkpoint: bool = true) -> void:
 
 
 func _move_across_field(origin: Vector2, target: Vector2, delta: float) -> Vector2:
+	if stage == Stage.CRADLE:
+		return cradle.move_player(origin, target)
 	if stage == Stage.WATERWORKS:
 		return waterworks.move_player(origin, target, delta)
 	return super(origin, target, delta)
 
 
 func _update_enemies(delta: float) -> void:
+	if stage == Stage.CRADLE:
+		cradle.advance(self, delta)
+		return
 	if stage == Stage.WATERWORKS:
 		waterworks.advance(self, delta)
 	else:
@@ -401,11 +485,20 @@ func _clear_arena_effects() -> void:
 		feedback.clear()
 
 
+func _limit_field_damage(enemy: Enemy, amount: float) -> float:
+	if stage == Stage.CRADLE and enemy == cradle.heart.body.target:
+		return cradle.heart.limit(amount)
+	return amount
+
+
 func _field_damage_factor(enemy: Enemy) -> float:
 	return waterworks.damage_factor(enemy, player) if stage == Stage.WATERWORKS else 1.0
 
 
 func _push_small_foe(enemy: Enemy, motion: Vector2) -> void:
+	if stage == Stage.CRADLE:
+		cradle.push(enemy, motion)
+		return
 	if stage == Stage.WATERWORKS:
 		waterworks.push(enemy, motion)
 	else:
@@ -413,6 +506,9 @@ func _push_small_foe(enemy: Enemy, motion: Vector2) -> void:
 
 
 func _reward(enemy: Enemy) -> void:
+	if stage == Stage.CRADLE:
+		cradle.reward(self, enemy)
+		return
 	if stage == Stage.WATERWORKS:
 		waterworks.reward(self, enemy)
 	else:
@@ -422,6 +518,9 @@ func _reward(enemy: Enemy) -> void:
 func _refresh_hud(snap: bool = false) -> void:
 	super(snap)
 	hud.set_waterworks_available(_can_travel_from_grove())
+	if cradle != null and stage == Stage.CRADLE:
+		var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
+		hud.update_run(int(time + throne_time), cradle.objective(), cradle.notice(), aim_mode)
 	if waterworks != null and stage == Stage.WATERWORKS:
 		var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
 		hud.update_run(int(time + throne_time), waterworks.level.route.objective(), waterworks.notice(), aim_mode)
@@ -441,9 +540,11 @@ func _spawn_stress_wave() -> void:
 
 
 func _update_camera() -> void:
-	if waterworks != null:
-		var focus_point: Vector3 = PrototypeWorld.ground_point(player) + waterworks.lead
-		camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / GROVE_ZOOM + waterworks.extra_span
+	if waterworks != null or cradle != null:
+		var lead: Vector3 = cradle.lead if cradle != null else waterworks.lead
+		var span: float = cradle.extra_span if cradle != null else waterworks.extra_span
+		var focus_point: Vector3 = PrototypeWorld.ground_point(player) + lead
+		camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / GROVE_ZOOM + span
 		camera_3d.position = focus_point + Vector3(0.0, 16.57, 13.90)
 		camera_3d.look_at(focus_point)
 		return
@@ -504,7 +605,7 @@ func _queue_combat_redraw() -> void:
 func _sync_presentation(delta: float = 0.0) -> void:
 	resolution.set_throne(queen != null and waterworks == null)
 	skill_marks.sync(class_effects.cues, PrototypeWorld.ground_point, WORLD_SCALE)
-	if waterworks != null:
+	if waterworks != null or cradle != null:
 		mira_alchemy_visuals.sync(acid_pools)
 		_sync_actor(delta)
 		_sync_pickups_and_shots()
@@ -853,6 +954,8 @@ func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
 
 
 func _draw_projected_combat() -> void:
+	if menu == Menu.EPILOGUE:
+		return
 	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.MIRA_PROLOGUE, Menu.GLOSSARY, Menu.GLOSSARY_BUILD, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT, Menu.REFUGE]:
 		return
 	if stage == Stage.THRONE and queen_intro_left > 0.0:
@@ -876,6 +979,8 @@ func _draw_projected_combat() -> void:
 	_draw_ram_feedback(screen_effects)
 	_draw_heal_feedback(screen_effects)
 	mira_alchemy_visuals.draw_flasks(screen_effects, camera_3d, flasks)
+	if stage == Stage.CRADLE:
+		cradle.draw(screen_effects, _project_position)
 	if stage == Stage.WATERWORKS and waterworks.warden_target != null and waterworks.warden_target.hp > 0.0:
 		var target: Enemy = waterworks.warden_target
 		if not waterworks.level.navigation.expanded:

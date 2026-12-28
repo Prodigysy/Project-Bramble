@@ -28,6 +28,7 @@ const HOME_VINE_WIND: Shader = preload("res://game/throne_vine.gdshader")
 const SUBMENU_ART: String = "res://art/ui/main-menu/throne-hall-interior.png"
 const CODEX_ART: String = "res://art/ui/glossary/codex-panel.png"
 const FOE_ATLAS: String = "res://art/ui/glossary/enemy-portraits.png"
+const DEPTHS_ATLAS: String = "res://art/ui/glossary/depths-portraits.png"
 const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
 const HOME_EXIT: int = 4
 const HOME_CONTINUE: int = 6
@@ -148,6 +149,7 @@ var throne_font: SystemFont = SystemFont.new()
 var codex_return: int = -1
 var codex_frame: StyleBox
 var foe_atlas: Texture2D
+var depths_atlas: Texture2D
 var menu := VBoxContainer.new()
 var title := Label.new()
 var subtitle := Label.new()
@@ -612,6 +614,7 @@ func show_hero_branches(kind: Heroes.Kind) -> void:
 
 func _setup_codex_art() -> void:
 	foe_atlas = _load_ui_texture(FOE_ATLAS)
+	depths_atlas = _load_ui_texture(DEPTHS_ATLAS)
 	var surface: Texture2D = _load_ui_texture(CODEX_ART)
 	if surface == null:
 		codex_frame = _throne_frame(THRONE_INK, THRONE_TRIM.darkened(0.45), 1)
@@ -630,12 +633,15 @@ func _setup_codex_art() -> void:
 
 
 func _foe_portrait(portrait: Glossary.FoePortrait) -> AtlasTexture:
-	if foe_atlas == null:
+	var depth: bool = portrait >= Glossary.FoePortrait.CLAW
+	var source: Texture2D = depths_atlas if depth else foe_atlas
+	if source == null:
 		return null
-	var cell: Vector2 = foe_atlas.get_size() / Vector2(4.0, 2.0)
+	var index: int = int(portrait) - (Glossary.FoePortrait.CLAW if depth else 0)
+	var cell: Vector2 = source.get_size() / Vector2(4.0, 2.0)
 	var tile: AtlasTexture = AtlasTexture.new()
-	tile.atlas = foe_atlas
-	tile.region = Rect2(Vector2(int(portrait) % 4, floori(float(portrait) / 4.0)) * cell, cell).grow(-5.0)
+	tile.atlas = source
+	tile.region = Rect2(Vector2(index % 4, floori(index / 4.0)) * cell, cell).grow(-5.0)
 	tile.filter_clip = true
 	return tile
 
@@ -654,7 +660,7 @@ func _add_detail_card(entry: Glossary.Entry, hero_action: int) -> Button:
 		icon_size = 116.0
 	elif entry.foe_portrait != Glossary.FoePortrait.NONE:
 		texture = _foe_portrait(entry.foe_portrait)
-		icon_size = 104.0 if entry.foe_portrait >= Glossary.FoePortrait.GOLEM else 86.0
+		icon_size = 104.0 if entry.foe_portrait in [Glossary.FoePortrait.GOLEM, Glossary.FoePortrait.SYLVARIA, Glossary.FoePortrait.MATRIARCH, Glossary.FoePortrait.WARDEN, Glossary.FoePortrait.HEART] else 86.0
 	elif entry.icon >= 0:
 		texture = _skill_icon(entry.icon)
 	if texture != null:
@@ -848,6 +854,25 @@ func show_history(runs: Array[RunHistory.Record]) -> void:
 		RecordBook.history_entry(entry, run, _face_for(run.hero))
 		sheet.add_child(entry)
 	_action(sheet, runs.size(), "Назад", 236)
+	_open_options()
+
+
+func show_epilogue() -> void:
+	_page("Последняя нить", "Колыбель семени   ·   Эпилог")
+	var panel: PanelContainer = Thorns.panel(Vector2(704, 236), Vector2(32, 24))
+	sheet.add_child(panel)
+	var narrative: VBoxContainer = Thorns.column(panel, 13)
+	narrative.alignment = BoxContainer.ALIGNMENT_CENTER
+	Thorns.label(narrative, "Шадоу", 26, Thorns.GOLD, true, true)
+	var text: Label = Thorns.label(narrative, "Сердце замолкает. Из трещины в амулете тянется золотая нить. Шадоу наматывает её на ладонь, забирая силу павших старших.", 20, Thorns.IVORY, false, true)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	Thorns.rule(narrative)
+	var offer: Label = Thorns.label(narrative, "«Я заберу их силу. А ты поведёшь отряд домой. Согласен?»", 22, Thorns.JADE, true, true)
+	offer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var choices: HBoxContainer = Thorns.row(sheet, 16)
+	choices.alignment = BoxContainer.ALIGNMENT_CENTER
+	_action(choices, 0, "Принять командование", 336, true, 58)
+	_action(choices, 1, "Отказаться от власти", 336, false, 58)
 	_open_options()
 
 

@@ -29,6 +29,8 @@ func read() -> bool:
 	if not raw is Dictionary:
 		return false
 	var snapshot: Dictionary = raw
+	if snapshot.get("chapter", "waterworks") not in ["waterworks", "cradle"]:
+		return false
 	var hero_id: Variant = snapshot.get("hero")
 	var hp: Variant = snapshot.get("hp")
 	var maximum: Variant = snapshot.get("max_hp")
@@ -52,10 +54,14 @@ func caption() -> String:
 	if data.is_empty():
 		return ""
 	var kind: Heroes.Kind = data["hero"] as Heroes.Kind
-	return "Продолжить · " + Heroes.profile(kind).name
+	return "Колыбель · " + Heroes.profile(kind).name if in_cradle() else "Продолжить · " + Heroes.profile(kind).name
 
 
-func save(game: Combat) -> String:
+func in_cradle() -> bool:
+	return data.get("chapter", "waterworks") == "cradle"
+
+
+func save(game: Combat, chapter: String = "waterworks") -> String:
 	var branches: PackedInt32Array = PackedInt32Array()
 	var branch_ranks: PackedInt32Array = PackedInt32Array()
 	for branch: ClassBuild.Branch in game.class_build.selected:
@@ -68,7 +74,7 @@ func save(game: Combat) -> String:
 		skill_ranks.append(game.run_skills.ranks[kind])
 	var checkpoint_id: String = Crypto.new().generate_random_bytes(12).hex_encode()
 	var snapshot: Dictionary = {
-		"id": checkpoint_id,
+		"id": checkpoint_id, "chapter": chapter,
 		"roots": game.root_run.snapshot(),
 		"hero": game.hero,
 		"hp": game.hp,

@@ -50,6 +50,8 @@ var records: RefugeRecords = RefugeRecords.new()
 var record_picker: FileDialog = FileDialog.new()
 var shard_found: bool
 var amulet_trace: bool
+var reagent: bool = false
+var ending: String = ""
 var main_view: Viewport
 var main_3d_was_disabled: bool = false
 
@@ -326,6 +328,10 @@ func _show_bench() -> void:
 		text = "Осколок точно вошёл в зажим. Эта колба проявляла демонов, чтобы их можно было ранить обычной сталью."
 		if amulet_trace:
 			text += "\n\nПосле победы над Сильварией искра ушла из амулета. На стекле проступил тот же знак."
+	if reagent:
+		text = "Мира восстановила реактив. Сквозь стекло видна золотая нить, которая связывала амулет с Шадоу."
+	if not ending.is_empty():
+		text += "\n\n" + _story_result()
 	_show_details("Лаборатория", "Верстак Миры", text, false)
 	_detail_row("Осколок колбы", "В зажиме на верстаке" if shard_found else "Награда за захват Алтаря Жатвы")
 	_detail_row("След амулета", "Узор проступил на стекле" if amulet_trace else "Появится после победы над Сильварией")
@@ -348,19 +354,33 @@ func _show_altar() -> void:
 	root_altar.open(root_profile)
 
 
+func _story_result() -> String:
+	if ending == "command":
+		return "Сердце умолкло. Отряд ждёт твоих приказов. Мира следит за Шадоу."
+	if ending == "refuse":
+		return "Сердце умолкло. Ты отказался от власти. Теперь отряд принимает решения вместе."
+	return "Останови Сердце Терновника и выясни, куда ведёт нить."
+
+
 func _show_evidence() -> void:
-	var task: String = "След Сильварии проявился. Улики собраны." if amulet_trace else (
+	var task: String = "Ищи реактив Миры за северным шлюзом Водоводов." if amulet_trace else (
 		"Победи Сильварию, чтобы сравнить её амулет с осколком." if shard_found else "Захвати Алтарь Жатвы в Роще и забери его награду.")
+	if reagent:
+		task = _story_result()
 	_show_details("Следы из забегов", "Алтарь Корней", task, false)
 	_detail_row("Тихая роща", "Осколок найден" if shard_found else "Осколок ещё предстоит найти")
 	_detail_row("Чертог Сильварии", "След амулета найден" if amulet_trace else "След амулета ещё предстоит найти")
+	_detail_row("Водоводы", "Реактив Миры найден" if reagent else "Пройди шлюз Смотрителя")
+	_detail_row("Колыбель семени", "Сердце повержено" if not ending.is_empty() else "Разорви питающие связи")
 	_detail_action("К верстаку Миры", _walk_to.bind(RefugeRoom.Station.BENCH))
 
 
 func _show_map() -> void:
-	_show_details("Маршрут забега", "Карта Рощи", "По этому пути можно вернуться к Чертогу Сильварии.", false)
+	_show_details("Маршрут забега", "Карта Рощи", "Через Чертог Сильварии и Водоводы к Сердцу Терновника.", false)
 	_detail_row("Алтарь Жатвы", "Удерживай круг захвата. Награда восстановит здоровье или усилит урон.")
 	_detail_row("Чертог Сильварии", "Портал открывается после последнего натиска. Победа открывает дорогу в Водоводы.")
+	_detail_row("Корневые водоводы", "Победи Смотрителя и забери реактив за шлюзом.")
+	_detail_row("Колыбель семени", "Разбей наросты в обоих крыльях, чтобы открыть мост.")
 	_detail_action("Выбрать героя и выйти", depart_requested.emit)
 
 
