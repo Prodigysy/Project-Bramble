@@ -14,6 +14,9 @@ var level: Preview
 var targets: Dictionary[Combat.Enemy, Foe] = {}
 var warden_target: Combat.Enemy
 var animating: bool = true
+var framing: float = 0.0
+var lead: Vector3 = Vector3.ZERO
+var extra_span: float = 0.0
 
 
 func enter(game: Combat) -> void:
@@ -53,6 +56,7 @@ func advance(game: Combat, delta: float) -> void:
 		warden_target = Combat.Enemy.new(Combat.Foe.GOLEM, _plane(level.warden.position), level.warden.max_hp, 48.0, 0.0)
 		game.enemies.append(warden_target)
 	level.warden.advance(delta, at)
+	_frame_arena(at, delta)
 	if warden_target != null:
 		warden_target.pos = _plane(level.warden.position)
 	for target: Combat.Enemy in targets:
@@ -69,6 +73,28 @@ func advance(game: Combat, delta: float) -> void:
 		foe.advance(delta, at, shoal, pace)
 		target.pos = _plane(foe.position)
 	level.update_map()
+
+
+func _frame_arena(at: Vector3, delta: float) -> void:
+	var active: bool = warden_target != null and warden_target.hp > 0.0
+	framing = move_toward(framing, 1.0 if active else 0.0, delta * 1.6)
+	var span: Vector3 = level.warden.position - at
+	var extent: float = clampf((absf(span.z) * 0.766 + 2.8) / 0.58, 14.8, 21.6)
+	var ahead: Vector3 = Vector3(clampf(span.x * 0.43, -5.2, 5.2), 0.0, clampf(span.z * 0.51 - 1.85, -extent * 0.36, 4.0))
+	var weight: float = 1.0 - exp(-delta * 7.0)
+	lead = lead.lerp(ahead * framing, weight)
+	extra_span = lerpf(extra_span, (extent - 14.4 / Combat.GROVE_ZOOM) * framing, weight)
+
+
+func warden_state() -> String:
+	match level.warden.state:
+		Warden.State.RECOVERY:
+			return "Уязвим · %.1f с" % maxf(0.0, level.warden.remaining)
+		Warden.State.WARNING, Warden.State.FLOOD:
+			return "Сброс воды"
+		Warden.State.SWEEP, Warden.State.SWEEP_WARNING:
+			return "Атака"
+	return "Под защитой"
 
 
 func interact(game: Combat) -> void:

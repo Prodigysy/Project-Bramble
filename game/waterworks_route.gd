@@ -486,7 +486,13 @@ func _descent_panels(gate: StaticBody3D, at: Vector3, size: Vector3) -> void:
 			_block(gate, rib, Vector3(0.13, 2.78, 0.11), Color("#815d39"))
 			for y: float in [0.31, 0.86, 1.41, 1.96, 2.52]:
 				_block(gate, Vector3(rib.x, y, rib.z + 0.07), Vector3(0.11, 0.105, 0.058), Color("#b18454")).rotation.z = PI / 4.0
-	_block(gate, Vector3(at.x, 2.86, at.z), Vector3(size.x + 0.09, 0.23, 0.65), Color("#604a35"))
+	_block(gate, Vector3(at.x, 2.86, at.z), Vector3(size.x + 0.09, 0.23, 0.65), Color("#2d413e"))
+	for side: int in [-1, 1]:
+		_block(gate, Vector3(at.x, 2.98, at.z + side * 0.30), Vector3(size.x, 0.055, 0.055), Color("#97693d"))
+	for rib_index: int in 10:
+		var x: float = at.x - size.x * 0.5 + size.x * float(rib_index) / 9.0
+		_block(gate, Vector3(x, 2.98, at.z), Vector3(0.14, 0.12, 0.71), Color("#79553c"))
+		_block(gate, Vector3(x, 3.060, at.z), Vector3(0.10, 0.055, 0.10), Color("#d3a865")).rotation.y = PI * 0.25
 
 
 func _make_eel() -> ArrayMesh:
@@ -545,7 +551,7 @@ func _open_gate(gate: StaticBody3D) -> void:
 	closed_gates.erase(gate)
 	crossings_changed.emit()
 	var tween: Tween = create_tween()
-	tween.tween_property(gate, "position:y", -1.42, 0.40)
+	tween.tween_property(gate, "position:y", -3.2 if gate == descent_gate else -1.42, 0.40)
 	tween.tween_callback(gate.hide)
 
 

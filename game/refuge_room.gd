@@ -79,6 +79,7 @@ func _ready() -> void:
 	player.position = World.SPAWN
 	player.name = "RefugeGuest"
 	add_child(player)
+	preload("res://game/wayfarer_sigil.gd").attach(player, true)
 	var capsule: CollisionShape3D = CollisionShape3D.new()
 	var body: CapsuleShape3D = CapsuleShape3D.new()
 	body.radius = PLAYER_RADIUS

@@ -759,7 +759,15 @@ func _process(_delta: float) -> void:
 		interaction_hint.reset_size()
 	var size: Vector2 = interaction_hint.get_combined_minimum_size()
 	var offset: Vector2 = Vector2(size.x * 0.5, size.y + 7.0)
-	interaction_hint.position = (point - offset).clamp(screen.position, screen.end - size).round()
+	var location: Vector2 = (point - offset).clamp(screen.position, screen.end - size)
+	var feet: Vector2 = view.unproject_position(walker.position)
+	var crown: Vector2 = view.unproject_position(walker.position + Vector3.UP * 1.95)
+	var hero_space: Rect2 = Rect2(crown - Vector2(35.0, 12.0), Vector2(70.0, feet.y - crown.y + 25.0))
+	if Rect2(location, size).intersects(hero_space):
+		location.y = hero_space.position.y - size.y
+	if location.y < 124.0:
+		location.y = maxf(point.y + 14.0, hero_space.end.y)
+	interaction_hint.position = location.clamp(screen.position, screen.end - size).round()
 	interaction_hint.show()
 
 

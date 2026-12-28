@@ -75,8 +75,6 @@ func track(at: Vector2, objective: Vector2) -> void:
 	if not at.is_equal_approx(player_cell) or objective != objective_cell:
 		player_cell = at
 		objective_cell = objective
-		if expanded:
-			_position_chart()
 		queue_redraw()
 
 
@@ -105,7 +103,7 @@ func _layout() -> void:
 
 
 func _position_chart() -> void:
-	map_frame.position = size * 0.5 - player_cell * zoom if expanded else Vector2(26.0, size.y - map_frame.size.y - 39.0)
+	map_frame.position = (size - map_frame.size) * 0.5 + Vector2.DOWN * 23.0 if expanded else Vector2(26.0, size.y - map_frame.size.y - 39.0)
 	chart.position = map_frame.position - Vector2.ONE * CHART_MARGIN
 
 
@@ -144,7 +142,7 @@ func _draw() -> void:
 				MinimapCaption.draw(self, chart_rect.position - Vector2(0.0, 4.0), chart_rect.size.x, district)
 				break
 	var marker_radius: float = 6.0 if expanded else 3.4
-	var marker: Vector2 = size * 0.5 if expanded else origin + player_cell * zoom
+	var marker: Vector2 = origin + player_cell * zoom
 	if objective_cell.x >= 0.0:
 		var target: Vector2 = origin + objective_cell * zoom
 		if target.distance_to(marker) <= marker_radius + 1.6:

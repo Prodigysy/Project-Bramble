@@ -46,12 +46,13 @@ void fragment() {
 		ALBEDO = mix(vec3(0.07, 0.39, 0.36), foam, max(churn, spray * 0.58));
 		ALPHA = clamp(max(body * 0.58 + lip * 0.41, spray * 0.78), 0.0, 0.95) * edge * spread;
 	} else {
-		float rail = smoothstep(0.78, 0.94, across) * edge;
-		float centre = 1.0 - smoothstep(0.05, 0.36, across);
-		float current = 0.5 + 0.5 * sin(world_point.z * 4.3 - clock * 11.3 + across * across * 5.2);
-		float line = smoothstep(0.59, 0.95, current);
-		float charge = 0.59 + warning_progress * 0.41;
-		ALBEDO = mix(vec3(0.15, 0.52, 0.48), foam, max(rail * 0.70, line * centre * 0.63));
-		ALPHA = (0.12 * edge + rail * 0.51 + centre * line * 0.42) * charge;
+		float rail = smoothstep(0.81, 0.91, across) * edge;
+		float charge = 0.68 + warning_progress * 0.32;
+		float wave = abs(fract((world_point.z + across * 0.94 - clock * 3.4) * 0.36) - 0.5);
+		float arrow = (1.0 - smoothstep(0.018, 0.047, wave)) * (1.0 - smoothstep(0.20, 0.67, across));
+		vec3 current = mix(vec3(0.035, 0.35, 0.42), vec3(0.06, 0.58, 0.58), strip);
+		vec3 alert = mix(vec3(0.98, 0.68, 0.22), vec3(1.0, 0.31, 0.09), warning_progress);
+		ALBEDO = mix(mix(current, foam, arrow * 0.95), alert, rail);
+		ALPHA = clamp((0.31 * edge + rail * 0.91 + arrow * 0.55) * charge, 0.0, 0.99);
 	}
 }

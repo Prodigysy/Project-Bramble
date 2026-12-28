@@ -223,7 +223,11 @@ void fragment() {
 		NORMAL = normalize((VIEW_MATRIX * vec4(-slope.x, 1.0, -slope.y, 0.0)).xyz);
 	}
 	float age = mottling(p * 0.34) * 0.63 + grain_data.x * 0.37;
-	float shade = 0.77 + age * 0.27;
-	ALBEDO = ground.color * vec3(1.02, 0.94, 0.88) * shade;
+	float shade = 0.78 + age * 0.27;
+	float damp = smoothstep(0.36, 0.72, age + 0.075 * sin(p.x - p.y * 0.37));
+	float ink = smoothstep(0.18, 0.83, mottling(p * 0.16 + grain_data.xx * 0.11));
+	vec3 glaze = mix(vec3(0.62, 0.86, 0.95), vec3(1.04, 0.98, 0.91), ink);
+	ground.roughness *= 1.0 - damp * (1.0 - ink) * 0.45;
+	ALBEDO = ground.color * glaze * shade * mix(1.0, 0.82, damp);
 	ROUGHNESS = ground.roughness;
 }

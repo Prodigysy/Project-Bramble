@@ -5,6 +5,7 @@ signal back_requested
 
 const RefugeDancers = preload("res://game/refuge_dancers.gd")
 const RefugeRoom = preload("res://game/refuge_room.gd")
+const Guide = preload("res://game/refuge_guide.gd")
 const RefugeRecords = preload("res://game/refuge_records.gd")
 const RefugeProgress = preload("res://game/refuge_progress.gd")
 const RootProfile = preload("res://game/root_profile.gd")
@@ -32,6 +33,7 @@ var picture: TextureRect = TextureRect.new()
 var render_room: SubViewport = SubViewport.new()
 var room: RefugeRoom = RefugeRoom.new()
 var actions: Control = Control.new()
+var guide: Guide = Guide.new()
 var interaction: Button
 var details: ColorRect = ColorRect.new()
 var detail_frame: PanelContainer = PanelContainer.new()
@@ -75,6 +77,7 @@ func _ready() -> void:
 	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(actions)
 	actions.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	guide.attach(room, actions, picture)
 
 	var title: Label = Label.new()
 	title.text = "Убежище"
@@ -108,7 +111,7 @@ func _ready() -> void:
 	record_picker.file_selected.connect(_add_record)
 	add_child(record_picker)
 	var controls: Label = Label.new()
-	controls.text = "WASD / стрелки · E — взаимодействие"
+	controls.text = "WASD или ЛКМ · E — взаимодействие"
 	controls.add_theme_font_size_override("font_size", 15)
 	controls.add_theme_color_override("font_color", PAPER)
 	controls.add_theme_color_override("font_outline_color", Color("#15171c"))
@@ -166,6 +169,7 @@ func open_room(hero: Heroes.Kind, found: bool, traced: bool, arriving: bool, ava
 	details.hide()
 	actions.show()
 	show()
+	guide.clear()
 	room.visit(hero, found, traced, arriving, available)
 	_refresh_prompt()
 
@@ -193,10 +197,12 @@ func _input(event: InputEvent) -> void:
 func _pick_world_point(event: InputEvent) -> void:
 	if details.visible:
 		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		room.request_route(event.position / picture.size * Vector2(render_room.size))
+	if event is InputEventMouseMotion:
+		guide.focus_at(event.position)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		guide.go_to(event.position)
 	elif event is InputEventScreenTouch and event.pressed:
-		room.request_route(event.position / picture.size * Vector2(render_room.size))
+		guide.go_to(event.position)
 
 
 func _refresh_prompt() -> void:

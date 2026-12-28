@@ -1,6 +1,8 @@
 extends "res://game/bramble.gd"
 
 const PrototypeWorld = preload("res://game/bramble_3d_world.gd")
+const WayfarerSigil = preload("res://game/wayfarer_sigil.gd")
+const EncounterMeter = preload("res://game/encounter_meter.gd")
 const WaterworksRun = preload("res://game/waterworks_run.gd")
 const WaterworksCheckpoint = preload("res://game/waterworks_checkpoint.gd")
 const RESUME_WATERWORKS: StringName = &"bramble_resume_waterworks"
@@ -76,6 +78,7 @@ var throne_exit_armed: bool = false
 var suspended_run: bool = false
 var camera_3d: Camera3D = Camera3D.new()
 var actor: Node3D = Node3D.new()
+var wayfarer: Node3D
 var placeholder_actor: Node3D = Node3D.new()
 var garruk_actor: Garruk3DVisual = Garruk3DVisual.new()
 var garruk_slash_turn_left: float = 0.0
@@ -166,6 +169,7 @@ func _setup_world() -> void:
 	crawler_pack_overlay.shader = preload("res://game/crawler_pack_glow.gdshader")
 
 	world.add_child(actor)
+	wayfarer = WayfarerSigil.attach(world)
 	actor.add_child(placeholder_actor)
 	actor_body = world.add_prop(placeholder_actor, capsule_mesh, Vector3(0.0, 0.64, 0.0), Vector3(0.85, 1.04, 0.74), Color("#e8bf86"))
 	world.add_prop(placeholder_actor, world.box_mesh, Vector3(0.0, 1.23, -0.04), Vector3(0.33, 0.32, 0.32), Color("#f2d5b1"))
@@ -438,10 +442,8 @@ func _spawn_stress_wave() -> void:
 
 func _update_camera() -> void:
 	if waterworks != null:
-		var focus_point: Vector3 = PrototypeWorld.ground_point(player)
-		if waterworks.warden_target != null and waterworks.warden_target.hp > 0.0:
-			focus_point.z -= clampf((focus_point.z - waterworks.level.warden.position.z) * 0.26, 0.0, 2.4)
-		camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / GROVE_ZOOM
+		var focus_point: Vector3 = PrototypeWorld.ground_point(player) + waterworks.lead
+		camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / GROVE_ZOOM + waterworks.extra_span
 		camera_3d.position = focus_point + Vector3(0.0, 16.57, 13.90)
 		camera_3d.look_at(focus_point)
 		return
@@ -541,6 +543,10 @@ func _sync_actor(delta: float) -> void:
 	var displacement: Vector3 = next_position - actor.position
 	var moving: bool = displacement.length_squared() > 0.00001
 	actor.position = next_position
+	wayfarer.position = next_position
+	if stage in [Stage.GROVE, Stage.PORTAL]:
+		wayfarer.position.y += WayfarerSigil.grove_lift(player, ALTAR, GroveMap.BRIDGES)
+	wayfarer.visible = run_started and hp > 0.0
 	var using_garruk: bool = hero == Heroes.Kind.GARRUK
 	var swing_started: bool = using_garruk and delta > 0.0 and is_equal_approx(slash_time, SLASH_DURATION)
 	var smooth_turn: bool = moving and delta > 0.0
@@ -872,9 +878,10 @@ func _draw_projected_combat() -> void:
 	mira_alchemy_visuals.draw_flasks(screen_effects, camera_3d, flasks)
 	if stage == Stage.WATERWORKS and waterworks.warden_target != null and waterworks.warden_target.hp > 0.0:
 		var target: Enemy = waterworks.warden_target
-		var meter: Vector2 = Vector2(screen_effects.get_viewport_rect().size.x * 0.5 - 144.0, 84.0)
-		screen_effects.draw_rect(Rect2(meter, Vector2(288.0, 7.0)), INK)
-		screen_effects.draw_rect(Rect2(meter, Vector2(288.0 * target.hp / target.max_hp, 7.0)), DANGER)
+		if not waterworks.level.navigation.expanded:
+			var vulnerable: bool = waterworks.level.warden.state == WaterworksRun.Warden.State.RECOVERY
+			EncounterMeter.draw(screen_effects, "Смотритель шлюзов", target.hp / target.max_hp, [0.70, 0.35], waterworks.warden_state(), vulnerable)
+			EncounterMeter.bearing(screen_effects, _project_position(target.pos) + Vector2.UP * 52.0, GOLD)
 	for enemy: Enemy in enemies:
 		if enemy.healing_barrel:
 			var marker: Vector2 = _project_position(enemy.pos) - Vector2(0.0, 23.0)

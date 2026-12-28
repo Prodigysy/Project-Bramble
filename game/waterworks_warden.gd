@@ -52,6 +52,7 @@ var sweep_length: float
 var bellows: MeshInstance3D
 var bellows_plates: Array[MeshInstance3D] = []
 var pressure: StandardMaterial3D = StandardMaterial3D.new()
+var furnace: OmniLight3D = OmniLight3D.new()
 var warning: MeshInstance3D
 var wave: MeshInstance3D
 var sweep: MeshInstance3D
@@ -79,8 +80,19 @@ func _ready() -> void:
 	pressure.emission_enabled = true
 	pressure.emission = Color("#ffc276")
 	bellows.material_override = pressure
+	furnace.position = Vector3(0.55, 3.15, 1.48)
+	furnace.light_specular = 0.56
+	furnace.omni_range = 4.65
+	furnace.omni_attenuation = 1.46
+	furnace.light_color = Color("#a6e6e2")
+	furnace.light_energy = 1.9
+	body.add_child(furnace)
 	for x: float in [-0.30, 0.30]:
-		bellows_plates.append(_block(presentation, Vector3(x, 1.80, -0.92), Vector3(0.55, 0.77, 0.17), iron))
+		var plate: MeshInstance3D = _block(presentation, Vector3(x, 1.80, -0.92), Vector3(0.55, 0.77, 0.17), iron)
+		bellows_plates.append(plate)
+		for y: float in [-0.28, 0.0, 0.28]:
+			_block(plate, Vector3(0.0, y, -0.08), Vector3(0.56, 0.055, 0.08), copper)
+		_block(plate, Vector3(0.0, 0.385, 0.0), Vector3(0.54, 0.025, 0.18), copper)
 		_block(presentation, Vector3(x, 1.25, -0.46), Vector3(0.42, 0.19, 0.21), copper)
 	warning = WaterworksWater.flood(self, WAVE_HALF_WIDTH, END_Z - HEAD_Z, false)
 	warning.top_level = true
@@ -234,6 +246,8 @@ func _sync_visuals(delta: float) -> void:
 		var plate: MeshInstance3D = bellows_plates[index]
 		plate.position.x = move_toward(plate.position.x, side * (0.30 + opened * 0.36), delta * 3.8)
 		plate.rotation.y = move_toward(plate.rotation.y, side * opened * 0.68, delta * 6.0)
+	furnace.light_color = furnace.light_color.lerp(Color("#ffb85b") if state == State.RECOVERY else Color("#a6e6e2"), 1.0 - exp(-10.0 * delta))
+	furnace.light_energy = 2.8 + sin(animation_clock * 8.0) * 0.36 if state == State.RECOVERY else 1.9
 	pressure.emission_energy_multiplier = lerpf(1.05, 2.25, 0.5 + sin(animation_clock * 10.0) * 0.5) if state == State.RECOVERY else 0.08
 
 
