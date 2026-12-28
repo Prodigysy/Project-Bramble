@@ -110,7 +110,7 @@ func _setup_warrior_animation(warrior: Node3D) -> bool:
 			"RightArm": [Vector3(-17, 8, -13), Vector3(-28, 12, -22), Vector3(-13, 5, -8)],
 			"LeftForeArm": [Vector3(-32, 1, 0), Vector3(-44, 6, -4), Vector3(-18, 2, 0)],
 		}))
-	if player.add_animation_library(&"locomotion", library) != OK:
+	if skeletons.is_empty() or player.add_animation_library(&"locomotion", library) != OK:
 		return false
 	player.get_animation(idle).loop_mode = Animation.LOOP_LINEAR
 	animator = player
@@ -161,7 +161,7 @@ func _find_warrior_clip(player: AnimationPlayer, name_fragment: String) -> Strin
 	return &""
 
 
-func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool, pace: float = 1.0) -> void:
+func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool, pace: float = 1.0, swing_started: bool = false) -> void:
 	if animator == null or death_started:
 		return
 	if warrior_model != null:
@@ -169,7 +169,7 @@ func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool, pace: 
 		if not fallen and ramming and animator.has_animation(WARRIOR_RAM):
 			_play(WARRIOR_RAM, 0.26, 0.055)
 		elif not fallen and swinging and animator.has_animation(WARRIOR_SWING):
-			_play(WARRIOR_SWING, 0.31, 0.055)
+			_play(WARRIOR_SWING, 0.31, 0.055, swing_started)
 		elif clip not in [WARRIOR_SWING, WARRIOR_RAM] or not animator.is_playing():
 			_play(WARRIOR_RUN if moving and not fallen else warrior_idle, 0.0, 0.16)
 		set_animating(animating)
@@ -179,7 +179,7 @@ func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool, pace: 
 	elif ramming:
 		_play(RAM, 0.25)
 	elif swinging:
-		_play(SWING, 0.34)
+		_play(SWING, 0.34, 0.08, swing_started)
 	elif clip not in [RAM, SWING] or not animator.is_playing():
 		_play(RUN if moving else IDLE)
 
@@ -219,12 +219,14 @@ func play_death() -> void:
 	await animator.animation_finished
 
 
-func _play(next_clip: StringName, duration: float = 0.0, blend: float = 0.08) -> void:
-	if clip == next_clip:
+func _play(next_clip: StringName, duration: float = 0.0, blend: float = 0.08, restart: bool = false) -> void:
+	if clip == next_clip and not restart:
 		return
 	clip = next_clip
 	var speed: float = animator.get_animation(clip).length / duration if duration > 0.0 else 1.0
 	animator.play(clip, blend, speed)
+	if restart:
+		animator.seek(0.0, true)
 
 
 func _remove_ram_root_travel() -> void:

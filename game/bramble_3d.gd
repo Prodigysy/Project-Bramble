@@ -508,6 +508,7 @@ func _sync_actor(delta: float) -> void:
 	var moving: bool = displacement.length_squared() > 0.00001
 	actor.position = next_position
 	var using_garruk: bool = hero == Heroes.Kind.GARRUK
+	var swing_started: bool = using_garruk and delta > 0.0 and is_equal_approx(slash_time, SLASH_DURATION)
 	var smooth_turn: bool = moving and delta > 0.0
 	var pace: float = displacement.length() / (delta * hero_data.speed * WORLD_SCALE) if moving and delta > 0.0 else 1.0
 	ranged_visual_turn_left = maxf(0.0, ranged_visual_turn_left - delta)
@@ -535,7 +536,7 @@ func _sync_actor(delta: float) -> void:
 	elif moving:
 		facing = Vector2(displacement.x, displacement.z)
 	if using_garruk:
-		garruk_actor.sync_pose(moving, slash_time > 0.0, dash_time > 0.0, stage == Stage.LOST, pace)
+		garruk_actor.sync_pose(moving, slash_time > 0.0, dash_time > 0.0, stage == Stage.LOST, pace, swing_started)
 	elif female_model != null:
 		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST, pace)
 	else:

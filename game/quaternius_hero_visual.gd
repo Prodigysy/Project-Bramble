@@ -43,7 +43,7 @@ func load_model(path: String, clip_names: Dictionary[String, String] = {}, model
 			var expected_name: String = clip_names.get(suffix, suffix)
 			if normalized.ends_with(expected_name):
 				clips[suffix] = StringName(imported_name)
-	if clips.size() != 5:
+	if clips.size() != 5 or (not clip_names.is_empty() and model.find_children("*", "Skeleton3D", true, false).is_empty()):
 		animator = null
 		model.free()
 		return false
