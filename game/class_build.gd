@@ -130,5 +130,14 @@ func add_rank(hero: int, branch: Branch) -> bool:
 	return true
 
 
+func preview(branch: Branch) -> Fusion:
+	if selected.size() == 1:
+		return recipe(selected.front(), branch)
+	if selected.size() != 2 or ranks[branch] + 1 != MAX_RANK:
+		return Fusion.NONE
+	var pair: Branch = selected[0] if selected[0] != branch else selected[1]
+	return recipe(branch, pair) if ranks[pair] == MAX_RANK else Fusion.NONE
+
+
 func active_rank(branch: Branch) -> int:
 	return ranks[branch] if fusion == Fusion.NONE else 0

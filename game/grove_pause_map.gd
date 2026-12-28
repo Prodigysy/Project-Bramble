@@ -1,5 +1,6 @@
 extends Control
 
+const ThroneMap = preload("res://game/throne_map.gd")
 const GroveMap = preload("res://game/grove_map.gd")
 const GroveEncounters = preload("res://game/grove_encounters.gd")
 const MinimapCaption = preload("res://game/minimap_caption.gd")
@@ -13,6 +14,7 @@ const PORTAL: Color = Color("#c5aafa")
 
 enum Altar { WAITING, ACTIVE, CLAIMED, CLOSED, REWARD_READY }
 
+var throne: ThroneMap
 var player_in_grove: bool = true
 var player_position: Vector2 = Vector2.ZERO
 var district_remaining: Array[int] = []
@@ -54,6 +56,7 @@ func _layout() -> void:
 
 
 func update_state(location: Vector2, in_grove: bool, remaining: Array[int], altar: Altar, progress: float, portal: bool) -> void:
+	terrain.visible = in_grove
 	player_position = location
 	player_in_grove = in_grove
 	district_remaining = remaining
@@ -66,6 +69,10 @@ func update_state(location: Vector2, in_grove: bool, remaining: Array[int], alta
 
 
 func _draw() -> void:
+	if not player_in_grove:
+		if throne != null:
+			throne.draw(self, compact, player_position)
+		return
 	var chart: Rect2 = terrain.get_rect()
 	var scale_factor: float = chart.size.x / GroveMap.BOUNDS.size.x
 	if scale_factor <= 0.0:

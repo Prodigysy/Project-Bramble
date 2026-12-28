@@ -1,19 +1,21 @@
 extends RefCounted
 
-const TITLE_SIZE: int = 15
-const DETAIL_SIZE: int = 13
-const PAPER: Color = Color("#f4e8d8")
-const MUTED: Color = Color("#c2b9ae")
+const Thorns = preload("res://game/thorn_ui.gd")
 
 
 static func draw(canvas: Control, anchor: Vector2, width: float, title: String, detail: String = "") -> void:
 	if title.is_empty():
 		return
-	var height: float = 25.0 if detail.is_empty() else 42.0
-	var top: Vector2 = anchor - Vector2(0.0, height)
-	var font: Font = ThemeDB.fallback_font
-	canvas.draw_rect(Rect2(top, Vector2(width, height)), Color("#10151ef0"))
-	canvas.draw_line(anchor - Vector2.DOWN, anchor + Vector2(width, -1.0), Color("#bc9a6259"), 1.0)
-	canvas.draw_string(font, top + Vector2(9.0, 17.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_SIZE, PAPER)
+	var height: float = 28.0 if detail.is_empty() else 46.0
+	var top: Vector2 = anchor - Vector2(0, height)
+	var path: PackedVector2Array = Thorns.Inlay.path(Rect2(top, Vector2(width, height)), 7.0)
+	canvas.draw_colored_polygon(path, Color("#120f16df"))
+	path.append(path[0])
+	canvas.draw_polyline(path, Color(Thorns.BRASS, 0.9), 1.0, true)
+	var font: Font = Thorns.display_font()
+	var pixels: int = 17
+	while pixels > 13 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width - 18:
+		pixels -= 1
+	canvas.draw_string(font, top + Vector2(9, 19), title, HORIZONTAL_ALIGNMENT_CENTER, width - 18, pixels, Thorns.IVORY)
 	if not detail.is_empty():
-		canvas.draw_string(font, top + Vector2(9.0, 34.0), detail, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE, MUTED)
+		canvas.draw_string(Thorns.FONT, top + Vector2(9, 36), detail, HORIZONTAL_ALIGNMENT_CENTER, width - 18, 15, Thorns.GOLD)

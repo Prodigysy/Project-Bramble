@@ -562,12 +562,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			Menu.PAUSE:
 				_choose(0)
 			Menu.NONE:
-				_pause()
+				if hud.map_overlay.visible:
+					hud.toggle_map_overlay()
+					get_viewport().set_input_as_handled()
+				else:
+					_pause()
 		return
+	if menu in [Menu.UPGRADE, Menu.BANISH, Menu.REPLACE_SKILL, Menu.ALTAR_REWARD] and event is InputEventKey and event.pressed and not event.echo:
+		var code: Key = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
+		var digit: int = int(code) - (KEY_KP_1 if code >= KEY_KP_1 and code <= KEY_KP_5 else KEY_1)
+		if digit >= 0 and digit < hud.draft_count:
+			get_viewport().set_input_as_handled()
+			_choose(digit)
+			return
 	if menu != Menu.NONE:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_M or event.keycode == KEY_M:
+		if event.physical_keycode in [KEY_M, KEY_BACKSLASH] or event.keycode in [KEY_M, KEY_BACKSLASH]:
 			hud.toggle_map_overlay()
 			get_viewport().set_input_as_handled()
 			return
@@ -601,13 +612,7 @@ func _pause() -> void:
 	menu = Menu.PAUSE
 	move_finger = -1
 	touch_axis = Vector2.ZERO
-	var controls := "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел"
-	if touch_controls:
-		controls = "Левая половина — движение · Кнопка справа — навык"
-	var spoils: String = "Добыча забега · Смола %d · Сердца %d" % [root_run.earned.x, root_run.earned.y]
-	hud.show_menu("Пауза", "%s · %s\n%s\n%s" % [hero_data.name, hero_data.role, controls, spoils], [
-		"Продолжить", "Настройки", "Выбрать героя заново", "Главное меню",
-	])
+	hud.show_pause(hero_data, _specialization(), level, int(time + throne_time), root_run.earned, touch_controls)
 
 
 func _choose(index: int) -> void:
@@ -670,6 +675,8 @@ func _choose(index: int) -> void:
 				_show_glossary(0)
 			2:
 				_show_settings()
+			HUD.HOME_HISTORY:
+				_show_history()
 			HUD.HOME_REFUGE:
 				_show_refuge()
 			HUD.HOME_EXIT:
@@ -782,14 +789,7 @@ func _sync_prologue_visibility() -> void:
 func _show_skill_replacement(skill: RunSkills.Kind) -> void:
 	menu = Menu.REPLACE_SKILL
 	pending_skill = skill
-	var cards: Array[String] = []
-	var icons: Array[int] = []
-	for kind: RunSkills.Kind in run_skills.slots:
-		var rank: int = run_skills.ranks[kind]
-		cards.append("Заменить «%s» · %d/2\n%s" % [RunSkills.NAMES[kind], rank, RunSkills.description(kind, rank)])
-		icons.append(RunSkills.icon_index(kind))
-	cards.append("Назад к выбору навыка")
-	hud.show_menu("Замена навыка", "Новый навык: %s · 1/2" % RunSkills.NAMES[skill], cards, icons)
+	hud.show_replacement(run_skills, skill)
 
 
 func _equip_common(skill: RunSkills.Kind, slot: int = -1) -> bool:
@@ -2630,13 +2630,8 @@ func _offer_altar_reward() -> void:
 	menu = Menu.ALTAR_REWARD
 	move_finger = -1
 	touch_axis = Vector2.ZERO
-	var heal_text := "Лечебные плоды\nВосстановить до %d HP" % int(ALTAR_HEAL)
-	if is_equal_approx(hp, max_hp):
-		heal_text += " · здоровье полное"
-	hud.show_menu("Алтарь Жатвы", "Выбери одну награду", [
-		heal_text,
-		"Благословение терновника\n+15% ко всему урону до конца забега",
-	])
+	var recovery: int = ceili(clampf(max_hp - hp, 0.0, ALTAR_HEAL))
+	hud.show_harvest(recovery, roundi(ALTAR_DAMAGE_BONUS * 100.0))
 
 
 func _offer_upgrade() -> void:
@@ -2654,36 +2649,10 @@ func _offer_upgrade() -> void:
 
 
 func _show_upgrade_cards() -> void:
-	var cards: Array[String] = []
-	var icons: Array[int] = []
 	menu = Menu.UPGRADE
 	move_finger = -1
 	touch_axis = Vector2.ZERO
-	for branch: ClassBuild.Branch in branch_offers:
-		cards.append(_upgrade_card(branch))
-		icons.append(-1)
-	if not branch_offers.is_empty() and common_offers.is_empty():
-		var branch_hint: String = "Улучши одну из двух веток"
-		if class_build.selected.is_empty():
-			branch_hint = "Выбери первую ветку"
-		elif class_build.selected.size() == 1:
-			branch_hint = "Выбери вторую ветку. Этот выбор определит мутацию"
-		hud.show_branch_choices(level, branch_hint, cards, hero_data.color)
-		return
-	for skill: RunSkills.Kind in common_offers:
-		cards.append(run_skills.card(skill))
-		icons.append(RunSkills.icon_index(skill))
-	if cards.is_empty():
-		cards.append("Боевая выучка\nБонус к урону %d%% → %d%%" % [
-			roundi(DRILL_BONUS * drill_rank * 100.0), roundi(DRILL_BONUS * (drill_rank + 1) * 100.0),
-		])
-		icons.append(-1)
-	var hint: String = "У общих навыков два слота"
-	if not branch_offers.is_empty():
-		cards[0] = "Классовая ветка · " + cards[0]
-		hint = "Возьми ветку героя или один из двух общих навыков"
-	var first_branch: ClassBuild.Branch = branch_offers[0] if not branch_offers.is_empty() else Branch.NONE
-	hud.show_skill_draft("Уровень %d" % level, hint, cards, icons, hero_data, first_branch)
+	hud.show_draft(level, hero_data, branch_offers, class_build, common_offers, run_skills, DRILL_BONUS)
 	if not common_offers.is_empty():
 		banish_targets.clear()
 		for offer: RunSkills.Kind in common_offers:
@@ -2704,13 +2673,7 @@ func _use_card_action(action: int) -> void:
 		_show_upgrade_cards()
 	elif action == HUD.BANISH and root_run.banishes > 0 and not banish_targets.is_empty():
 		menu = Menu.BANISH
-		var cards: Array[String] = []
-		var icons: Array[int] = []
-		for skill: RunSkills.Kind in banish_targets:
-			cards.append("%s\n%s" % [RunSkills.NAMES[skill], RunSkills.description(skill, 1)])
-			icons.append(RunSkills.icon_index(skill))
-		cards.append("Назад к выбору навыка")
-		hud.show_skill_draft("Изгнание", "Убери одну карту до конца забега. Взамен появится другая.", cards, icons, hero_data)
+		hud.show_banishment(banish_targets)
 
 
 func _banish_skill(skill: RunSkills.Kind) -> void:
@@ -2725,21 +2688,6 @@ func _banish_skill(skill: RunSkills.Kind) -> void:
 	root_run.banishes -= 1
 	root_run.excluded.append(skill)
 	common_offers[index] = replacement[0]
-
-
-func _upgrade_card(branch: ClassBuild.Branch) -> String:
-	var rank: int = class_build.ranks[branch] + 1
-	var card: String = "%s · %d/3\n%s" % [ClassBuild.BRANCH_NAMES[branch], rank, ClassBuild.rank_text(branch, rank)]
-	var recipe: ClassBuild.Fusion = Fusion.NONE
-	if class_build.selected.size() == 1:
-		recipe = ClassBuild.recipe(class_build.selected[0], branch)
-	elif class_build.selected.size() == 2 and rank == ClassBuild.MAX_RANK:
-		var other: ClassBuild.Branch = class_build.selected[1] if branch == class_build.selected[0] else class_build.selected[0]
-		if class_build.ranks[other] == ClassBuild.MAX_RANK:
-			recipe = ClassBuild.recipe(other, branch)
-	if recipe != Fusion.NONE:
-		card += "\nМутация · %s\n%s" % [ClassBuild.fusion_name(recipe), ClassBuild.fusion_text(recipe)]
-	return card
 
 
 func _update_combat_stats() -> void:
@@ -3065,7 +3013,7 @@ func _refresh_hud(snap: bool = false) -> void:
 		objective = "Роща очищена · портал открыт"
 	elif stage == Stage.THRONE_EXIT:
 		objective = "Войди в портал в Водоводы"
-		seconds = ceili(maxf(0.0, BOSS_LIMIT - throne_time))
+		seconds = int(time + throne_time)
 	elif queen != null:
 		objective = "Пробуждение Сильварии" if queen_intro_left > 0.0 else "Сильвария · фаза %d из 3" % phase
 		if stage != Stage.THRONE:
@@ -3075,8 +3023,11 @@ func _refresh_hud(snap: bool = false) -> void:
 		active_skill = ClassBuild.BRANCH_NAMES[Branch.STRIP]
 	elif class_build.fusion in [Fusion.SPREAD, Fusion.BOIL, Fusion.FUSE, Fusion.QUARANTINE, Fusion.SURGE, Fusion.PRESS]:
 		active_skill = ClassBuild.fusion_name(class_build.fusion)
-	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal() if level < LEVEL_CAP else 0, dash_cooldown, snap, active_skill)
-	var notice := banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
+	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal() if level < LEVEL_CAP else 0, dash_cooldown, snap, active_skill, combat_stats.dash)
+	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
+	if stage == Stage.WATERWORKS:
+		return
+	var notice: String = banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
 	if stage == Stage.THRONE:
 		if beam_charge > 0.0:
 			notice = "Гибельный луч · укройся за колонной или отойди вбок" if pillar_hp.max() > 0 else "Гибельный луч · отойди вбок"
@@ -3086,8 +3037,16 @@ func _refresh_hud(snap: bool = false) -> void:
 			notice = "Терновый венец · в центр или за край кольца"
 		elif intermission > 0.0:
 			notice = "Сильвария неуязвима ещё %d с" % ceili(intermission)
-	hud.update_run(seconds, objective, notice, aim_mode)
-	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
+	var danger: bool = stage == Stage.THRONE and (beam_charge > 0.0 or thorn_bloom.zone != ThornBloom.Zone.NONE)
+	hud.update_run(seconds, objective, notice, aim_mode, danger, stage == Stage.THRONE and seconds <= 15)
+	var in_hall: bool = stage in [Stage.THRONE, Stage.THRONE_EXIT] and queen != null
+	if in_hall:
+		var cleared: bool = stage == Stage.THRONE_EXIT
+		hud.throne.set_arena(CENTER, THRONE_RADIUS, pillars, pillar_hp, THRONE_EXIT_POINT if cleared else queen.pos, cleared)
+		if queen_healers_spawned and not cleared:
+			for enemy: Enemy in enemies:
+				if enemy.kind == Foe.HEALER and enemy.hp > 0.0:
+					hud.throne.healers.append(enemy.pos)
 	var portal_open: bool = _grove_portal_open() or queen != null
 	var altar: GrovePauseMap.Altar = GrovePauseMap.Altar.WAITING
 	if altar_reward_claimed:
@@ -3098,7 +3057,7 @@ func _refresh_hud(snap: bool = false) -> void:
 		altar = GrovePauseMap.Altar.REWARD_READY
 	elif time >= ALTAR_START:
 		altar = GrovePauseMap.Altar.ACTIVE
-	hud.update_grove_maps(player, queen == null, grove_encounters.remaining, altar, altar_charge / ALTAR_HOLD_TIME, portal_open)
+	hud.update_grove_maps(player, not in_hall, grove_encounters.remaining, altar, altar_charge / ALTAR_HOLD_TIME, portal_open)
 
 
 func _specialization() -> String:

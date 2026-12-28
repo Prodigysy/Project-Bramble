@@ -103,6 +103,7 @@ var shot_visuals: Array[MeshInstance3D] = []
 var gem_visuals: Array[MeshInstance3D] = []
 var actor_body: MeshInstance3D
 var resolution: LevelResolution = LevelResolution.new()
+var metrics_enabled: bool = false
 var metrics_left: float = 0.0
 var ranged_visual_aim: Vector2 = Vector2.RIGHT
 var ranged_visual_turn_left: float = 0.0
@@ -116,6 +117,11 @@ func _ready() -> void:
 	interface.add_child(screen_effects)
 	interface.move_child(screen_effects, 0)
 	screen_effects.draw.connect(_draw_projected_combat)
+	hud.overlay.visibility_changed.connect(func() -> void:
+		if is_instance_valid(screen_effects):
+			screen_effects.visible = not hud.overlay.visible
+	)
+	hud.throne.project = _project_position
 	hud.add_child(metrics)
 	metrics.position = Vector2(24.0, 98.0)
 	metrics.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -210,7 +216,7 @@ func _physics_process(delta: float) -> void:
 				throne_exit_armed = true
 		_sync_presentation(delta)
 		metrics_left -= delta
-		if metrics_left <= 0.0:
+		if metrics_enabled and metrics_left <= 0.0:
 			metrics_left = 0.35
 			var count: int = 0
 			for enemy: Enemy in enemies:
@@ -218,9 +224,10 @@ func _physics_process(delta: float) -> void:
 					count += 1
 			var load_hint: String = "   ·   F8: волна из %d врагов" % STRESS_FOES if stage == Stage.GROVE else ""
 			metrics.text = "3D-проба  ·  %d FPS  ·  Врагов: %d%s" % [Engine.get_frames_per_second(), count, load_hint]
-	metrics.visible = menu == Menu.NONE
+	metrics.visible = metrics_enabled and menu == Menu.NONE
 	if waterworks != null:
 		waterworks.level.navigation.visible = menu == Menu.NONE
+		hud.build_panel.visible = not waterworks.level.navigation.expanded
 		waterworks.set_animating(menu == Menu.NONE)
 	var animating: bool = menu == Menu.NONE or stage == Stage.LOST
 	var enemy_process: Node.ProcessMode = Node.PROCESS_MODE_INHERIT if menu == Menu.NONE else Node.PROCESS_MODE_DISABLED
@@ -250,7 +257,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_finish(true)
 			get_viewport().set_input_as_handled()
 			return
-		if event.physical_keycode == KEY_M:
+		if event.physical_keycode in [KEY_M, KEY_BACKSLASH] or event.keycode in [KEY_M, KEY_BACKSLASH]:
 			waterworks.level.navigation.toggle()
 			get_viewport().set_input_as_handled()
 			return
@@ -258,6 +265,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			waterworks.level.navigation.toggle()
 			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventKey and event.pressed and not event.echo and menu == Menu.NONE and event.keycode == KEY_F3:
+		metrics_enabled = not metrics_enabled
+		metrics_left = 0.0
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F8:
 		if menu == Menu.NONE and stage == Stage.GROVE:
 			_spawn_stress_wave()
@@ -317,9 +329,9 @@ func _enter_waterworks(save_checkpoint: bool = true) -> void:
 	_resize_pool(enemy_visuals, 0)
 	world.grove_3d.hide()
 	world.throne_3d.hide()
-	hud.minimap.hide()
-	hud.map_overlay.hide()
 	hud.map_hint.hide()
+	hud.map_overlay.hide()
+	hud.minimap.hide()
 	if save_checkpoint:
 		checkpoint_id = checkpoint.save(self)
 		var saved: String = " Забег сохранён." if not checkpoint_id.is_empty() else " Сохранение не удалось."

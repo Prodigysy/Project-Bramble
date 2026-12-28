@@ -4,8 +4,16 @@ signal choice_selected(index: int)
 signal audio_level_changed(channel: int, volume: float)
 
 const Heroes = preload("res://game/heroes.gd")
+const Thorns = preload("res://game/thorn_ui.gd")
+const RecordBook = preload("res://game/run_ledger.gd")
+const Finish = Thorns.Finish
+const Sigils = preload("res://game/root_sigils.gd")
+const Rune = preload("res://game/root_profile.gd").NodeKind
+const BranchCodex = preload("res://game/branch_codex.gd")
+const UpgradeCard = preload("res://game/upgrade_card.gd")
 const ClassBuild = preload("res://game/class_build.gd")
 const Glossary = preload("res://game/glossary.gd")
+const ThroneMap = preload("res://game/throne_map.gd")
 const GrovePauseMap = preload("res://game/grove_pause_map.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
@@ -19,13 +27,13 @@ const HOME_CLEAN_FLOOR: String = "res://art/ui/main-menu/throne-hall-clean.png"
 const HOME_VINE_WIND: Shader = preload("res://game/throne_vine.gdshader")
 const SUBMENU_ART: String = "res://art/ui/main-menu/throne-hall-interior.png"
 const CODEX_ART: String = "res://art/ui/glossary/codex-panel.png"
-const CODEX_FONT_PATH: String = "res://art/ui/glossary/Alegreya.ttf"
 const FOE_ATLAS: String = "res://art/ui/glossary/enemy-portraits.png"
 const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
 const HOME_EXIT: int = 4
 const HOME_WATERWORKS: int = 5
 const HOME_CONTINUE: int = 6
 const HOME_REFUGE: int = 7
+const HOME_HISTORY: int = 3
 const REFUGE_DEPART: int = 0
 const REFUGE_BACK: int = 1
 const REROLL: int = 1001
@@ -41,8 +49,9 @@ const HOME_ACTION_RECTS: Array[Rect2] = [
 	Rect2(658.0, 820.0, 356.0, 58.0),
 ]
 const HOME_EXIT_RECT: Rect2 = Rect2(1538.0, 38.0, 83.0, 75.0)
-const HOME_TEST_RECT: Rect2 = Rect2(1179.0, 842.0, 408.0, 64.0)
-const HOME_REFUGE_RECT: Rect2 = Rect2(85.0, 842.0, 284.0, 64.0)
+const HOME_TEST_RECT: Rect2 = Rect2(46, 40, 250, 54)
+const HOME_REFUGE_RECT: Rect2 = Rect2(82, 842, 328, 64)
+const HOME_HISTORY_RECT: Rect2 = Rect2(1262, 842, 328, 64)
 const THRONE_TRIM: Color = Color("#ac6971")
 const THRONE_INK: Color = Color("#201619f4")
 const GOLD := Color("#e8c48b")
@@ -53,10 +62,11 @@ const EXPERIENCE := Color("#75dfca")
 
 class Meter extends Control:
 	var tint: Color
-	var target := 0.0
-	var shown := 0.0
-	var trail := 0.0
-	var trail_delay := 0.0
+	var experience: bool = false
+	var target: float = 0.0
+	var shown: float = 0.0
+	var trail: float = 0.0
+	var trail_delay: float = 0.0
 
 	func set_fill(fraction: float, snap: bool = false) -> void:
 		fraction = clampf(fraction, 0.0, 1.0)
@@ -81,45 +91,34 @@ class Meter extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		var track := Rect2(Vector2.ZERO, size)
-		draw_rect(track, Color("#0e111b"))
-		draw_rect(track.grow(1.0), Color("#514455"), false, 1.0)
+		var frame: PackedVector2Array = Thorns.Inlay.path(Rect2(Vector2.ZERO, size), 8.0)
+		draw_colored_polygon(frame, Color("#100e17"))
+		frame.append(frame[0])
+		draw_polyline(frame, Color("#bd9059"), 1.0, true)
+		var bar: Rect2 = Rect2(7.0, 3.0, size.x - 14.0, size.y - 6.0)
 		if trail > shown:
-			draw_rect(Rect2(Vector2.ZERO, Vector2(size.x * trail, size.y)), tint.darkened(0.54))
+			draw_rect(Rect2(bar.position, bar.size * Vector2(trail, 1)), Color(tint, 0.32))
 		if shown > 0.0:
-			var span := size.x * shown
-			draw_rect(Rect2(Vector2.ZERO, Vector2(span, size.y)), tint.darkened(0.28))
-			draw_rect(Rect2(Vector2.ZERO, Vector2(span, 3)), tint)
-			draw_line(Vector2(span, 0), Vector2(span, size.y), tint.lightened(0.33), 2.0)
-		for index in range(1, 4):
-			var x := size.x * index / 4.0
-			draw_line(Vector2(x, 2), Vector2(x, size.y - 2), Color(0.05, 0.05, 0.08, 0.40))
+			var width: float = bar.size.x * shown
+			draw_rect(Rect2(bar.position, Vector2(width, bar.size.y)), tint.darkened(0.38))
+			draw_rect(Rect2(bar.position, Vector2(width, bar.size.y * 0.48)), tint.darkened(0.14))
+			draw_rect(Rect2(bar.position, Vector2(width, 1.7)), tint.lightened(0.44))
+			var edge: Vector2 = bar.position + Vector2.RIGHT * width
+			draw_line(edge, edge + Vector2.DOWN * bar.size.y, tint.lightened(0.66), 1.5)
+		for index: int in range(1, 5):
+			var x: float = bar.position.x + bar.size.x * index / 5.0
+			draw_line(Vector2(x, 3), Vector2(x, size.y - 3), Color("#1b0f1a9e"))
+			Thorns.Inlay.gem(self, Vector2(x, 3), 1.5, 2.0, Thorns.GOLD)
+		var seal: Vector2 = Vector2(size.x - 5.0 if experience else 5.0, size.y * 0.5)
+		Thorns.Inlay.gem(self, seal, 13, 13, Thorns.GOLD)
+		Thorns.Inlay.gem(self, seal, 11, 11, Color("#140d15"))
+		Thorns.Inlay.gem(self, seal, 9, 9, tint.darkened(0.29))
+		Thorns.Inlay.gem(self, seal, 5, 5, tint)
+		Thorns.Inlay.gem(self, seal, 2, 2, Thorns.IVORY)
 
 
-class BuildRow extends HBoxContainer:
-	func _make_custom_tooltip(for_text: String) -> Object:
-		if for_text.is_empty():
-			return null
-		var panel: PanelContainer = PanelContainer.new()
-		var frame: StyleBoxFlat = StyleBoxFlat.new()
-		frame.bg_color = Color("#171b28f7")
-		frame.border_color = Color("#8a795c")
-		frame.set_border_width_all(1)
-		frame.set_corner_radius_all(6)
-		frame.content_margin_left = 12.0
-		frame.content_margin_right = 12.0
-		frame.content_margin_top = 8.0
-		frame.content_margin_bottom = 8.0
-		panel.add_theme_stylebox_override("panel", frame)
-		var description: Label = Label.new()
-		description.custom_minimum_size.x = 280.0
-		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		description.add_theme_font_size_override("font_size", 14)
-		description.add_theme_color_override("font_color", Color("#f4e8d8"))
-		description.text = for_text
-		panel.add_child(description)
-		return panel
-
+const BuildSummary = preload("res://game/build_summary.gd")
+const RunCrest = preload("res://game/run_crest.gd")
 
 static var ui_textures: Dictionary[String, Texture2D] = {}
 
@@ -131,13 +130,9 @@ var level_text := Label.new()
 var skill_text := Label.new()
 var map_hint: Label = Label.new()
 var aim_text: Label = Label.new()
-var build_panel: PanelContainer = PanelContainer.new()
-var branch_rows: Array[BuildRow] = []
-var branch_labels: Array[Label] = []
-var equipped_rows: Array[BuildRow] = []
-var equipped_labels: Array[Label] = []
-var equipped_icons: Array[TextureRect] = []
-var equipped_kinds: Array[int] = []
+var build_panel: BuildSummary = BuildSummary.new()
+var crest: RunCrest = RunCrest.new()
+var dash_ready: bool = true
 var objective_text := Label.new()
 var time_text := Label.new()
 var message := Label.new()
@@ -150,19 +145,18 @@ var home_actions: Control = Control.new()
 var play_glow: Polygon2D = Polygon2D.new()
 var submenu_art: TextureRect = TextureRect.new()
 var throne_font: SystemFont = SystemFont.new()
+var codex_return: int = -1
 var codex_frame: StyleBox
-var codex_font: Font
-var codex_heading_font: Font
 var foe_atlas: Texture2D
 var menu := VBoxContainer.new()
 var title := Label.new()
 var subtitle := Label.new()
 var options_row := HBoxContainer.new()
-var volume_panel: PanelContainer
-var results_panel := PanelContainer.new()
-var results_grid := GridContainer.new()
+var sheet: VBoxContainer
+var draft_count: int = 0
 var details_scroll: ScrollContainer = ScrollContainer.new()
 var details_list: VBoxContainer = VBoxContainer.new()
+var throne: ThroneMap = ThroneMap.new()
 var minimap: GrovePauseMap = GrovePauseMap.new()
 var map_overlay: GrovePauseMap = GrovePauseMap.new()
 var buttons: Array[Button] = []
@@ -173,28 +167,21 @@ var refuge_view: RefugeView
 func _ready() -> void:
 	add_child(status)
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var background := ColorRect.new()
-	background.color = Color("#15162133")
-	background.size = Vector2(1280, 92)
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	status.add_child(background)
-	var edge := ColorRect.new()
-	edge.color = Color(GOLD.darkened(0.52), 0.28)
-	edge.position.y = 91
-	edge.size = Vector2(1280, 1)
-	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	status.add_child(edge)
-	_place_label(hero_name, Rect2(34, 9, 155, 26), 19, PAPER)
-	_place_label(health_text, Rect2(184, 11, 146, 25), 16, HEALTH, HORIZONTAL_ALIGNMENT_RIGHT)
-	_place_meter(health_bar, Vector2(34, 39), HEALTH)
-	_place_label(skill_text, Rect2(34, 54, 335, 27), 15, GOLD)
-	_place_label(objective_text, Rect2(354, 7, 572, 22), 15, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_place_label(time_text, Rect2(354, 25, 572, 39), 27, PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-	_place_label(message, Rect2(354, 60, 572, 26), 14, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_place_label(level_text, Rect2(950, 9, 125, 26), 19, PAPER)
-	_place_label(xp_text, Rect2(1071, 11, 175, 25), 16, EXPERIENCE, HORIZONTAL_ALIGNMENT_RIGHT)
-	_place_meter(xp_bar, Vector2(950, 39), EXPERIENCE)
-	_place_label(aim_text, Rect2(920, 54, 326, 27), 15, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	status.add_child(crest)
+	_place_label(hero_name, Rect2(105, 5, 147, 30), 23, PAPER)
+	_place_label(health_text, Rect2(237, 9, 124, 26), 16, Color("#ff97a8"), HORIZONTAL_ALIGNMENT_RIGHT)
+	_place_meter(health_bar, Vector2(102, 39), HEALTH)
+	_place_label(skill_text, Rect2(105, 57, 300, 24), 15, GOLD)
+	_place_label(objective_text, Rect2(366, 3, 548, 25), 18, Thorns.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_place_label(time_text, Rect2(515, 24, 250, 36), 27, Thorns.IVORY, HORIZONTAL_ALIGNMENT_CENTER)
+	_place_label(message, Rect2(355, 59, 570, 26), 15, Thorns.IVORY, HORIZONTAL_ALIGNMENT_CENTER)
+	_place_label(level_text, Rect2(919, 5, 118, 30), 22, Thorns.IVORY)
+	level_text.text = "Опыт"
+	_place_label(xp_text, Rect2(1037, 9, 138, 26), 16, EXPERIENCE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_place_meter(xp_bar, Vector2(918, 39), EXPERIENCE)
+	_place_label(aim_text, Rect2(948, 57, 227, 24), 15, Thorns.PALE, HORIZONTAL_ALIGNMENT_RIGHT)
+	for heading: Label in [hero_name, objective_text, level_text]:
+		heading.add_theme_font_override("font", Thorns.display_font())
 	_setup_run_panels()
 	status.hide()
 
@@ -225,13 +212,6 @@ func _ready() -> void:
 	menu.add_child(options_row)
 	options_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	options_row.add_theme_constant_override("separation", 16)
-	menu.add_child(results_panel)
-	results_panel.add_theme_stylebox_override("panel", _button_style(Color("#191b29"), GOLD.darkened(0.58), 1))
-	results_panel.add_child(results_grid)
-	results_grid.columns = 2
-	results_grid.add_theme_constant_override("h_separation", 38)
-	results_grid.add_theme_constant_override("v_separation", 16)
-	results_panel.hide()
 	details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	details_scroll.follow_focus = true
 	details_scroll.focus_mode = Control.FOCUS_ALL
@@ -240,11 +220,20 @@ func _ready() -> void:
 	details_list.add_theme_constant_override("separation", 8)
 	details_scroll.add_child(details_list)
 	details_scroll.hide()
+	title.draw.connect(Thorns.title_trim.bind(title))
+	subtitle.add_theme_font_override("font", Thorns.FONT)
+	subtitle.add_theme_font_size_override("font_size", 19)
+	subtitle.add_theme_color_override("font_color", Thorns.PALE)
+	subtitle.add_theme_color_override("font_outline_color", Color("#0a090ce8"))
+	subtitle.add_theme_constant_override("outline_size", 4)
+	Thorns.scroll_style(details_scroll)
 	_setup_home_screen()
 	overlay.hide()
 
 
 func _setup_run_panels() -> void:
+	minimap.throne = throne
+	map_overlay.throne = throne
 	status.add_child(map_overlay)
 	map_overlay.position = Vector2(143.0, 67.0)
 	map_overlay.size = Vector2(994.0, 586.0)
@@ -256,98 +245,30 @@ func _setup_run_panels() -> void:
 	minimap.size = Vector2(204.0, 118.0)
 	map_overlay.visibility_changed.connect(func() -> void:
 		build_panel.visible = not map_overlay.visible
-		minimap.visible = not map_overlay.visible
+		minimap.visible = not map_overlay.visible and map_hint.visible
+		map_hint.text = "Закрыть  [M]  ·  [Esc]" if map_overlay.visible else "Карта  [M]"
 		minimap.queue_redraw()
 	)
 	map_hint.text = "Карта  [M]"
 	_place_label(map_hint, Rect2(24.0, 678.0, 204.0, 24.0), 15, PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 
-	build_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var frame: StyleBoxFlat = _button_style(Color("#151822df"), Color("#8a795c"), 1)
-	frame.content_margin_left = 8.0
-	frame.content_margin_right = 8.0
-	frame.content_margin_top = 5.0
-	frame.content_margin_bottom = 5.0
-	build_panel.add_theme_stylebox_override("panel", frame)
+	build_panel.position = Vector2(1030.0, 550.0)
 	status.add_child(build_panel)
-	build_panel.position = Vector2(1052.0, 557.0)
-	build_panel.custom_minimum_size = Vector2(204.0, 118.0)
-	var body: VBoxContainer = VBoxContainer.new()
-	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body.add_theme_constant_override("separation", 2)
-	build_panel.add_child(body)
-	_card_label(body, "Мой билд", 14, GOLD)
-	for index: int in 2:
-		var branch: BuildRow = BuildRow.new()
-		branch.mouse_filter = Control.MOUSE_FILTER_PASS
-		body.add_child(branch)
-		branch_rows.append(branch)
-		branch_labels.append(_card_label(branch, "", 13, MUTED))
-	for slot: int in RunSkills.SLOT_COUNT:
-		var row: BuildRow = BuildRow.new()
-		row.mouse_filter = Control.MOUSE_FILTER_PASS
-		row.add_theme_constant_override("separation", 5)
-		body.add_child(row)
-		equipped_rows.append(row)
-		var slot_icon: TextureRect = TextureRect.new()
-		slot_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		slot_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		slot_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		slot_icon.custom_minimum_size = Vector2(17.0, 17.0)
-		row.add_child(slot_icon)
-		equipped_icons.append(slot_icon)
-		equipped_kinds.append(-1)
-		var skill_label: Label = _card_label(row, "", 13, PAPER)
-		skill_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		skill_label.clip_text = true
-		skill_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		equipped_labels.append(skill_label)
 
 
 func update_class_build(build: ClassBuild) -> void:
-	for index: int in branch_rows.size():
-		var label: Label = branch_labels[index]
-		var row: BuildRow = branch_rows[index]
-		row.visible = build.fusion == ClassBuild.Fusion.NONE or index == 0
-		label.text = "Ветка %d · не выбрана" % (index + 1)
-		row.tooltip_text = "Первая ветка доступна на 2-м уровне" if index == 0 else "Вторая ветка доступна с 4-го уровня"
-		if build.fusion != ClassBuild.Fusion.NONE and index == 0:
-			label.text = ClassBuild.fusion_name(build.fusion)
-			row.tooltip_text = "%s\n%s" % [label.text, ClassBuild.fusion_text(build.fusion)]
-		elif index < build.selected.size():
-			var branch: ClassBuild.Branch = build.selected[index]
-			var rank: int = build.ranks[branch]
-			label.text = "%s · %d/3" % [ClassBuild.BRANCH_NAMES[branch], rank]
-			var descriptions: PackedStringArray = [label.text]
-			for stage_rank: int in range(1, rank + 1):
-				descriptions.append("%d. %s" % [stage_rank, ClassBuild.rank_text(branch, stage_rank)])
-			row.tooltip_text = "\n".join(descriptions)
+	build_panel.set_branches(build)
 
 
 func update_build(skills: RunSkills, damage: Dictionary[String, float], uses_touch: bool) -> void:
-	build_panel.position.y = 426.0 if uses_touch else 557.0
-	for slot: int in RunSkills.SLOT_COUNT:
-		var kind: int = int(skills.slots[slot]) if slot < skills.slots.size() else -1
-		if equipped_kinds[slot] != kind:
-			equipped_kinds[slot] = kind
-			equipped_icons[slot].texture = _skill_icon(RunSkills.icon_index(skills.slots[slot])) if kind >= 0 else null
-		if kind < 0:
-			equipped_labels[slot].text = "Свободный слот"
-			equipped_rows[slot].tooltip_text = ""
-		else:
-			var skill: String = RunSkills.NAMES[kind]
-			var rank: int = skills.ranks[kind]
-			equipped_labels[slot].text = "%s · %d/2" % [skill, rank]
-			var dealt: int = roundi(damage.get(skill, 0.0))
-			equipped_rows[slot].tooltip_text = "%s\n%s\nУрон за забег: %d" % [
-				equipped_labels[slot].text, RunSkills.description(skills.slots[slot], rank), dealt,
-			]
+	build_panel.position.y = 412.0 if uses_touch else 550.0
+	build_panel.set_slots(skills, damage, _skill_icon)
 
 
 func update_grove_maps(player_position: Vector2, in_grove: bool, remaining: Array[int], altar: GrovePauseMap.Altar, altar_progress: float, portal_open: bool) -> void:
-	map_hint.text = "Карта  [M]" if in_grove else "Тронный зал  ·  Карта  [M]"
-	if map_overlay.visible:
-		map_hint.text = "[M] Закрыть карту"
+	if not map_hint.visible:
+		map_hint.show()
+		minimap.visible = not map_overlay.visible
 	minimap.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
 	map_overlay.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
 
@@ -358,26 +279,54 @@ func toggle_map_overlay() -> void:
 		map_overlay.queue_redraw()
 
 
-func update_player(data: Heroes.Profile, health: float, max_health: float, level: int, xp: int, xp_goal: int, dash_cooldown: float, snap: bool, active_skill: String) -> void:
-	status.show()
-	hero_name.text = data.name
-	hero_name.add_theme_color_override("font_color", data.color)
+func update_player(data: Heroes.Profile, health: float, max_health: float, level: int, xp: int, xp_goal: int, dash_cooldown: float, snap: bool, active_skill: String, cooldown: float) -> void:
+	status.visible = not overlay.visible
+	if hero_name.text != data.name:
+		hero_name.text = data.name
+		hero_name.add_theme_color_override("font_color", data.color)
+		crest.portrait = _hero_portrait(data, true)
+		crest.accent = data.color
+		crest.queue_redraw()
+	var low: bool = health <= max_health * 0.25
+	if crest.low != low:
+		health_text.add_theme_color_override("font_color", Color("#ff5974") if low else Color("#ff97a8"))
+	crest.set_state(level, low, dash_cooldown, cooldown)
 	health_text.text = "%d / %d HP" % [ceili(health), ceili(max_health)]
 	health_bar.set_fill(health / max_health, snap)
-	level_text.text = "Уровень %d" % level
 	xp_text.text = "Максимум" if xp_goal == 0 else "%d / %d XP" % [mini(xp, xp_goal), xp_goal]
 	xp_bar.set_fill(1.0 if xp_goal == 0 else float(xp) / xp_goal, snap or level != last_level)
 	last_level = level
-	var skill_status := "готов" if dash_cooldown <= 0.0 else "%.1f с" % dash_cooldown
+	var skill_status: String = "готово" if dash_cooldown <= 0.0 else ("%.1f с" % maxf(0.1, dash_cooldown)).replace(".", ",")
 	skill_text.text = "Пробел   %s  ·  %s" % [active_skill, skill_status]
-	skill_text.add_theme_color_override("font_color", GOLD if dash_cooldown <= 0.0 else MUTED)
+	if dash_ready != (dash_cooldown <= 0.0):
+		dash_ready = dash_cooldown <= 0.0
+		skill_text.add_theme_color_override("font_color", GOLD if dash_ready else Thorns.PALE)
 
 
-func update_run(seconds: int, objective: String, notice: String, aim_mode: String) -> void:
+func update_run(seconds: int, objective: String, notice: String, aim_mode: String, danger: bool = false, urgent: bool = false) -> void:
 	time_text.text = _format_time(seconds)
-	objective_text.text = objective
-	message.text = notice
-	aim_text.text = aim_mode
+	if crest.urgent != urgent:
+		crest.urgent = urgent
+		crest.queue_redraw()
+		time_text.add_theme_color_override("font_color", Thorns.ROSE if urgent else Thorns.IVORY)
+	if objective_text.text != objective:
+		_fit_line(objective_text, objective, 18)
+	if message.text != notice or danger != (crest.warning_width > 0.0):
+		var width: float = _fit_line(message, notice, 15)
+		crest.alert(width if danger else 0.0)
+		message.add_theme_color_override("font_color", Color("#ffcfbe") if danger else Thorns.IVORY)
+	aim_text.text = "Tab   ·   " + aim_mode
+
+
+func _fit_line(label: Label, text: String, pixels: int) -> float:
+	var font: Font = label.get_theme_font("font")
+	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	while pixels > 12 and width > label.size.x - 2.0:
+		pixels -= 1
+		width = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	label.add_theme_font_size_override("font_size", pixels)
+	label.text = text
+	return minf(width, label.size.x)
 
 
 func show_home() -> void:
@@ -438,7 +387,9 @@ func show_home() -> void:
 			close.draw_colored_polygon(diamond, Color("#b37d66"))
 	)
 	_home_corner_button(HOME_REFUGE, "Убежище", HOME_REFUGE_RECT, 22)
-	_home_corner_button(HOME_WATERWORKS, "Водоводы · тест карты", HOME_TEST_RECT, 22)
+	_home_corner_button(HOME_HISTORY, "История забегов", HOME_HISTORY_RECT, 22)
+	var preview: Button = _home_corner_button(HOME_WATERWORKS, "Тест Водоводов", HOME_TEST_RECT, 17)
+	preview.tooltip_text = "Открыть Водоводы отдельно от забега"
 	_open_options()
 
 
@@ -457,27 +408,10 @@ func show_refuge(hero: Heroes.Kind, shard_found: bool, amulet_trace: bool, arriv
 
 func _home_corner_button(action: int, caption: String, bounds: Rect2, font_size: int) -> Button:
 	var button: Button = _new_button(action, caption, THRONE_TRIM)
+	Thorns.dress(button, Finish.ROW if action == HOME_EXIT else Finish.ACTION)
 	button.custom_minimum_size = Vector2.ZERO
-	button.add_theme_font_override("font", throne_font)
 	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_color_override("font_color", GOLD)
-	button.add_theme_color_override("font_hover_color", PAPER)
-	button.add_theme_color_override("font_focus_color", PAPER)
-	var normal: StyleBoxFlat = _throne_frame(Color("#29191ee8"), Color("#846052"), 1)
-	var hover: StyleBoxFlat = _throne_frame(Color("#58303a"), Color("#c99072"), 1)
-	var pressed: StyleBoxFlat = _throne_frame(Color("#1b0e12"), Color("#9f735f"), 1)
-	var focus: StyleBoxFlat = _throne_frame(Color.TRANSPARENT, GOLD, 2)
-	focus.draw_center = false
-	for frame: StyleBoxFlat in [normal, hover, pressed, focus]:
-		frame.content_margin_top = 0.0
-		frame.content_margin_bottom = 0.0
-		frame.content_margin_left = 0.0
-		frame.content_margin_right = 0.0
-		frame.set_corner_radius_all(2)
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", pressed)
-	button.add_theme_stylebox_override("focus", focus)
+	button.add_theme_color_override("font_color", Thorns.GOLD if action != HOME_WATERWORKS else Thorns.PALE)
 	home_actions.add_child(button)
 	_anchor_home_art(button, bounds)
 	return button
@@ -605,188 +539,52 @@ func _show_throne_submenu() -> void:
 
 
 func show_glossary(section: int, queen_health: float) -> void:
-	_clear_options()
-	_show_throne_submenu()
+	_page("Глоссарий", "", true)
 	if codex_frame == null:
 		_setup_codex_art()
-	title.text = "Глоссарий"
-	title.add_theme_font_override("font", codex_heading_font)
-	title.add_theme_font_size_override("font_size", 46)
-	subtitle.hide()
 	options_row.show()
 	for index: int in Glossary.SECTIONS.size():
-		var accent: Color = GOLD if index == section else MUTED
-		var tab: Button = _new_button(index, Glossary.SECTIONS[index], accent)
-		tab.add_theme_font_override("font", codex_heading_font)
-		tab.add_theme_font_size_override("font_size", 20)
-		if index == section:
-			tab.add_theme_stylebox_override("normal", _throne_frame(Color("#50272ff7"), THRONE_TRIM, 1))
+		var tab: Button = _new_button(index, Glossary.SECTIONS[index], GOLD)
+		Thorns.dress(tab, Finish.PRIMARY if index == section else Finish.ROW, Thorns.GOLD, index == section)
+		tab.custom_minimum_size = Vector2(192, 46)
 		options_row.add_child(tab)
 	var entries: Array[Glossary.Entry] = Glossary.entries(section, queen_health)
-	details_scroll.custom_minimum_size = Vector2(886, 420)
+	details_scroll.custom_minimum_size = Vector2(1024, 444)
 	var group: String = ""
+	var restore: Button
 	for entry: Glossary.Entry in entries:
 		if entry.group != group:
 			group = entry.group
-			var heading: Label = _card_label(details_list, group, 22, GOLD)
-			heading.add_theme_font_override("font", codex_heading_font)
+			Thorns.label(details_list, group, 23, Thorns.GOLD, true)
 		var hero_action: int = -1
 		if entry.portrait != null:
 			hero_action = Glossary.SECTIONS.size() + 1 + Heroes.profiles.find(entry.portrait)
-		_add_detail_card(entry, hero_action)
+		var link: Button = _add_detail_card(entry, hero_action)
+		if link != null and hero_action == codex_return:
+			restore = link
+	codex_return = -1
 	details_scroll.show()
-	var back: Button = _new_button(Glossary.SECTIONS.size(), "Назад", GOLD)
-	back.add_theme_font_override("font", codex_heading_font)
-	back.add_theme_font_size_override("font_size", 20)
-	menu.add_child(back)
+	_action(sheet, Glossary.SECTIONS.size(), "Назад", 224, false, 46)
 	_open_options()
-	buttons[section].grab_focus()
+	if restore == null:
+		buttons[section].grab_focus()
+	else:
+		restore.grab_focus.call_deferred()
 
 
 func show_hero_branches(kind: Heroes.Kind) -> void:
-	_clear_options()
-	_show_throne_submenu()
 	var data: Heroes.Profile = Heroes.profile(kind)
-	title.text = data.name + " · Ветки и мутации"
-	title.add_theme_font_override("font", codex_heading_font)
-	subtitle.text = "На 2-м уровне выпадает одна случайная ветка. Нажми две ветки, чтобы посмотреть мутацию."
-	options_row.hide()
-	details_scroll.custom_minimum_size = Vector2(886.0, 448.0)
-	var entries: Array[ClassBuild.Branch] = ClassBuild.branches(kind)
-	var choices: HBoxContainer = HBoxContainer.new()
-	choices.add_theme_constant_override("separation", 8)
-	details_list.add_child(choices)
-	var links: Control = Control.new()
-	links.custom_minimum_size.y = 31.0
-	links.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	details_list.add_child(links)
-	var frame: PanelContainer = PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", codex_frame)
-	details_list.add_child(frame)
-	var preview: VBoxContainer = VBoxContainer.new()
-	frame.add_child(preview)
-	var selected: Array[int] = [0]
-	var nodes: Array[Button] = []
-	links.draw.connect(_draw_branch_links.bind(links, selected, nodes, data.color))
-	for index: int in entries.size():
-		var branch: Button = _codex_button(ClassBuild.BRANCH_NAMES[entries[index]], data.color)
-		branch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		branch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		branch.custom_minimum_size.y = 46.0
-		choices.add_child(branch)
-		nodes.append(branch)
-		branch.pressed.connect(_pick_codex_branch.bind(index, selected, entries, nodes, links, preview, data.color))
-	_card_label(details_list, "Все 10 мутаций", 23, GOLD).add_theme_font_override("font", codex_heading_font)
-	var recipes: GridContainer = GridContainer.new()
-	recipes.columns = 2
-	recipes.add_theme_constant_override("h_separation", 8)
-	recipes.add_theme_constant_override("v_separation", 6)
-	details_list.add_child(recipes)
-	for pair: Vector2i in ClassBuild.PAIRS:
-		var id: ClassBuild.Fusion = ClassBuild.recipe(entries[pair.x], entries[pair.y])
-		var recipe: Button = _codex_button(ClassBuild.fusion_name(id), data.color)
-		recipe.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		recipe.tooltip_text = "%s + %s\n%s" % [ClassBuild.BRANCH_NAMES[entries[pair.x]], ClassBuild.BRANCH_NAMES[entries[pair.y]], ClassBuild.fusion_text(id)]
-		recipe.pressed.connect(_pick_codex_recipe.bind(pair, selected, entries, nodes, links, preview, data.color))
-		recipes.add_child(recipe)
-	_refresh_codex_build(selected, entries, nodes, links, preview, data.color)
-	details_scroll.show()
-	var back: Button = _new_button(0, "К персонажам", GOLD)
-	menu.add_child(back)
+	_page(data.name + " · Ветки и мутации", "Развей две ветки до 3-го ранга. Выбери пару или посмотри готовую мутацию справа.", true)
+	codex_return = Glossary.SECTIONS.size() + 1 + int(kind)
+	var codex: BranchCodex = BranchCodex.new()
+	sheet.add_child(codex)
+	codex.setup(kind, data.color, _branch_medallion)
+	_action(sheet, 0, "К персонажам", 256, false, 46)
 	_open_options()
-	nodes[0].grab_focus()
-
-
-func _codex_button(caption: String, accent: Color) -> Button:
-	var button: Button = Button.new()
-	button.text = caption
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.custom_minimum_size.y = 35.0
-	button.add_theme_font_override("font", codex_heading_font)
-	button.add_theme_font_size_override("font_size", 18)
-	button.add_theme_color_override("font_color", PAPER)
-	button.add_theme_stylebox_override("normal", _throne_frame(THRONE_INK, accent.darkened(0.62), 1))
-	button.add_theme_stylebox_override("hover", _throne_frame(Color("#49262e"), accent, 1))
-	var focus: StyleBoxFlat = _throne_frame(Color.TRANSPARENT, accent, 2)
-	focus.draw_center = false
-	button.add_theme_stylebox_override("focus", focus)
-	return button
-
-
-func _pick_codex_branch(index: int, selected: Array[int], entries: Array[ClassBuild.Branch], nodes: Array[Button], links: Control, preview: VBoxContainer, accent: Color) -> void:
-	if index in selected:
-		selected.erase(index)
-	else:
-		if selected.size() == 2:
-			selected.pop_back()
-		selected.append(index)
-	_refresh_codex_build(selected, entries, nodes, links, preview, accent)
-
-
-func _pick_codex_recipe(pair: Vector2i, selected: Array[int], entries: Array[ClassBuild.Branch], nodes: Array[Button], links: Control, preview: VBoxContainer, accent: Color) -> void:
-	selected.assign([pair.x, pair.y])
-	_refresh_codex_build(selected, entries, nodes, links, preview, accent)
-	details_scroll.scroll_vertical = 0
-	nodes[pair.x].grab_focus()
-
-
-func _refresh_codex_build(selected: Array[int], entries: Array[ClassBuild.Branch], nodes: Array[Button], links: Control, preview: VBoxContainer, accent: Color) -> void:
-	for index: int in nodes.size():
-		var background: Color = Color("#4a282b") if index in selected else THRONE_INK
-		var edge: Color = accent if index in selected else accent.darkened(0.62)
-		nodes[index].add_theme_stylebox_override("normal", _throne_frame(background, edge, 1))
-	links.queue_redraw()
-	for child: Node in preview.get_children():
-		preview.remove_child(child)
-		child.queue_free()
-	var heading: String = "Мутация"
-	var description: String = "Выбери две ветки. Когда обе достигнут 3-го ранга, их заменит мутация."
-	if selected.size() == 2:
-		var id: ClassBuild.Fusion = ClassBuild.recipe(entries[selected[0]], entries[selected[1]])
-		heading = ClassBuild.fusion_name(id)
-		description = ClassBuild.fusion_text(id)
-	_card_label(preview, heading, 28, accent).add_theme_font_override("font", codex_heading_font)
-	_card_label(preview, description, 20, PAPER, true).add_theme_font_override("font", codex_font)
-	if selected.is_empty():
-		return
-	preview.add_child(HSeparator.new())
-	var ranks: HBoxContainer = HBoxContainer.new()
-	ranks.add_theme_constant_override("separation", 18)
-	preview.add_child(ranks)
-	for index: int in selected:
-		var branch: ClassBuild.Branch = entries[index]
-		var column: VBoxContainer = VBoxContainer.new()
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		column.size_flags_stretch_ratio = 1.0
-		ranks.add_child(column)
-		_card_label(column, ClassBuild.BRANCH_NAMES[branch], 22, accent).add_theme_font_override("font", codex_heading_font)
-		for rank: int in range(1, ClassBuild.MAX_RANK + 1):
-			_card_label(column, "%d  ·  %s" % [rank, ClassBuild.rank_text(branch, rank)], 18, PAPER, true).add_theme_font_override("font", codex_font)
-
-
-func _draw_branch_links(links: Control, selected: Array[int], nodes: Array[Button], accent: Color) -> void:
-	var center: float = links.size.x * 0.5
-	for index: int in nodes.size():
-		var x: float = nodes[index].position.x + nodes[index].size.x * 0.5
-		var color: Color = Color(accent, 0.90 if index in selected else 0.20)
-		var end: float = links.size.y - 3.0
-		links.draw_polyline(PackedVector2Array([Vector2(x, 0.0), Vector2(x, 5.0), Vector2(center, end)]), color, 2.0, true)
-	links.draw_circle(Vector2(center, links.size.y - 3.0), 4.0, accent, true, -1.0, true)
+	codex.cards[0].button.grab_focus()
 
 
 func _setup_codex_art() -> void:
-	if ResourceLoader.exists(CODEX_FONT_PATH, "FontFile"):
-		codex_font = load(CODEX_FONT_PATH) as Font
-	if codex_font == null:
-		var file_font: FontFile = FontFile.new()
-		if FileAccess.file_exists(CODEX_FONT_PATH) and file_font.load_dynamic_font(CODEX_FONT_PATH) == OK:
-			codex_font = file_font
-		else:
-			codex_font = throne_font
-	var headings: FontVariation = FontVariation.new()
-	headings.base_font = codex_font
-	headings.variation_opentype = {"wght": 650.0}
-	codex_heading_font = headings
 	foe_atlas = _load_ui_texture(FOE_ATLAS)
 	var surface: Texture2D = _load_ui_texture(CODEX_ART)
 	if surface == null:
@@ -798,10 +596,10 @@ func _setup_codex_art() -> void:
 	frame.texture_margin_right = 44.0
 	frame.texture_margin_top = 24.0
 	frame.texture_margin_bottom = 24.0
-	frame.content_margin_left = 20.0
-	frame.content_margin_right = 20.0
-	frame.content_margin_top = 14.0
-	frame.content_margin_bottom = 14.0
+	frame.content_margin_left = 42.0
+	frame.content_margin_right = 42.0
+	frame.content_margin_top = 25.0
+	frame.content_margin_bottom = 26.0
 	codex_frame = frame
 
 
@@ -816,7 +614,7 @@ func _foe_portrait(portrait: Glossary.FoePortrait) -> AtlasTexture:
 	return tile
 
 
-func _add_detail_card(entry: Glossary.Entry, hero_action: int) -> void:
+func _add_detail_card(entry: Glossary.Entry, hero_action: int) -> Button:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", codex_frame)
 	details_list.add_child(panel)
@@ -827,7 +625,7 @@ func _add_detail_card(entry: Glossary.Entry, hero_action: int) -> void:
 	var icon_size: float = 52.0
 	if entry.portrait != null:
 		texture = _hero_portrait(entry.portrait, true)
-		icon_size = 86.0
+		icon_size = 116.0
 	elif entry.foe_portrait != Glossary.FoePortrait.NONE:
 		texture = _foe_portrait(entry.foe_portrait)
 		icon_size = 104.0 if entry.foe_portrait >= Glossary.FoePortrait.GOLEM else 86.0
@@ -853,22 +651,40 @@ func _add_detail_card(entry: Glossary.Entry, hero_action: int) -> void:
 	labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(labels)
 	labels.add_theme_constant_override("separation", 5)
-	var heading: Label = _card_label(labels, entry.title, 24, Color("#f9dfb9"))
-	heading.add_theme_font_override("font", codex_heading_font)
-	var body: Label = _card_label(labels, entry.description, 18, Color("#deccc1"), true)
-	body.add_theme_font_override("font", codex_font)
-	body.add_theme_constant_override("line_spacing", 3)
+	var line: HBoxContainer = Thorns.row(labels, 14)
+	var heading: Label = Thorns.label(line, entry.title, 25, Color("#f9dfb9"), true)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var description: String = entry.description
+	var open: Button
 	if hero_action >= 0:
-		var open: Button = _codex_button("Ветки и мутации  ›", GOLD)
-		open.size_flags_horizontal = Control.SIZE_SHRINK_END
+		var info: PackedStringArray = description.split("\n\n", true, 1)
+		if info.size() == 2:
+			heading.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			Thorns.label(line, info[0], 18, Thorns.PALE).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			description = info[1]
+		open = Button.new()
+		open.text = "Ветки и мутации"
+		open.accessibility_name = entry.title + ". Ветки и мутации"
+		open.custom_minimum_size = Vector2(201, 37)
+		open.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		Thorns.dress(open, Finish.ACTION)
+		open.add_theme_font_size_override("font_size", 17)
 		open.pressed.connect(choice_selected.emit.bind(hero_action))
-		labels.add_child(open)
+		open.focus_entered.connect(func() -> void:
+			if not open.is_hovered():
+				details_scroll.ensure_control_visible(panel)
+		)
+		line.add_child(open)
 		panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		panel.gui_input.connect(_on_hero_card_input.bind(hero_action))
 		for child: Node in panel.find_children("*", "Control", true, false):
 			if child != open:
 				var control: Control = child as Control
 				control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var body: Label = Thorns.label(labels, description, 18, Color("#f1dfd0"))
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_constant_override("line_spacing", 1)
+	return open
 
 
 func _on_hero_card_input(event: InputEvent, hero_action: int) -> void:
@@ -878,87 +694,86 @@ func _on_hero_card_input(event: InputEvent, hero_action: int) -> void:
 
 
 func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
-	_clear_options()
-	_show_throne_submenu()
-	title.text = "Выбор героя"
-	subtitle.hide()
-	options_row.show()
+	_page("Выбор героя", "Выбери портрет, чтобы начать забег", true)
+	var group: HBoxContainer = Thorns.row(sheet, 18)
+	var roster: GridContainer = GridContainer.new()
+	roster.columns = 3
+	roster.add_theme_constant_override("h_separation", 13)
+	roster.add_theme_constant_override("v_separation", 13)
+	roster.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	group.add_child(roster)
+	var panel: PanelContainer = Thorns.panel(Vector2(400, 467))
+	group.add_child(panel)
+	var card: VBoxContainer = Thorns.column(panel, 7)
 	for index: int in heroes.size():
 		var data: Heroes.Profile = heroes[index]
 		var button: Button = _new_button(index, "", data.color)
-		button.custom_minimum_size = Vector2(364.0, 564.0)
-		button.accessibility_name = data.name
-		options_row.add_child(button)
-		var card: VBoxContainer = VBoxContainer.new()
-		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_theme_constant_override("separation", 7)
-		button.add_child(card)
-		card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		card.offset_left = 14.0
-		card.offset_right = -14.0
-		card.offset_top = 14.0
-		card.offset_bottom = -12.0
-		_add_hero_header(card, data)
-		_add_hero_ability(card, "Автоатака · " + data.attack, data.attack_description)
-		var cooldown: String = str(data.cooldown).replace(".", ",")
-		_add_hero_ability(card, "Пробел · %s · %s с" % [data.skill, cooldown], data.skill_description)
-		_card_label(card, "Ветки прокачки", 15, data.color)
-		var branches: HBoxContainer = HBoxContainer.new()
-		branches.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		branches.add_theme_constant_override("separation", 8)
-		card.add_child(branches)
-		_add_hero_branch(branches, "Пять веток", "На забег выбираются две", data.color)
-		_add_hero_branch(branches, "Мутация", "Две ветки на 3-м ранге сливаются", data.color)
-		_card_label(card, "Печать Возвышения", 15, data.color)
-		_card_label(card, data.seal, 14, MUTED, true)
-		var choose: Label = _card_label(card, "Выбрать", 16, data.color)
-		choose.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		choose.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-		choose.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var back: Button = _new_button(heroes.size(), "Назад", GOLD)
-	back.custom_minimum_size = Vector2(160.0, 42.0)
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	menu.add_child(back)
+		button.custom_minimum_size = Vector2(236, 227 if heroes.size() > 3 else 346)
+		button.accessibility_name = data.name + ". " + data.role
+		button.accessibility_description = data.attack_description + " " + data.skill_description
+		roster.add_child(button)
+		Thorns.dress(button, Finish.PORTRAIT, data.color)
+		var portrait: TextureRect = TextureRect.new()
+		portrait.texture = _hero_portrait(data)
+		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		portrait.clip_contents = true
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.add_child(portrait)
+		Thorns.cover(portrait, Vector2(9, 9))
+		var fade: Gradient = Gradient.new()
+		fade.offsets = PackedFloat32Array([0.0, 0.41, 0.66, 0.87, 1.0])
+		fade.colors = PackedColorArray([Color("#110b0e22"), Color.TRANSPARENT, Color("#150b1242"), Color("#0d0a11ea"), Color("#100b12")])
+		var shade: GradientTexture2D = GradientTexture2D.new()
+		shade.gradient = fade
+		shade.width = 2
+		shade.height = 192
+		shade.fill_to = Vector2.DOWN
+		var veil: TextureRect = TextureRect.new()
+		veil.texture = shade
+		veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		portrait.add_child(veil)
+		veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var identity: VBoxContainer = Thorns.column(portrait, -4)
+		identity.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		identity.offset_top = -63.0
+		identity.offset_left = 5.0
+		identity.offset_right = -5.0
+		var name: Label = Thorns.label(identity, data.name, 28, data.color.lightened(0.10), true, true)
+		name.add_theme_constant_override("outline_size", 4)
+		name.add_theme_color_override("font_outline_color", Color("#160d13cc"))
+		Thorns.label(identity, data.role, 16, Thorns.IVORY, false, true)
+		button.focus_entered.connect(_hero_details.bind(card, data))
+	_action(sheet, heroes.size(), "Назад", 224, false, 46)
 	_open_options()
 
 
-func _add_hero_header(card: VBoxContainer, data: Heroes.Profile) -> void:
-	var portrait: TextureRect = TextureRect.new()
-	portrait.texture = _hero_portrait(data)
-	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	portrait.custom_minimum_size.y = 172.0
-	portrait.clip_contents = true
-	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(portrait)
+func _hero_details(card: VBoxContainer, data: Heroes.Profile) -> void:
+	for child: Node in card.get_children():
+		card.remove_child(child)
+		child.queue_free()
+	var identity: HBoxContainer = Thorns.row(card)
+	Thorns.label(identity, data.name, 34, data.color, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Thorns.label(identity, "%d HP" % int(data.health), 21, Thorns.ROSE, true)
+	Thorns.label(card, "%s    ·    Броня %d    ·    Скорость %d" % [data.role, int(data.armor), int(data.speed)], 17, Thorns.PALE)
+	Thorns.rule(card)
+	_ability(card, data.attack, "Автоатака", data.attack_description)
+	var cooldown: String = str(data.cooldown).trim_suffix(".0").replace(".", ",")
+	_ability(card, data.skill, "Пробел   ·   %s с" % cooldown, data.skill_description)
+	_ability(card, "Печать Возвышения", "Голем", data.seal)
+	Thorns.rule(card)
+	Thorns.label(card, "Две ветки из пяти   ·   10 мутаций", 17, Thorns.GOLD, false, true)
 
-	var fade: Gradient = Gradient.new()
-	fade.set_color(0, Color.TRANSPARENT)
-	fade.set_color(1, Color("#11121bf7"))
-	var shade: GradientTexture2D = GradientTexture2D.new()
-	shade.gradient = fade
-	shade.width = 2
-	shade.height = 128
-	shade.fill_from = Vector2(0.0, 0.27)
-	shade.fill_to = Vector2(0.0, 1.0)
-	var veil: TextureRect = TextureRect.new()
-	veil.texture = shade
-	veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	portrait.add_child(veil)
-	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var identity: VBoxContainer = VBoxContainer.new()
-	identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	identity.add_theme_constant_override("separation", 0)
-	portrait.add_child(identity)
-	identity.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	identity.offset_left = 12.0
-	identity.offset_right = -12.0
-	identity.offset_top = -64.0
-	identity.offset_bottom = -8.0
-	_card_label(identity, data.name, 29, data.color)
-	_card_label(identity, "%s · %d HP" % [data.role, data.health], 15, PAPER)
+func _ability(parent: Control, heading: String, hint: String, copy: String) -> void:
+	var box: VBoxContainer = Thorns.column(parent, 2)
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var row: HBoxContainer = Thorns.row(box, 7)
+	Thorns.label(row, heading, 20, Thorns.IVORY, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Thorns.label(row, hint, 15, Thorns.GOLD)
+	var body: Label = Thorns.label(box, copy, 17, Thorns.PALE)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _hero_portrait(data: Heroes.Profile, square: bool = false) -> AtlasTexture:
@@ -991,196 +806,246 @@ func _load_ui_texture(path: String) -> Texture2D:
 	return texture
 
 
-func _add_hero_ability(card: VBoxContainer, caption: String, description: String) -> void:
-	var ability: VBoxContainer = VBoxContainer.new()
-	ability.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ability.add_theme_constant_override("separation", 2)
-	card.add_child(ability)
-	_card_label(ability, caption, 16, PAPER, true)
-	_card_label(ability, description, 14, MUTED, true).custom_minimum_size.y = 42.0
-
-
-func _add_hero_branch(branches: HBoxContainer, caption: String, description: String, accent: Color) -> void:
-	var panel: PanelContainer = PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.custom_minimum_size.y = 72.0
-	var frame: StyleBoxFlat = _throne_frame(Color("#311c21"), THRONE_TRIM.lerp(accent, 0.22).darkened(0.40), 1)
-	frame.content_margin_left = 9.0
-	frame.content_margin_right = 9.0
-	frame.content_margin_top = 5.0
-	frame.content_margin_bottom = 5.0
-	panel.add_theme_stylebox_override("panel", frame)
-	branches.add_child(panel)
-	var labels: VBoxContainer = VBoxContainer.new()
-	labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	labels.add_theme_constant_override("separation", 2)
-	panel.add_child(labels)
-	_card_label(labels, caption, 14, PAPER, true)
-	_card_label(labels, description, 13, MUTED, true)
+func _face_for(name: String) -> Texture2D:
+	for hero: Heroes.Profile in Heroes.profiles:
+		if hero.name == name:
+			return _hero_portrait(hero, true)
+	return null
 
 
 func show_history(runs: Array[RunHistory.Record]) -> void:
-	var options: Array[String] = []
-	for run: RunHistory.Record in runs:
-		var date: String = run.date.left(16)
-		options.append("%s · %s · %s\n%s" % [run.hero, "Победа" if run.won else "Поражение", _format_time(run.elapsed), date])
-	options.append("Назад")
-	var message_text: String = "Здесь появятся завершённые забеги." if runs.is_empty() else "Выбери забег, чтобы открыть билд и урон"
-	show_menu("История забегов", message_text, options, [], true)
-
-
-func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
-	_clear_options()
-	if from_history:
-		_show_throne_submenu()
-		results_panel.add_theme_stylebox_override("panel", _throne_frame(THRONE_INK, THRONE_TRIM, 1))
-	else:
-		results_panel.add_theme_stylebox_override("panel", _button_style(Color("#191b29"), GOLD.darkened(0.58), 1))
-	options_row.hide()
-	title.text = "Победа" if run.won else "Поражение"
-	title.add_theme_color_override("font_color", GOLD if run.won else HEALTH)
-	subtitle.text = run.reason
-	if run.reward != Vector2i.ZERO:
-		subtitle.text += "    ·    Смола +%d    Сердца +%d" % [run.reward.x, run.reward.y]
-	if run.reward_pending:
-		subtitle.text += "    ·    Часть награды не сохранена"
-	for child in results_grid.get_children():
-		results_grid.remove_child(child)
-		child.queue_free()
-	_result_stat("Герой", run.hero)
-	_result_stat("Специализация", run.specialization)
-	_result_stat("Время забега", _format_time(run.elapsed))
-	_result_stat("Этап", run.reached)
-	results_panel.show()
-	_add_damage_rows(run.damage)
-	_card_label(details_list, "Билд на конец забега", 20, GOLD)
-	for line: String in run.build:
-		_card_label(details_list, line, 16, PAPER, true)
-	details_scroll.custom_minimum_size = Vector2(600, 200)
-	details_scroll.show()
-	if from_history:
-		menu.add_child(_new_button(0, "Назад к забегам", GOLD))
-	else:
-		menu.add_child(_new_button(0, "Сыграть снова", GOLD))
-		menu.add_child(_new_button(1, "Главное меню", GOLD))
-		menu.add_child(_new_button(2, "В Убежище", GOLD))
+	_page("История забегов", "Здесь появятся пять последних забегов" if runs.is_empty() else "Выбери забег, чтобы посмотреть билд и урон", true)
+	sheet.add_theme_constant_override("separation", 9)
+	for index: int in runs.size():
+		var run: RunHistory.Record = runs[index]
+		var entry: Button = _new_button(index, "", GOLD)
+		RecordBook.history_entry(entry, run, _face_for(run.hero))
+		sheet.add_child(entry)
+	_action(sheet, runs.size(), "Назад", 236)
 	_open_options()
 
 
-func _add_damage_rows(damage: Dictionary[String, float]) -> void:
-	_card_label(details_list, "Урон по навыкам", 20, GOLD)
-	_card_label(details_list, "Фактически снятое HP врагов", 15, MUTED)
-	var names: Array[String] = []
-	names.assign(damage.keys())
-	names.sort_custom(func(left: String, right: String) -> bool: return damage[left] > damage[right])
-	if names.is_empty():
-		_card_label(details_list, "В этом забеге урона по врагам не было.", 17, MUTED)
-	for skill: String in names:
-		var row: HBoxContainer = HBoxContainer.new()
-		details_list.add_child(row)
-		var label: Label = _card_label(row, skill, 17, PAPER, true)
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_card_label(row, str(roundi(damage[skill])), 17, PAPER)
+func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
+	_page("Победа" if run.won else "Поражение", run.reason, from_history)
+	title.add_theme_color_override("font_color", Thorns.GOLD if run.won else Thorns.ROSE)
+	RecordBook.results(sheet, run, _face_for(run.hero))
+	var actions: HBoxContainer = Thorns.row(sheet, 16)
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	if from_history:
+		_action(actions, 0, "Назад к забегам", 264)
+	else:
+		_action(actions, 0, "Сыграть снова", 262, true)
+		_action(actions, 1, "Главное меню", 230)
+		_action(actions, 2, "В Убежище", 230)
+	_open_options()
 
 
-func _result_stat(caption: String, value: String) -> void:
-	var stat := VBoxContainer.new()
-	stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stat.add_theme_constant_override("separation", 2)
-	results_grid.add_child(stat)
-	_card_label(stat, caption, 15, MUTED)
-	_card_label(stat, value, 21, PAPER)
+func show_pause(data: Heroes.Profile, specialization: String, level: int, elapsed: int, loot: Vector2i, touch: bool) -> void:
+	_page("Пауза")
+	var sections: HBoxContainer = Thorns.row(sheet, 18)
+	var actions: VBoxContainer = Thorns.column(sections, 12)
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	_action(actions, 0, "Продолжить", 315, true, 62)
+	_action(actions, 1, "Настройки", 315, false, 53)
+	_action(actions, 2, "Выбрать героя заново", 315, false, 53)
+	_action(actions, 3, "Главное меню", 315, false, 53)
+	var panel: PanelContainer = Thorns.panel(Vector2(387, 296))
+	sections.add_child(panel)
+	var recap: VBoxContainer = Thorns.column(panel, 9)
+	recap.alignment = BoxContainer.ALIGNMENT_CENTER
+	RecordBook.hero(recap, _hero_portrait(data, true), data.name, data.role + "  ·  Ур. %d" % level, "В забеге   " + _format_time(elapsed))
+	Thorns.rule(recap)
+	var choice: Label = Thorns.label(recap, specialization if specialization != "Не выбрана" else "Ветки ещё не выбраны", 19, data.color, true, true)
+	choice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	Thorns.rule(recap)
+	Thorns.label(recap, "Добыча забега", 17, Thorns.PALE, false, true)
+	RecordBook.rewards(recap, loot, false)
+	sheet.accessibility_description = "Смола %d · Сердца %d" % [loot.x, loot.y]
+	var help: String = "Левая половина экрана — движение    ·    Кнопка справа — навык" if touch else "WASD   Движение      ·      Пробел / ПКМ   Навык      ·      Tab   Прицел      ·      M   Карта"
+	Thorns.label(sheet, help, 17, Thorns.PALE, false, true)
+	_open_options()
 
 
 func _format_time(seconds: int) -> String:
 	return "%02d:%02d" % [int(seconds / 60.0), seconds % 60]
 
 
-func show_menu(caption: String, description: String, options: Array[String], icons: Array[int] = [], throne_theme: bool = false) -> void:
-	_clear_options()
-	if throne_theme:
-		_show_throne_submenu()
-	title.text = caption
-	subtitle.text = description
-	options_row.hide()
-	for index in options.size():
-		var button: Button = _new_button(index, options[index], GOLD)
-		if index < icons.size() and (icons[index] >= 0 or "\n" in options[index]):
-			if icons[index] >= 0:
-				button.icon = _skill_icon(icons[index])
-				button.expand_icon = true
-				button.add_theme_constant_override("icon_max_width", 52)
-				button.add_theme_constant_override("h_separation", 14)
-			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			button.custom_minimum_size.y = 76.0 if icons[index] >= 0 else 108.0
-		menu.add_child(button)
+func _draft(title_text: String, hint: String) -> HBoxContainer:
+	_page(title_text, hint)
+	var cards: HBoxContainer = Thorns.row(sheet, 16)
+	cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	return cards
+
+
+func _offer(cards: HBoxContainer, count: int, tint: Color, category: String, tall: bool = false) -> UpgradeCard:
+	var button: Button = _new_button(cards.get_child_count(), "", tint)
+	cards.add_child(button)
+	var card: UpgradeCard = UpgradeCard.new()
+	var width: float = minf(316.0, floorf((1180.0 - 16.0 * (count - 1)) / count))
+	draft_count = cards.get_child_count()
+	card.setup(button, draft_count - 1, width, 520.0 if tall else 392.0, tint, category)
+	return card
+
+
+func _branch_medallion(_button: Button, id: ClassBuild.Branch, tint: Color) -> Control:
+	const SYMBOLS: Array[int] = [
+		Rune.CHOICE, Rune.MAGNET, Rune.STRIDE, Rune.REROLL, Rune.HASTE,
+		Rune.PULL, Rune.EDGE, Rune.STRIDE, Rune.HASTE, Rune.ARMOR,
+		Rune.HARVEST, Rune.REROLL, Sigils.RESIN, Rune.SALVAGE, Rune.VITALITY,
+	]
+	var badge: Control = Control.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.draw.connect(Sigils.draw.bind(badge, SYMBOLS[id], Vector2(29, 29), 1.38, tint))
+	return badge
+
+
+func show_draft(level: int, hero: Heroes.Profile, branches: Array[ClassBuild.Branch], build: ClassBuild, common: Array[RunSkills.Kind], skills: RunSkills, drill_bonus: float) -> void:
+	var count: int = branches.size() + common.size()
+	var hint: String = "Выбери общий навык   ·   Занято слотов %d из %d" % [skills.slots.size(), RunSkills.SLOT_COUNT]
+	if count == 0:
+		hint = "Все навыки изучены"
+	elif not branches.is_empty():
+		if not common.is_empty():
+			hint = "Выбери ветку героя или один из двух общих навыков"
+		elif build.selected.is_empty():
+			hint = "Выбери первую ветку героя"
+		elif build.selected.size() == 1:
+			hint = "Выбери пару для ветки «%s». Обе ветки третьего ранга откроют мутацию." % ClassBuild.BRANCH_NAMES[build.selected[0]]
+		else:
+			hint = "Повысь ранг ветки" if branches.size() == 1 else "Улучши одну из двух веток"
+	var cards: HBoxContainer = _draft("Уровень %d" % level, hint)
+	for branch: ClassBuild.Branch in branches:
+		var rank: int = build.ranks[branch] + 1
+		var mutation: ClassBuild.Fusion = build.preview(branch)
+		var label: String = "Ветка героя" if rank == 1 else "Улучшение"
+		if mutation != ClassBuild.Fusion.NONE and rank == ClassBuild.MAX_RANK:
+			label = "Слияние веток"
+		var card: UpgradeCard = _offer(cards, count, hero.color, label, mutation != ClassBuild.Fusion.NONE)
+		card.branch(branch, rank, mutation, _branch_medallion(card.button, branch, hero.color))
+	for kind: RunSkills.Kind in common:
+		var swap: bool = skills.needs_replacement(kind)
+		var tag: String = "На замену" if swap else ("Улучшение" if skills.ranks[kind] > 0 else "Общий навык")
+		var card: UpgradeCard = _offer(cards, count, Thorns.ROSE if swap else Thorns.JADE, tag)
+		card.common(kind, skills.ranks[kind] + 1, _skill_icon(RunSkills.icon_index(kind)))
+	if count == 0:
+		var card: UpgradeCard = _offer(cards, 1, GOLD, "Усиление")
+		card.reward("Боевая выучка", "+%d%% ко всему урону" % roundi(drill_bonus * 100.0), UpgradeCard.Profile.NodeKind.EDGE)
 	_open_options()
 
 
-func show_branch_choices(level: int, hint: String, cards: Array[String], accent: Color) -> void:
-	_clear_options()
-	title.text = "Уровень %d" % level
-	subtitle.text = hint
-	options_row.hide()
-	details_scroll.custom_minimum_size = Vector2(886.0, 437.0)
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	details_list.add_child(grid)
-	for index: int in cards.size():
-		var button: Button = _new_button(index, cards[index], accent)
-		button.custom_minimum_size = Vector2(418.0, 131.0)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		grid.add_child(button)
-	details_scroll.show()
+func show_replacement(skills: RunSkills, pending: RunSkills.Kind) -> void:
+	var cards: HBoxContainer = _draft("Замена навыка", "Выбери, какой навык уступит место карте «%s»" % RunSkills.NAMES[pending])
+	for kind: RunSkills.Kind in skills.slots:
+		var card: UpgradeCard = _offer(cards, skills.slots.size(), Thorns.ROSE, "Заменить")
+		card.common(kind, skills.ranks[kind], _skill_icon(RunSkills.icon_index(kind)))
+	_action(sheet, skills.slots.size(), "Назад к выбору", 236)
 	_open_options()
+
+
+func show_banishment(offers: Array[RunSkills.Kind]) -> void:
+	var cards: HBoxContainer = _draft("Изгнание", "Убери навык до конца забега. Взамен появится другая карта.")
+	for kind: RunSkills.Kind in offers:
+		var card: UpgradeCard = _offer(cards, offers.size(), Thorns.ROSE, "Изгнать")
+		card.common(kind, 1, _skill_icon(RunSkills.icon_index(kind)))
+	_action(sheet, offers.size(), "Назад к выбору", 236)
+	_open_options()
+
+
+func show_harvest(healing: int, damage: int) -> void:
+	var cards: HBoxContainer = _draft("Алтарь Жатвы", "Выбери одну награду")
+	var fruit: UpgradeCard = _offer(cards, 2, Thorns.JADE, "Исцеление")
+	var help: String = "Восстановить %d HP" % healing if healing > 0 else "Здоровье уже полное"
+	fruit.reward("Лечебные плоды", help, UpgradeCard.Profile.NodeKind.VITALITY)
+	var blessing: UpgradeCard = _offer(cards, 2, GOLD, "Благословение")
+	blessing.reward("Благословение терновника", "+%d%% ко всему урону до конца забега" % damage, UpgradeCard.Profile.NodeKind.EDGE)
+	_open_options()
+	if healing == 0:
+		buttons[1].grab_focus()
+
+
+func show_card_actions(rerolls: int, banishes: int) -> void:
+	if rerolls <= 0 and banishes <= 0:
+		return
+	var actions: HBoxContainer = Thorns.row(sheet, 16)
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	for action: int in [REROLL, BANISH]:
+		var uses: int = rerolls if action == REROLL else banishes
+		if uses <= 0:
+			continue
+		var caption: String = ("Перебросить  ·  %d" if action == REROLL else "Изгнать карту  ·  %d") % uses
+		var button: Button = _action(actions, action, caption, 236, false, 46)
+		button.tooltip_text = "Сменить общие навыки. Классовая ветка сохранится." if action == REROLL else "Убрать общий навык из колоды до конца забега и получить другую карту."
 
 
 func show_settings(window_mode: String, aim_mode: String, levels: PackedFloat32Array, from_pause: bool) -> void:
-	var aim_label: String = "Прицел · " if from_pause else "Прицел в начале забега · "
-	show_menu("Настройки", "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел", [
-		"Режим экрана · " + window_mode, aim_label + aim_mode, "Назад",
-	], [], true)
-	volume_panel = PanelContainer.new()
-	volume_panel.add_theme_stylebox_override("panel", _throne_frame(THRONE_INK, THRONE_TRIM.darkened(0.25), 1))
-	menu.add_child(volume_panel)
-	menu.move_child(volume_panel, buttons[2].get_index())
-	var controls: VBoxContainer = VBoxContainer.new()
-	controls.add_theme_constant_override("separation", 8)
-	volume_panel.add_child(controls)
-	var heading: Label = _card_label(controls, "Звук", 22, PAPER)
-	heading.add_theme_font_override("font", throne_font)
-	var captions: Array[String] = ["Общая громкость", "Музыка"]
-	for channel: int in captions.size():
-		var row: HBoxContainer = HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		controls.add_child(row)
-		_card_label(row, captions[channel], 16, PAPER).custom_minimum_size.x = 152.0
-		var slider: HSlider = HSlider.new()
-		slider.accessibility_name = captions[channel]
-		slider.custom_minimum_size = Vector2(160.0, 26.0)
-		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slider.max_value = 100.0
-		slider.step = 1.0
-		slider.value = roundf(levels[channel] * 100.0)
-		var track: StyleBoxFlat = _throne_frame(Color("#281a1b"), THRONE_TRIM.darkened(0.42), 1)
-		track.set_content_margin_all(4.0)
-		slider.add_theme_stylebox_override("slider", track)
-		var fill: StyleBoxFlat = track.duplicate() as StyleBoxFlat
-		fill.bg_color = Color("#714139")
-		fill.border_color = Color("#bd8d64")
-		slider.add_theme_stylebox_override("grabber_area", fill)
-		slider.add_theme_stylebox_override("grabber_area_highlight", fill)
-		row.add_child(slider)
-		var amount: Label = _card_label(row, "%d%%" % roundi(slider.value), 15, GOLD)
-		amount.custom_minimum_size.x = 48.0
-		amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		slider.value_changed.connect(_on_audio_slider_changed.bind(channel, amount))
+	_page("Настройки", "", not from_pause)
+	var columns: HBoxContainer = Thorns.row(sheet, 18)
+	var controls: VBoxContainer = Thorns.column(columns, 12)
+	controls.custom_minimum_size.x = 518.0
+	var captions: Array[String] = ["Режим экрана", "Прицел" if from_pause else "Прицел в начале забега"]
+	var states: Array[String] = [window_mode, aim_mode]
+	for i: int in captions.size():
+		var option: Button = _new_button(i, "", GOLD)
+		Thorns.dress(option, Finish.ROW)
+		option.custom_minimum_size.y = 64.0
+		option.accessibility_name = captions[i] + ". " + states[i]
+		var line: HBoxContainer = Thorns.row(option, 12)
+		Thorns.cover(line, Vector2(22, 8))
+		Thorns.label(line, captions[i], 20).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		Thorns.label(line, "‹", 24, Thorns.BRASS, true)
+		Thorns.label(line, states[i], 19, GOLD, true, true).custom_minimum_size.x = 154.0
+		Thorns.label(line, "›", 24, Thorns.BRASS, true)
+		controls.add_child(option)
+	var mixer: PanelContainer = Thorns.panel(Vector2(518, 191))
+	controls.add_child(mixer)
+	var volume: VBoxContainer = Thorns.column(mixer, 9)
+	Thorns.label(volume, "Звук", 25, GOLD, true)
+	Thorns.rule(volume)
+	for channel: int in 2:
+		_volume_slider(volume, "Общая громкость" if channel == 0 else "Музыка", levels[channel], channel)
+	var bindings: PanelContainer = Thorns.panel(Vector2(328, 0))
+	columns.add_child(bindings)
+	var keys: VBoxContainer = Thorns.column(bindings, 6)
+	Thorns.label(keys, "Управление", 25, GOLD, true)
+	Thorns.rule(keys)
+	var names: Array[String] = ["Движение", "Навык", "Смена прицела", "Карта", "Выбор карты", "Взаимодействие", "Статистика", "Пауза"]
+	var shortcuts: Array[String] = ["WASD / стрелки", "Пробел / ПКМ", "Tab", "M  /  \\", "1 – 5", "E", "F3", "Esc"]
+	for index: int in names.size():
+		var key: HBoxContainer = Thorns.row(keys, 16)
+		key.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		Thorns.label(key, names[index], 18, Thorns.IVORY).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		Thorns.label(key, shortcuts[index], 17, GOLD, true)
+	_action(sheet, 2, "К паузе" if from_pause else "Назад", 230)
+	_open_options()
+
+
+func _volume_slider(parent: Control, caption: String, value: float, channel: int) -> void:
+	var row: HBoxContainer = Thorns.row(parent, 12)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	Thorns.label(row, caption, 18).custom_minimum_size.x = 146.0
+	var slider: HSlider = HSlider.new()
+	slider.accessibility_name = caption
+	slider.custom_minimum_size = Vector2(185.0, 29.0)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.max_value = 100.0
+	slider.step = 1.0
+	slider.value = roundf(value * 100.0)
+	var track: StyleBoxFlat = _throne_frame(Color("#180f14"), Color("#654339"), 1)
+	track.set_content_margin_all(4.0)
+	slider.add_theme_stylebox_override("slider", track)
+	var fill: StyleBoxFlat = track.duplicate() as StyleBoxFlat
+	fill.bg_color = Color("#985144")
+	fill.border_color = Color("#d0a570")
+	slider.add_theme_stylebox_override("grabber_area", fill)
+	slider.add_theme_stylebox_override("grabber_area_highlight", fill)
+	var outline: StyleBoxFlat = _throne_frame(Color.TRANSPARENT, GOLD, 1)
+	outline.draw_center = false
+	slider.add_theme_stylebox_override("focus", outline)
+	row.add_child(slider)
+	var amount: Label = Thorns.label(row, "%d%%" % roundi(slider.value), 18, GOLD, true)
+	amount.custom_minimum_size.x = 52.0
+	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	slider.value_changed.connect(_on_audio_slider_changed.bind(channel, amount))
 
 
 func _on_audio_slider_changed(value: float, channel: int, amount: Label) -> void:
@@ -1211,121 +1076,71 @@ func _place_label(label: Label, area: Rect2, font_size: int, color: Color, align
 
 
 func _place_meter(meter: Meter, origin: Vector2, color: Color) -> void:
-	meter.tint = color
-	meter.position = origin
-	meter.size = Vector2(296, 13)
+	meter.experience = color == EXPERIENCE
+	meter.tint = Color("#38dfca") if meter.experience else Color("#f2385c")
+	meter.position = origin - Vector2(0, 4)
+	meter.size = Vector2(260, 21)
 	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status.add_child(meter)
 
 
-func _card_label(parent: BoxContainer, value: String, font_size: int, color: Color, wrap: bool = false) -> Label:
-	var label := Label.new()
-	label.text = value
-	if wrap:
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", color)
-	parent.add_child(label)
-	return label
-
-
 func _clear_options() -> void:
+	draft_count = 0
+	status.hide()
 	home_screen.hide()
 	if refuge_view != null:
 		refuge_view.hide()
 	play_glow.hide()
 	submenu_art.hide()
 	menu.show()
-	results_panel.hide()
 	map_overlay.hide()
 	details_scroll.hide()
-	if volume_panel != null:
-		menu.remove_child(volume_panel)
-		volume_panel.queue_free()
-		volume_panel = null
 	details_scroll.scroll_vertical = 0
-	overlay.color.a = 0.94
+	overlay.color = Color("#09080fdb")
 	subtitle.show()
-	title.remove_theme_font_override("font")
-	title.remove_theme_color_override("font_outline_color")
-	title.remove_theme_constant_override("outline_size")
+	options_row.hide()
+	menu.custom_minimum_size.x = 496.0
+	menu.add_theme_constant_override("separation", 14)
+	title.add_theme_font_override("font", Thorns.display_font())
+	title.add_theme_color_override("font_outline_color", Color("#0e0a0c"))
+	title.add_theme_constant_override("outline_size", 5)
 	title.add_theme_font_size_override("font_size", 43)
 	title.add_theme_color_override("font_color", GOLD)
 	for button in buttons:
 		button.get_parent().remove_child(button)
 		button.queue_free()
 	buttons.clear()
+	if sheet != null:
+		menu.remove_child(sheet)
+		sheet.queue_free()
+		sheet = null
 	for child: Node in details_list.get_children():
 		details_list.remove_child(child)
 		child.queue_free()
 
 
-func show_skill_draft(caption: String, hint: String, cards: Array[String], icons: Array[int], hero: Heroes.Profile, branch: ClassBuild.Branch = ClassBuild.Branch.NONE) -> void:
+func _page(caption: String, hint: String = "", backdrop: bool = false) -> void:
 	_clear_options()
-	var serif: Font = preload(CODEX_FONT_PATH)
+	if backdrop:
+		_show_throne_submenu()
+	else:
+		overlay.color = Color("#08080dc7")
 	title.text = caption
-	title.add_theme_font_override("font", serif)
+	title.add_theme_font_override("font", Thorns.display_font())
+	title.add_theme_color_override("font_color", Thorns.IVORY)
 	subtitle.text = hint
-	options_row.hide()
-	for i: int in cards.size():
-		if i >= icons.size():
-			var back: Button = _new_button(i, cards[i], GOLD)
-			back.add_theme_font_override("font", serif)
-			back.custom_minimum_size.y = 43.0
-			menu.add_child(back)
-			continue
-		var is_branch: bool = i == 0 and branch != ClassBuild.Branch.NONE
-		var accent: Color = hero.color if is_branch else GOLD
-		var button: Button = _new_button(i, "", accent)
-		button.custom_minimum_size = Vector2(820.0, 98.0)
-		button.add_theme_stylebox_override("normal", _throne_frame(Color("#14191dfc"), accent.darkened(0.52), 1))
-		button.add_theme_stylebox_override("hover", _throne_frame(Color("#29252afa"), accent.darkened(0.12), 1))
-		button.add_theme_stylebox_override("pressed", _throne_frame(Color("#37242a"), accent, 1))
-		menu.add_child(button)
-		var row: HBoxContainer = HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		button.add_child(row)
-		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
-		row.offset_top = 3.0
-		row.offset_bottom = -3.0
-		row.add_theme_constant_override("separation", 18)
-		if is_branch or icons[i] >= 0:
-			var icon: TextureRect = TextureRect.new()
-			icon.texture = _hero_portrait(hero, true) if is_branch else _skill_icon(icons[i])
-			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			icon.custom_minimum_size = Vector2(58.0, 58.0)
-			icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			row.add_child(icon)
-		var copy: VBoxContainer = VBoxContainer.new()
-		copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		copy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		copy.add_theme_constant_override("separation", 1)
-		row.add_child(copy)
-		var lines: PackedStringArray = cards[i].split("\n", false, 1)
-		_card_label(copy, lines[0], 21, accent).add_theme_font_override("font", serif)
-		if lines.size() == 2:
-			_card_label(copy, lines[1], 17, PAPER, true).add_theme_font_override("font", serif)
-	_open_options()
+	subtitle.visible = not hint.is_empty()
+	menu.add_theme_constant_override("separation", 9)
+	sheet = Thorns.column(menu, 15)
 
 
-func show_card_actions(rerolls: int, banishes: int) -> void:
-	if rerolls <= 0 and banishes <= 0:
-		return
-	options_row.show()
-	for action: int in [REROLL, BANISH]:
-		var uses: int = rerolls if action == REROLL else banishes
-		if uses <= 0:
-			continue
-		var caption: String = ("Перебросить · %d" if action == REROLL else "Изгнать карту · %d") % uses
-		var button: Button = _new_button(action, caption, GOLD if action == REROLL else HEALTH)
-		button.tooltip_text = "Сменить общие навыки. Классовая ветка сохранится." if action == REROLL else "Убрать общий навык из колоды до конца забега и получить другую карту."
-		button.custom_minimum_size = Vector2(220.0, 40.0)
-		button.add_theme_font_size_override("font_size", 16)
-		options_row.add_child(button)
+func _action(parent: Control, id: int, caption: String, width: float, primary: bool = false, size_y: float = 49.0) -> Button:
+	var button: Button = _new_button(id, caption, GOLD)
+	Thorns.dress(button, Finish.PRIMARY if primary else Finish.ACTION)
+	button.custom_minimum_size = Vector2(width, size_y)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	parent.add_child(button)
+	return button
 
 
 func _new_button(index: int, caption: String, accent: Color) -> Button:
