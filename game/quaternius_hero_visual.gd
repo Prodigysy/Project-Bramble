@@ -1,5 +1,8 @@
 extends Node3D
 
+const Motion = preload("res://game/hero_motion.gd")
+const FittedModel = preload("res://game/fitted_model.gd")
+const Heroes = preload("res://game/heroes.gd")
 const IDLE: String = "female_idle"
 const RUN: String = "female_run"
 const CAST: String = "female_punch"
@@ -13,6 +16,7 @@ var clips: Dictionary[String, StringName] = {}
 var active_clip: String = ""
 var cast_contact: float = 0.0
 var moving_rate: float = 1.0
+var motion: Motion
 var animating: bool = true
 
 
@@ -20,8 +24,8 @@ func load_model(path: String, clip_names: Dictionary[String, String] = {}, model
 	clips.clear()
 	var model: Node3D
 	var scene: PackedScene = model_scenes.get(path)
-	if scene == null and ResourceLoader.exists(path, "PackedScene"):
-		scene = load(path) as PackedScene
+	if scene == null:
+		scene = FittedModel.scene_for(path, path.get_basename() + ".scn")
 	if scene != null:
 		model = scene.instantiate() as Node3D
 	if model == null:
@@ -55,18 +59,32 @@ func load_model(path: String, clip_names: Dictionary[String, String] = {}, model
 	add_child(model)
 	animator.get_animation(clips[IDLE]).loop_mode = Animation.LOOP_LINEAR
 	animator.get_animation(clips[RUN]).loop_mode = Animation.LOOP_LINEAR
+	if not clip_names.is_empty():
+		motion = Motion.new()
+		var kind: Heroes.Kind = Heroes.Kind.MIRA if path.ends_with("mira.glb") else Heroes.Kind.VESPER
+		motion.bind(model, animator, kind, clips[RUN], clips[CAST], clips[DASH])
 	_play(IDLE)
 	return true
 
 
 func sync_pose(moving: bool, casting: bool, dashing: bool, fallen: bool, pace: float = 1.0) -> void:
 	moving_rate = clampf(pace, 0.62, 1.36)
+	if motion != null:
+		motion.moving = moving
+		motion.rate = moving_rate
 	if fallen:
 		_play(DEATH, 0.0, 0.0, 0.12)
 	elif dashing:
 		_play(DASH, 0.28, 0.0, 0.065)
+	elif motion != null and motion.hero == Heroes.Kind.VESPER and motion.accessory != null:
+		if casting:
+			motion.shot_time = 0.0
+		if active_clip != DASH or not animator.is_playing() or casting:
+			_play(RUN if moving else IDLE, 0.0, 0.0, 0.13)
 	elif casting:
-		_play(CAST, 0.30 if cast_contact > 0.07 else 0.26, cast_contact, 0.085, true)
+		if motion != null:
+			motion.flask_released = false
+		_play(CAST, 0.39 if cast_contact > 0.07 else 0.28, cast_contact * 0.48, 0.049, true)
 	elif active_clip not in [DASH, CAST] or not animator.is_playing():
 		_play(RUN if moving else IDLE, 0.0, 0.0, 0.15 if moving else 0.17)
 	set_animating(animating)
@@ -87,11 +105,14 @@ func play_defeat() -> void:
 func _play(clip: String, duration: float = 0.0, start_time: float = 0.0, blend: float = 0.10, restart: bool = false) -> void:
 	if clip == active_clip and not restart:
 		return
+	var resume_run: bool = clip == RUN and active_clip in [CAST, DASH] and motion != null
 	active_clip = clip
 	var name_in_model: StringName = clips[clip]
 	var length: float = animator.get_animation(name_in_model).length
 	start_time = clampf(start_time, 0.0, maxf(0.0, length - 0.001))
 	var speed: float = (length - start_time) / duration if duration > 0.0 else 1.0
 	animator.play(name_in_model, blend, speed)
-	if start_time > 0.0 or restart:
+	if resume_run:
+		animator.seek(motion.phase, true)
+	elif start_time > 0.0 or restart:
 		animator.seek(start_time, true)

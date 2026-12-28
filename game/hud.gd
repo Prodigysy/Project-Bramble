@@ -7,11 +7,10 @@ const Heroes = preload("res://game/heroes.gd")
 const Thorns = preload("res://game/thorn_ui.gd")
 const RecordBook = preload("res://game/run_ledger.gd")
 const Finish = Thorns.Finish
-const Sigils = preload("res://game/root_sigils.gd")
-const Rune = preload("res://game/root_profile.gd").NodeKind
 const BranchCodex = preload("res://game/branch_codex.gd")
 const UpgradeCard = preload("res://game/upgrade_card.gd")
 const ClassBuild = preload("res://game/class_build.gd")
+const SkillBadge = preload("res://game/skill_badge.gd")
 const Glossary = preload("res://game/glossary.gd")
 const ThroneMap = preload("res://game/throne_map.gd")
 const GrovePauseMap = preload("res://game/grove_pause_map.gd")
@@ -59,61 +58,7 @@ const MUTED := Color("#b8b2c3")
 const HEALTH := Color("#dc617b")
 const EXPERIENCE := Color("#75dfca")
 
-class Meter extends Control:
-	var tint: Color
-	var experience: bool = false
-	var target: float = 0.0
-	var shown: float = 0.0
-	var trail: float = 0.0
-	var trail_delay: float = 0.0
-
-	func set_fill(fraction: float, snap: bool = false) -> void:
-		fraction = clampf(fraction, 0.0, 1.0)
-		if fraction < target:
-			trail_delay = 0.30
-		target = fraction
-		if snap:
-			shown = target
-			trail = target
-			trail_delay = 0.0
-			queue_redraw()
-
-	func _process(delta: float) -> void:
-		if shown == target and trail == target:
-			return
-		shown = move_toward(shown, target, delta * 2.8)
-		trail_delay = maxf(0.0, trail_delay - delta)
-		if shown > trail:
-			trail = shown
-		elif trail_delay <= 0.0:
-			trail = move_toward(trail, shown, delta * 0.75)
-		queue_redraw()
-
-	func _draw() -> void:
-		var frame: PackedVector2Array = Thorns.Inlay.path(Rect2(Vector2.ZERO, size), 8.0)
-		draw_colored_polygon(frame, Color("#100e17"))
-		frame.append(frame[0])
-		draw_polyline(frame, Color("#bd9059"), 1.0, true)
-		var bar: Rect2 = Rect2(7.0, 3.0, size.x - 14.0, size.y - 6.0)
-		if trail > shown:
-			draw_rect(Rect2(bar.position, bar.size * Vector2(trail, 1)), Color(tint, 0.32))
-		if shown > 0.0:
-			var width: float = bar.size.x * shown
-			draw_rect(Rect2(bar.position, Vector2(width, bar.size.y)), tint.darkened(0.38))
-			draw_rect(Rect2(bar.position, Vector2(width, bar.size.y * 0.48)), tint.darkened(0.14))
-			draw_rect(Rect2(bar.position, Vector2(width, 1.7)), tint.lightened(0.44))
-			var edge: Vector2 = bar.position + Vector2.RIGHT * width
-			draw_line(edge, edge + Vector2.DOWN * bar.size.y, tint.lightened(0.66), 1.5)
-		for index: int in range(1, 5):
-			var x: float = bar.position.x + bar.size.x * index / 5.0
-			draw_line(Vector2(x, 3), Vector2(x, size.y - 3), Color("#1b0f1a9e"))
-			Thorns.Inlay.gem(self, Vector2(x, 3), 1.5, 2.0, Thorns.GOLD)
-		var seal: Vector2 = Vector2(size.x - 5.0 if experience else 5.0, size.y * 0.5)
-		Thorns.Inlay.gem(self, seal, 13, 13, Thorns.GOLD)
-		Thorns.Inlay.gem(self, seal, 11, 11, Color("#140d15"))
-		Thorns.Inlay.gem(self, seal, 9, 9, tint.darkened(0.29))
-		Thorns.Inlay.gem(self, seal, 5, 5, tint)
-		Thorns.Inlay.gem(self, seal, 2, 2, Thorns.IVORY)
+const Meter = preload("res://game/run_meter.gd")
 
 
 const BuildSummary = preload("res://game/build_summary.gd")
@@ -938,15 +883,9 @@ func _offer(cards: HBoxContainer, count: int, tint: Color, category: String, tal
 	return card
 
 
-func _branch_medallion(_button: Button, id: ClassBuild.Branch, tint: Color) -> Control:
-	const SYMBOLS: Array[int] = [
-		Rune.CHOICE, Rune.MAGNET, Rune.STRIDE, Rune.REROLL, Rune.HASTE,
-		Rune.PULL, Rune.EDGE, Rune.STRIDE, Rune.HASTE, Rune.ARMOR,
-		Rune.HARVEST, Rune.REROLL, Sigils.RESIN, Rune.SALVAGE, Rune.VITALITY,
-	]
-	var badge: Control = Control.new()
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.draw.connect(Sigils.draw.bind(badge, SYMBOLS[id], Vector2(29, 29), 1.38, tint))
+func _branch_medallion(button: Button, id: ClassBuild.Branch, tint: Color) -> Control:
+	var badge: SkillBadge = SkillBadge.new()
+	badge.setup(button, id, tint)
 	return badge
 
 
@@ -1168,6 +1107,9 @@ func _clear_options() -> void:
 		menu.remove_child(sheet)
 		sheet.queue_free()
 		sheet = null
+	for child: Node in options_row.get_children():
+		options_row.remove_child(child)
+		child.queue_free()
 	for child: Node in details_list.get_children():
 		details_list.remove_child(child)
 		child.queue_free()

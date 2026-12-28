@@ -2,7 +2,10 @@ extends RefCounted
 
 const SAVE: String = "user://refuge.cfg"
 const Heroes = preload("res://game/heroes.gd")
-const STARTING_ROSTER: Array[Heroes.Kind] = [Heroes.Kind.VESPER, Heroes.Kind.GARRUK, Heroes.Kind.MIRA]
+const STARTING_ROSTER: Array[Heroes.Kind] = [
+	Heroes.Kind.VESPER, Heroes.Kind.GARRUK, Heroes.Kind.MIRA,
+	Heroes.Kind.LON, Heroes.Kind.SWORDSMAN, Heroes.Kind.ASSASSIN,
+]
 
 var path: String
 var shard_found: bool = false

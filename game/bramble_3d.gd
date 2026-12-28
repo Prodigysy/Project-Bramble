@@ -20,9 +20,10 @@ const THRONE_PORTAL_FADE: float = 1.05
 const STRESS_FOES: int = 65
 const HIT_FADE_LEVELS: int = 6
 const CombatFeedback = preload("res://game/combat_feedback.gd")
-const SkillMarks = preload("res://game/skill_marks.gd")
+const SkillMarks = preload("res://game/witness_marks.gd")
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
 const QuaterniusHeroVisual = preload("res://game/quaternius_hero_visual.gd")
+const WitnessVisual = preload("res://game/witness_visual.gd")
 const BrambleEnemyVisual = preload("res://game/bramble_enemy_visual.gd")
 const FittedModel = preload("res://game/fitted_model.gd")
 const SylvariaVisual = preload("res://game/sylvaria_visual.gd")
@@ -67,10 +68,14 @@ const FOE_COLORS: Array[Color] = [
 
 const SporeVisuals = preload("res://game/spore_visuals.gd")
 const MiraAlchemyVisuals = preload("res://game/mira_alchemy_visuals.gd")
+const SkillStage = preload("res://game/skill_stage.gd")
+const SkillTraces = preload("res://game/skill_traces.gd")
 
 var world: PrototypeWorld = PrototypeWorld.new()
 var spore_visuals: SporeVisuals = SporeVisuals.new()
 var mira_alchemy_visuals: MiraAlchemyVisuals = MiraAlchemyVisuals.new()
+var skill_stage: SkillStage = SkillStage.new()
+var skill_traces: SkillTraces = SkillTraces.new()
 var waterworks: WaterworksRun
 var cradle: CradleRun
 var checkpoint: WaterworksCheckpoint = WaterworksCheckpoint.new()
@@ -85,7 +90,10 @@ var placeholder_actor: Node3D = Node3D.new()
 var garruk_actor: Garruk3DVisual = Garruk3DVisual.new()
 var garruk_slash_turn_left: float = 0.0
 var female_actors: Dictionary[Heroes.Kind, QuaterniusHeroVisual] = {}
+var witness_actor: WitnessVisual
+var lynx: WitnessVisual
 var ranged_attack_started: bool = false
+var visual_serial: int = 0
 var screen_effects: Node2D = Node2D.new()
 var feedback: CombatFeedback = CombatFeedback.new()
 var skill_marks: SkillMarks = SkillMarks.new()
@@ -105,6 +113,8 @@ var enemy_ward_overlay: StandardMaterial3D
 var crawler_pack_overlay: ShaderMaterial = ShaderMaterial.new()
 var shot_visuals: Array[MeshInstance3D] = []
 var gem_visuals: Array[MeshInstance3D] = []
+var floor_projection: Transform2D
+var height_projection: Vector2
 var actor_body: MeshInstance3D
 var resolution: LevelResolution = LevelResolution.new()
 var metrics_enabled: bool = false
@@ -163,6 +173,9 @@ func _setup_world() -> void:
 	world.add_child(mira_alchemy_visuals)
 	world.add_child(feedback)
 	world.add_child(skill_marks)
+	world.add_child(skill_stage)
+	skill_stage.fit_floors(world.greenhouse_floor)
+	mira_alchemy_visuals.ground = skill_stage
 	grove_trunks = world.trunk_circles
 	grove_walls = world.grove_walls
 	_refresh_grove_navigation()
@@ -252,7 +265,12 @@ func _physics_process(delta: float) -> void:
 	var enemy_process: Node.ProcessMode = Node.PROCESS_MODE_INHERIT if menu == Menu.NONE else Node.PROCESS_MODE_DISABLED
 	if animated_enemy_root.process_mode != enemy_process:
 		animated_enemy_root.process_mode = enemy_process
+	skill_stage.set_animating(animating)
 	garruk_actor.set_animating(garruk_actor.visible and animating)
+	if witness_actor != null:
+		witness_actor.process_mode = Node.PROCESS_MODE_INHERIT if animating and witness_actor.visible else Node.PROCESS_MODE_DISABLED
+	if lynx != null:
+		lynx.process_mode = Node.PROCESS_MODE_INHERIT if animating and lynx.visible else Node.PROCESS_MODE_DISABLED
 	for visual: QuaterniusHeroVisual in female_actors.values():
 		if visual != null:
 			visual.set_animating(visual.visible and animating)
@@ -262,6 +280,8 @@ func _show_run_result(record: RunHistory.Record) -> void:
 	if not record.won and hp <= 0.0:
 		if hero == Heroes.Kind.GARRUK:
 			await garruk_actor.play_death()
+		elif hero >= Heroes.Kind.LON and witness_actor != null:
+			await witness_actor.play_defeat()
 		elif female_actors.get(hero) != null:
 			var visual: QuaterniusHeroVisual = female_actors[hero]
 			await visual.play_defeat()
@@ -443,6 +463,25 @@ func _enter_waterworks(save_checkpoint: bool = true) -> void:
 	_update_camera()
 
 
+func _companion_walk(origin: Vector2, target: Vector2) -> Vector2:
+	if stage == Stage.CRADLE:
+		return cradle.map.walk(origin, target)
+	if stage != Stage.WATERWORKS:
+		return super(origin, target)
+	var walker: CharacterBody3D = waterworks.level.walker
+	var frame: Transform3D = walker.global_transform
+	frame.origin.x = origin.x * WORLD_SCALE
+	frame.origin.z = origin.y * WORLD_SCALE
+	var step: Vector2 = target - origin
+	if not walker.test_move(frame, Vector3(step.x, 0.0, step.y) * WORLD_SCALE):
+		return target
+	if not is_zero_approx(step.x) and not walker.test_move(frame, Vector3(step.x * WORLD_SCALE, 0.0, 0.0)):
+		return Vector2(target.x, origin.y)
+	if not is_zero_approx(step.y) and not walker.test_move(frame, Vector3(0.0, 0.0, step.y * WORLD_SCALE)):
+		return Vector2(origin.x, target.y)
+	return origin
+
+
 func _move_across_field(origin: Vector2, target: Vector2, delta: float) -> Vector2:
 	if stage == Stage.CRADLE:
 		return cradle.move_player(origin, target)
@@ -466,7 +505,7 @@ func _enemy_impact(enemy: Enemy, amount: float, direction: Vector2, critical: bo
 		waterworks.sync_health(enemy)
 	if direction.is_zero_approx():
 		direction = enemy.pos - player
-	var origin: Vector3 = PrototypeWorld.ground_point(enemy.pos)
+	var origin: Vector3 = skill_stage.surface_point(enemy.pos)
 	if enemy.district == GroveEncounters.District.GREENHOUSE:
 		origin.y += world.greenhouse_floor_height
 	feedback.hit(enemy, origin, direction, amount, critical, direct, guarded, time + throne_time)
@@ -476,7 +515,7 @@ func _hurt(damage: float, source: String = "") -> void:
 	var before: float = hp
 	super(damage, source)
 	if hp < before:
-		feedback.hurt(PrototypeWorld.ground_point(player, actor.position.y), before - hp)
+		feedback.hurt(skill_stage.surface_point(player), before - hp)
 
 
 func _clear_arena_effects() -> void:
@@ -547,6 +586,7 @@ func _update_camera() -> void:
 		camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / GROVE_ZOOM + span
 		camera_3d.position = focus_point + Vector3(0.0, 16.57, 13.90)
 		camera_3d.look_at(focus_point)
+		_cache_projection()
 		return
 	var in_throne: bool = queen != null
 	var elapsed: float = QUEEN_INTRO_DURATION - queen_intro_left
@@ -566,6 +606,15 @@ func _update_camera() -> void:
 	camera_3d.size = HALF_SCREEN.y * 2.0 * WORLD_SCALE / zoom
 	camera_3d.position = PrototypeWorld.ground_point(focus) + camera_offset
 	camera_3d.look_at(PrototypeWorld.ground_point(focus))
+	_cache_projection()
+
+
+func _cache_projection() -> void:
+	var origin: Vector2 = camera_3d.unproject_position(Vector3.ZERO)
+	var right: Vector2 = camera_3d.unproject_position(Vector3.RIGHT * 32.0) - origin
+	var down: Vector2 = camera_3d.unproject_position(Vector3.BACK * 32.0) - origin
+	floor_projection = Transform2D(right * (WORLD_SCALE / 32.0), down * (WORLD_SCALE / 32.0), origin)
+	height_projection = camera_3d.unproject_position(Vector3.UP) - origin
 
 
 func _aim_position() -> Vector2:
@@ -577,25 +626,41 @@ func _aim_position() -> Vector2:
 
 
 func _project_position(point: Vector2) -> Vector2:
-	return camera_3d.unproject_position(PrototypeWorld.ground_point(point))
+	var projected: Vector2 = floor_projection * point
+	if skill_stage.route != null:
+		projected += height_projection * skill_stage.surface_point(point).y
+	return projected
 
 
 func _inside_grove_portal(point: Vector2) -> bool:
 	return world.inside_grove_portal(point)
 
 
-func _project_dart(point: Vector2) -> Vector2:
-	return camera_3d.unproject_position(PrototypeWorld.ground_point(point, 0.37))
-
-
 func _fire_darts() -> void:
+	var first: int = shots.size()
 	super()
-	ranged_attack_started = true
+	ranged_attack_started = primary_windup <= 0.0
+	var model: QuaterniusHeroVisual = female_actors.get(Heroes.Kind.VESPER)
+	skill_stage.volley_offset = Vector3.ZERO
+	if model == null or model.motion == null or model.motion.accessory == null:
+		return
+	skill_stage.volley_offset = model.motion.cast_point() - skill_stage.surface_point(player, 0.37)
+	for i: int in range(first, shots.size()):
+		var shot: Shot = shots[i]
+		if shot.dart_effect and shot.source_position == player:
+			shot.cast_offset = skill_stage.volley_offset
 
 
 func _throw_flask(target: Vector2) -> void:
 	super(target)
-	ranged_attack_started = true
+	ranged_attack_started = primary_windup <= 0.0
+	var model: QuaterniusHeroVisual = female_actors.get(Heroes.Kind.MIRA)
+	if model == null or model.motion == null or model.motion.accessory == null or not model.motion.accessory.is_visible_in_tree():
+		return
+	var flask: Flask = flasks.back()
+	flask.release_pose = model.motion.accessory.global_transform
+	model.motion.flask_released = true
+	model.motion.accessory.hide()
 
 
 func _queue_combat_redraw() -> void:
@@ -604,9 +669,12 @@ func _queue_combat_redraw() -> void:
 
 func _sync_presentation(delta: float = 0.0) -> void:
 	resolution.set_throne(queen != null and waterworks == null)
-	skill_marks.sync(class_effects.cues, PrototypeWorld.ground_point, WORLD_SCALE)
+	if hero == Heroes.Kind.VESPER and class_build.active_rank(Branch.SHADOW) > 0 and skill_stage.shade == null:
+		skill_stage.bind_shadow(VESPER_MODEL, HERO_CLIPS, HERO_MODEL_SCALE)
+	skill_stage.sync(self, delta, waterworks.level.route if waterworks != null else null)
+	skill_marks.sync(class_effects.cues, skill_stage.surface_point, WORLD_SCALE)
+	mira_alchemy_visuals.sync(acid_pools, flasks)
 	if waterworks != null or cradle != null:
-		mira_alchemy_visuals.sync(acid_pools)
 		_sync_actor(delta)
 		_sync_pickups_and_shots()
 		screen_effects.queue_redraw()
@@ -632,7 +700,6 @@ func _sync_presentation(delta: float = 0.0) -> void:
 		world.grove_trees.update_hero(hero_at, world.grove_terrain.restored)
 	if queen == null:
 		spore_visuals.sync(spore_traps, grove_encounters, GroveMap.NESTS[GroveEncounters.District.GARDEN].position, stage == Stage.GROVE)
-	mira_alchemy_visuals.sync(acid_pools)
 	_sync_actor(delta)
 	_sync_enemies(delta)
 	_sync_pickups_and_shots()
@@ -640,8 +707,9 @@ func _sync_presentation(delta: float = 0.0) -> void:
 
 
 func _sync_actor(delta: float) -> void:
-	var next_position: Vector3 = PrototypeWorld.ground_point(player)
+	var next_position: Vector3 = skill_stage.surface_point(player)
 	var displacement: Vector3 = next_position - actor.position
+	displacement.y = 0.0
 	var moving: bool = displacement.length_squared() > 0.00001
 	actor.position = next_position
 	wayfarer.position = next_position
@@ -649,27 +717,44 @@ func _sync_actor(delta: float) -> void:
 		wayfarer.position.y += WayfarerSigil.grove_lift(player, ALTAR, GroveMap.BRIDGES)
 	wayfarer.visible = run_started and hp > 0.0
 	var using_garruk: bool = hero == Heroes.Kind.GARRUK
-	var swing_started: bool = using_garruk and delta > 0.0 and is_equal_approx(slash_time, SLASH_DURATION)
-	var smooth_turn: bool = moving and delta > 0.0
+	var using_witness: bool = hero >= Heroes.Kind.LON
+	var swing_started: bool = using_garruk and visual_serial != primary_serial and primary_windup > 0.0
+	if visual_serial != primary_serial:
+		ranged_attack_started = not using_garruk and primary_windup > 0.0
+		visual_serial = primary_serial
+	var smooth_turn: bool = delta > 0.0 and displacement.length_squared() < 1.0
 	var pace: float = displacement.length() / (delta * hero_data.speed * WORLD_SCALE) if moving and delta > 0.0 else 1.0
 	ranged_visual_turn_left = maxf(0.0, ranged_visual_turn_left - delta)
 	if ranged_attack_started:
 		ranged_visual_aim = aim
-		ranged_visual_turn_left = 0.14
+		ranged_visual_turn_left = 0.23 if hero == Heroes.Kind.MIRA else 0.17
+		if using_witness:
+			ranged_visual_turn_left = _release_time() + 0.13
 	garruk_slash_turn_left = maxf(0.0, garruk_slash_turn_left - delta)
 	if using_garruk and slash_time > 0.0:
 		garruk_slash_turn_left = slash_time + maxf(0.0, GARRUK_HALF_TURN_TIME - SLASH_DURATION)
 	var female_model: QuaterniusHeroVisual
-	if not using_garruk:
+	if using_witness:
+		_sync_witness(delta, moving, pace)
+	elif not using_garruk:
 		female_model = _female_visual(hero)
+	if witness_actor != null:
+		witness_actor.visible = using_witness
+	if lynx != null:
+		lynx.visible = hero == Heroes.Kind.LON
 	garruk_actor.visible = using_garruk
-	placeholder_actor.visible = not using_garruk and female_model == null
+	placeholder_actor.visible = not using_witness and not using_garruk and female_model == null
 	for visual: QuaterniusHeroVisual in female_actors.values():
 		if visual != null:
 			visual.visible = visual == female_model
 	var facing: Vector2 = aim
 	if dash_time > 0.0:
 		facing = dash_direction
+		if hero == Heroes.Kind.LON and witness.quarry != null:
+			facing = player.direction_to(witness.quarry.pos)
+	elif primary_windup > 0.0:
+		facing = aim
+		ranged_visual_aim = aim
 	elif using_garruk and garruk_slash_turn_left > 0.0:
 		facing = slash_aim
 	elif not using_garruk and ranged_visual_turn_left > 0.0:
@@ -677,18 +762,47 @@ func _sync_actor(delta: float) -> void:
 	elif moving:
 		facing = Vector2(displacement.x, displacement.z)
 	if using_garruk:
-		garruk_actor.sync_pose(moving, slash_time > 0.0, dash_time > 0.0, stage == Stage.LOST, pace, swing_started)
+		if garruk_actor.motion != null:
+			garruk_actor.motion.technique = class_build.active_rank(Branch.HOOK) > 0
+			garruk_actor.motion.guard = class_effects.charge / _stance_threshold()
+			garruk_actor.motion.accent = class_build.active_rank(Branch.RIFT) > 0
+		garruk_actor.sync_pose(moving, primary_windup > 0.0 or slash_time > 0.0, dash_time > 0.0, stage == Stage.LOST, pace, swing_started)
 	elif female_model != null:
+		if female_model.motion != null:
+			female_model.motion.technique = class_build.active_rank(Branch.FEATHER) > 0 if hero == Heroes.Kind.VESPER else class_build.active_rank(Branch.RETORT) > 0
+			female_model.motion.accent = primary_serial % 2 == 1
 		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST, pace)
-	else:
+	elif not using_witness:
 		actor_body.material_override = world.material_for(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
 	var target_yaw: float = atan2(-facing.x, -facing.y)
 	if smooth_turn and dash_time <= 0.0:
-		var turn_speed: float = GARRUK_TURN_SPEED if using_garruk else 24.0
+		var turn_speed: float = GARRUK_TURN_SPEED if using_garruk else 18.0
+		if slash_time > 0.0 or ranged_visual_turn_left > 0.0:
+			turn_speed = 32.0
 		actor.rotation.y = rotate_toward(actor.rotation.y, target_yaw, turn_speed * delta)
 	else:
 		actor.rotation.y = target_yaw
 	ranged_attack_started = false
+
+
+func _sync_witness(delta: float, moving: bool, pace: float) -> void:
+	if witness_actor == null or witness_actor.kind != hero or (witness_actor.fallen and stage != Stage.LOST):
+		if witness_actor != null:
+			witness_actor.hide()
+			witness_actor.queue_free()
+		witness_actor = WitnessVisual.new()
+		actor.add_child(witness_actor)
+		witness_actor.setup(hero)
+	witness_actor.sync_pose(moving, primary_serial, primary_windup > 0.0, dash_time > 0.0, witness.rage >= 4 or witness.charged > 0, witness.charged > 0, pace, witness.recall_left > 0.0)
+	if hero == Heroes.Kind.LON:
+		if lynx == null:
+			lynx = WitnessVisual.new()
+			world.add_child(lynx)
+			lynx.setup(hero, false, true)
+		var point: Vector2 = witness.companion if witness.companion.is_finite() else witness.heel(self)
+		lynx.sync_pet(skill_stage.surface_point(point), witness.animal_facing, witness.stride, witness.bite_left, delta)
+	elif hero == Heroes.Kind.ASSASSIN and (witness.echo_left > 0.0 or witness_actor.echo.visible):
+		witness_actor.sync_echo(skill_stage.surface_point(witness.echo_origin), witness.echo_direction, witness.echo_left, witness.echo_strike)
 
 
 func _female_visual(kind: Heroes.Kind) -> QuaterniusHeroVisual:
@@ -717,38 +831,31 @@ func _sync_enemies(delta: float) -> void:
 	_release_enemy_models()
 	if sylvaria != null and (queen == null or stage == Stage.THRONE_EXIT) and sylvaria.visible:
 		sylvaria.reset()
-	for healer: SylvariaHealerVisual in throne_healer_models:
-		healer.hide()
 	var healer_index: int = 0
-	_resize_pool(enemy_visuals, enemies.size())
-	for barrel: Node3D in world.barrel_models.values():
-		barrel.hide()
-	for barrel: Node3D in world.root_models.values():
-		barrel.hide()
-	for index: int in enemies.size():
-		var enemy: Enemy = enemies[index]
-		var visual: MeshInstance3D = enemy_visuals[index]
+	var visible_props: Dictionary[Vector2, bool] = {}
+	var fallback_count: int = 0
+	for enemy: Enemy in enemies:
 		if enemy.kind == Foe.BARREL and world.barrel_models.has(enemy.pos):
-			world.barrel_models[enemy.pos].show()
-			visual.hide()
+			visible_props[enemy.pos] = true
 			continue
 		if enemy.kind == Foe.ROOT and world.root_models.has(enemy.pos):
-			world.root_models[enemy.pos].show()
-			visual.hide()
+			visible_props[enemy.pos] = true
 			continue
 		if enemy.kind == Foe.QUEEN:
 			_sync_sylvaria(enemy, delta)
-			visual.hide()
 			continue
 		if enemy.kind == Foe.HEALER:
 			_sync_throne_healer(enemy, healer_index, delta)
 			healer_index += 1
-			visual.hide()
 			continue
 		var pack_guard: bool = enemy.kind == Foe.CRAWLER and _crawler_in_pack(enemy)
 		if _sync_enemy_model(enemy, pack_guard):
-			visual.hide()
 			continue
+		if fallback_count == enemy_visuals.size():
+			_resize_pool(enemy_visuals, fallback_count + 1)
+		var visual: MeshInstance3D = enemy_visuals[fallback_count]
+		visual.show()
+		fallback_count += 1
 		var diameter: float = enemy.radius * WORLD_SCALE * 2.0
 		var is_prop: bool = enemy.kind in [Foe.BARREL, Foe.ROOT]
 		var height: float = diameter * (0.84 if is_prop else 1.34)
@@ -765,6 +872,14 @@ func _sync_enemies(delta: float) -> void:
 			color = Color("#9e9ddd")
 		visual.material_override = world.material_for(color)
 		visual.material_overlay = crawler_pack_overlay if pack_guard else _hit_overlay(enemy.flash)
+	for index: int in range(fallback_count, enemy_visuals.size()):
+		enemy_visuals[index].hide()
+	for index: int in range(healer_index, throne_healer_models.size()):
+		throne_healer_models[index].hide()
+	for spot: Vector2 in world.barrel_models:
+		world.barrel_models[spot].visible = visible_props.has(spot)
+	for spot: Vector2 in world.root_models:
+		world.root_models[spot].visible = visible_props.has(spot)
 
 
 func _sync_sylvaria(enemy: Enemy, delta: float) -> void:
@@ -912,34 +1027,55 @@ func _sync_pickups_and_shots() -> void:
 	for index: int in gems.size():
 		var gem: Gem = gems[index]
 		var visual: MeshInstance3D = gem_visuals[index]
-		visual.mesh = world.gem_mesh
-		visual.position = PrototypeWorld.ground_point(gem.pos, 0.19)
-		visual.scale = Vector3(0.18, 0.26, 0.18)
-		visual.material_override = world.material_for(Color("#79dda5") if gem.healing > 0.0 else Color("#70cad9"))
+		visual.mesh = preload("res://art/environment/pickups/rosebud.res") if gem.healing > 0.0 else preload("res://art/environment/pickups/shard.res")
+		visual.position = skill_stage.surface_point(gem.pos, 0.19)
+		visual.scale = Vector3.ONE * (0.39 if gem.healing > 0.0 else 0.34)
+		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_resize_pool(shot_visuals, shots.size())
 	for index: int in shots.size():
 		var shot: Shot = shots[index]
 		var visual: MeshInstance3D = shot_visuals[index]
+		visual.position = skill_stage.surface_point(shot.pos, 0.39 if shot.queen_thorn else 0.37)
 		if shot.dart_effect:
-			visual.hide()
+			if shot.art == Art.SHADE and shot.age < 0.06 and shot.cast_offset.is_zero_approx() and shot.source_position == class_effects.dash_origin:
+				var echo: QuaterniusHeroVisual = skill_stage.shade
+				if echo != null and echo.visible and echo.motion != null and echo.motion.accessory != null:
+					shot.cast_offset = echo.motion.cast_point() - skill_stage.surface_point(shot.source_position, 0.37)
+			visual.position += SkillStage.dart_offset(shot, shot.pos)
+			visual.mesh = preload("res://art/heroes/vesper/shadow-feather.res")
+			visual.material_override = skill_stage.feathers[SkillStage.projectile_style(shot)]
+			visual.rotation = Vector3(PI * 0.5, atan2(shot.velocity.x, shot.velocity.y), 0.0)
+			visual.rotate_object_local(Vector3.UP, 0.24 * sin(shot.age * 27.0))
+			visual.scale = Vector3.ONE * (0.42 if shot.critical else 0.33)
+			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
+		if shot.art in [Art.GLASS, Art.VOLLEY, Art.RAM, Art.SEAL]:
+			var form: SkillStage.Forms.Form = SkillStage.Form.QUARTZ
+			if shot.art == Art.VOLLEY:
+				form = SkillStage.Form.THORN
+			elif shot.art != Art.GLASS:
+				form = SkillStage.Form.CRESCENT
+			visual.mesh = skill_stage.models[form]
+			visual.material_override = null
+			visual.rotation = Vector3(shot.age * 8.0, -shot.velocity.angle() + PI * 0.5, 0.24)
+			visual.scale = Vector3.ONE * (0.32 if form == SkillStage.Form.THORN else 0.45)
+			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			continue
 		if shot.queen_thorn:
 			if queen_thorn_mesh == null:
 				queen_thorn_mesh = SylvariaVisual.thorn_mesh()
 				queen_thorn_material.shader = SYLVARIA_THORN
 			visual.mesh = queen_thorn_mesh
-			visual.position = PrototypeWorld.ground_point(shot.pos, 0.39)
 			visual.scale = Vector3.ONE
-			visual.rotation.y = atan2(shot.velocity.x, shot.velocity.y)
+			visual.rotation = Vector3(0.0, atan2(shot.velocity.x, shot.velocity.y), 0.0)
 			visual.material_override = queen_thorn_material
 			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			continue
 		visual.mesh = world.gem_mesh
-		visual.position = PrototypeWorld.ground_point(shot.pos, 0.37)
 		visual.scale = Vector3(0.16, 0.16, 0.26) if shot.hostile else Vector3(0.09, 0.08, 0.30)
 		if shot.hostile and shot.source == SHOOTER_HIT_SOURCE:
 			visual.scale = Vector3(0.08, 0.09, 0.40)
-		visual.rotation.y = atan2(-shot.velocity.x, -shot.velocity.y)
+		visual.rotation = Vector3(0.0, atan2(-shot.velocity.x, -shot.velocity.y), 0.0)
 		visual.material_override = world.material_for(DANGER if shot.hostile else hero_data.color)
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
@@ -971,9 +1107,11 @@ func _draw_projected_combat() -> void:
 		_ring(seal_position, 24.0, GOLD, 3.0)
 	if slash_time > 0.0:
 		AttackEffects.draw_glaive(screen_effects, slash_origin, slash_aim, slash_radius, slash_angle, slash_time / SLASH_DURATION, _project_position)
-	if dash_time > 0.0:
-		AttackEffects.draw_dash(screen_effects, class_effects.dash_origin, player, clampf(dash_time / 0.19, 0.0, 1.0), hero_data.color, hero == Heroes.Kind.GARRUK, _project_position)
-	_draw_attack_feedback(screen_effects, _project_position, _project_dart)
+	skill_traces.casting_hand = Vector2.INF
+	if hero == Heroes.Kind.LON and witness_actor != null and witness_actor.current in [&"Strike", &"Return"]:
+		skill_traces.casting_hand = camera_3d.unproject_position(witness_actor.cast_point())
+	skill_traces.paint(screen_effects, self, floor_projection, height_projection, skill_stage)
+	attack_effects.draw_impacts(screen_effects, floor_projection, height_projection * 0.37, _project_position)
 	feedback.numbers.draw(screen_effects, camera_3d, _project_position(player), hud.minimap.get_global_rect(), hud.build_panel.get_global_rect())
 	_draw_enemy_support(screen_effects)
 	_draw_ram_feedback(screen_effects)
@@ -993,28 +1131,8 @@ func _draw_projected_combat() -> void:
 			screen_effects.draw_circle(marker, 9.0, INK, true, -1.0, true)
 			screen_effects.draw_line(marker - Vector2(5, 0), marker + Vector2(5, 0), MINT, 3.0, true)
 			screen_effects.draw_line(marker - Vector2(0, 5), marker + Vector2(0, 5), MINT, 3.0, true)
-		if enemy.windup <= 0.0:
-			continue
-		if enemy.kind == Foe.GOLEM:
-			var strength: float = 1.0 - enemy.windup / GOLEM_WINDUP
-			_draw_golem_sector(screen_effects, enemy.pos, enemy.attack_direction, 0.46 + strength * 0.54)
-		elif enemy.kind == Foe.SHOOTER:
-			var strength: float = 1.0 - enemy.windup / SHOOTER_WINDUP
-			var endpoint: Vector2 = enemy.pos + enemy.attack_direction * SHOOTER_RANGE
-			screen_effects.draw_line(_project_position(enemy.pos), _project_position(endpoint), Color(DANGER, 0.54 + strength * 0.38), 1.5 + strength * 2.0, true)
-		elif enemy.kind == Foe.ROGACH:
-			_draw_rogach_lane(screen_effects, enemy)
 	if sweep_flash > 0.0:
 		_draw_golem_sector(screen_effects, sweep_pos, sweep_direction, sweep_flash / GOLEM_IMPACT_TIME)
-	for index: int in run_skills.ranks[RunSkills.Kind.ORBIT]:
-		screen_effects.draw_circle(_project_position(_orbit_point(index)), 4.0, GOLD)
-	if combat_stats.sword_radius > 0.0:
-		for index: int in 2:
-			var direction: Vector2 = _sword_direction(index)
-			var tip: Vector2 = _sword_origin() + direction * _sword_radius()
-			screen_effects.draw_line(_project_position(tip - direction * 14.0), _project_position(tip + direction * 18.0), SWORD_EDGE, 4.0, true)
-	if mine_left > 0.0:
-		_ring(mine_pos, 27.0, MINT, 2.5)
 	if stage == Stage.THRONE:
 		if queen != null and queen_intro_left <= 0.0:
 			_draw_queen_health(screen_effects, Vector2(432.0, 92.0))

@@ -111,7 +111,7 @@ static func description(kind: Kind, rank: int) -> String:
 	var text: String
 	match kind:
 		Kind.VOLLEY:
-			text = "Следующая атака после рывка выпускает три шипа вдоль его направления."
+			text = "Первая атака после рывка выпускает ещё три шипа в направлении прицела."
 			if rank == 2:
 				text += " Каждый пробивает первого врага."
 		Kind.MIRROR:

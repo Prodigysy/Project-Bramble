@@ -94,7 +94,6 @@ const INK := Color("#101520")
 const GOLD := Color("#efc67a")
 const MINT := Color("#68e0b9")
 const DANGER := Color("#ff365f")
-const SWORD_EDGE: Color = Color("#edf2ef")
 const WARD := Color("#b7a1ef")
 const HUD = preload("res://game/hud.gd")
 const MiraPrologue = preload("res://game/mira_prologue.gd")
@@ -114,6 +113,9 @@ const SporeTraps = preload("res://game/spore_traps.gd")
 const GameAudio = preload("res://game/game_audio.gd")
 const ClassBuild = preload("res://game/class_build.gd")
 const ClassEffects = preload("res://game/class_effects.gd")
+const WitnessCombat = preload("res://game/witness_combat.gd")
+const Art = ClassEffects.Art
+const Seed = ClassEffects.Seed
 const Branch = ClassBuild.Branch
 const Fusion = ClassBuild.Fusion
 const PICKUP_RANGE := 92.0
@@ -138,6 +140,7 @@ class Enemy:
 	var bite_sequence: int = 0
 	var guard_source_left: float = 0.0
 	var guard_source_position: Vector2 = Vector2.ZERO
+	var pack_allies: Array[int] = []
 	var greenhouse_emergence_left: float = 0.0
 	var heal_pulse_left: float = 0.0
 	var heal_appear_left: float = 0.0
@@ -155,6 +158,8 @@ class Enemy:
 	var residue: float = 0.0
 	var residue_left: float = 0.0
 	var residue_tick: float = 0.0
+	var sludge_contact: float = -1.0
+	var retort_contact: float = -1.0
 	var protected_by: Enemy
 	var district := -1
 	var district_objective := false
@@ -191,9 +196,18 @@ class Shot:
 	var life: float
 	var power: float
 	var hostile: bool
+	var art: ClassEffects.Art = Art.DEFAULT
+	var path: PackedVector2Array = []
+	var curve_target: Enemy
+	var curve_end: Vector2
+	var curve_bend: Vector2
+	var curve_duration: float = 0.0
+	var ignore_until: float = 0.0
+	var loop_target: Enemy
 	var class_center: bool = false
 	var class_edge: float = 0.0
 	var dart_effect: bool = false
+	var cast_offset: Vector3 = Vector3.ZERO
 	var queen_thorn: bool = false
 	var critical: bool = false
 	var bonus_pierces: int = 0
@@ -230,6 +244,7 @@ class Gem:
 class Flask:
 	var origin: Vector2
 	var target: Vector2
+	var release_pose: Transform3D = Transform3D.IDENTITY
 	var duration: float
 	var age: float = 0.0
 
@@ -253,6 +268,7 @@ class AcidPool:
 	var max_radius: float = 0.0
 	var strength: float = 0.0
 	var quarantine_ready: bool = true
+	var strip_primed: bool = false
 
 	func _init(origin: Vector2, size: float, duration: float, damage_per_tick: float) -> void:
 		pos = origin
@@ -300,6 +316,8 @@ var dash_cooldown := 0.0
 var dash_time := 0.0
 var invulnerable := 0.0
 var fire_cooldown := 0.0
+var primary_windup: float = 0.0
+var primary_serial: int = 0
 var spawn_cooldown := 0.0
 var wave_index := 0
 var sweep_pos := Vector2.ZERO
@@ -310,6 +328,7 @@ var level := 1
 var drill_rank: int = 0
 var class_build: ClassBuild = ClassBuild.new()
 var class_effects: ClassEffects = ClassEffects.new()
+var witness: WitnessCombat = WitnessCombat.new()
 var combat_stats: Heroes.Stats = Heroes.Stats.new()
 var branch_offers: Array[ClassBuild.Branch] = []
 var common_offers: Array[RunSkills.Kind] = []
@@ -324,7 +343,6 @@ var hero_selection_from_refuge: bool = false
 var hero_choices: Array[Heroes.Kind] = []
 var skill_damage: Dictionary[String, float] = {}
 var volley_pending: bool = false
-var volley_direction: Vector2 = Vector2.RIGHT
 var amber_target: Enemy
 var amber_hits: int = 0
 var dash_mark_target: Enemy
@@ -747,7 +765,7 @@ func _choose(index: int) -> void:
 			if not class_build.add_rank(hero, branch_offers[index]):
 				return
 			if class_build.fusion != Fusion.NONE:
-				_reset_class_effects()
+				_activate_fusion()
 				_announce("Мутация · " + ClassBuild.fusion_name(class_build.fusion))
 		elif index == branch_offers.size() + common_offers.size():
 			drill_rank += 1
@@ -831,6 +849,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if stage == Stage.THRONE_EXIT:
 		_update_player(delta)
+		_update_class_effects(delta)
 		banner_time = maxf(0.0, banner_time - delta)
 		_refresh_hud()
 		return
@@ -900,6 +919,8 @@ func _update_player(delta: float) -> void:
 			var target: Enemy = _visible_target()
 			if target != null and target.pos != player:
 				dash_aim = player.direction_to(target.pos)
+				if hero == Heroes.Kind.LON:
+					dash_aim = -dash_aim
 		_start_dash(dash_aim)
 	touch_dash = false
 	var gale: float = RunSkills.GALE_BONUS if run_skills.ranks[RunSkills.Kind.GALE] > 0 and run_skills.gale_left > 0.0 else 0.0
@@ -930,6 +951,8 @@ func _update_player(delta: float) -> void:
 		_finish_class_dash()
 	if hero == Heroes.Kind.GARRUK:
 		_update_stance(delta, axis)
+	elif hero >= Heroes.Kind.LON:
+		witness.tick(self, delta)
 	if dash_time > 0.0:
 		var breakthrough_ready: bool = breakthrough_rank > 0 and _crossed_breakthrough_targets(previous)
 		if hero == Heroes.Kind.GARRUK:
@@ -938,21 +961,37 @@ func _update_player(delta: float) -> void:
 			_trigger_breakthrough()
 	_update_camera()
 	fire_cooldown -= delta
-	if stage in [Stage.WON, Stage.THRONE_EXIT] or queen_intro_left > 0.0:
+	if stage in [Stage.WON, Stage.THRONE_EXIT] or queen_intro_left > 0.0 or dash_time > 0.0:
+		primary_windup = 0.0
 		return
 	var attack_position: Vector2 = mouse_position
 	if aiming_automatically:
 		var target_range: float = 400.0 if hero == Heroes.Kind.MIRA else INF
 		var target: Enemy = _visible_target(target_range)
 		if target == null:
+			primary_windup = 0.0
 			if fire_cooldown <= 0.0 and hero == Heroes.Kind.MIRA:
 				fire_cooldown = 0.10
 			return
 		attack_position = target.pos
+		if hero >= Heroes.Kind.LON and primary_windup <= 0.0 and player.distance_to(target.pos) > witness.reach(self) + target.radius:
+			return
+		if hero == Heroes.Kind.GARRUK and primary_windup <= 0.0:
+			var reach: float = combat_stats.radius + target.radius + (20.0 if class_build.active_rank(Branch.HOOK) >= 2 else 0.0)
+			if player.distance_squared_to(target.pos) > reach * reach and not (class_build.fusion == Fusion.IRON_GRIP and _stance_ready()):
+				return
 		if attack_position != player:
 			aim = player.direction_to(attack_position)
 	if fire_cooldown > 0.0:
 		return
+	if primary_windup <= 0.0:
+		primary_windup = _release_time()
+		primary_serial += 1
+		return
+	if primary_windup > delta + 0.00001:
+		primary_windup -= delta
+		return
+	var release: float = _release_time()
 	match hero:
 		Heroes.Kind.VESPER:
 			_fire_darts()
@@ -960,6 +999,26 @@ func _update_player(delta: float) -> void:
 			_swing()
 		Heroes.Kind.MIRA:
 			_throw_flask(attack_position)
+		Heroes.Kind.LON, Heroes.Kind.SWORDSMAN, Heroes.Kind.ASSASSIN:
+			witness.attack(self)
+	primary_windup = 0.0
+	fire_cooldown = maxf(0.0, fire_cooldown - release)
+
+
+func _release_time() -> float:
+	match hero:
+		Heroes.Kind.GARRUK:
+			return 0.10
+		Heroes.Kind.MIRA:
+			return 0.13333333
+		Heroes.Kind.LON:
+			return 0.20
+		Heroes.Kind.SWORDSMAN:
+			return 0.10 if witness.charged > 0 else 0.16666667
+		Heroes.Kind.ASSASSIN:
+			return 0.13333333
+		_:
+			return 0.08333333
 
 
 func _visible_target(max_distance: float = INF) -> Enemy:
@@ -980,7 +1039,19 @@ func _visible_target(max_distance: float = INF) -> Enemy:
 
 
 func _move_across_field(origin: Vector2, target: Vector2, _delta: float) -> Vector2:
-	return GroveMap.walk(origin, target, PLAYER_RADIUS, grove_navigation.circles, grove_walls)
+	return grove_navigation.walk(origin, target, PLAYER_RADIUS)
+
+
+func _companion_walk(origin: Vector2, target: Vector2) -> Vector2:
+	if stage not in [Stage.THRONE, Stage.THRONE_EXIT]:
+		return grove_navigation.walk(origin, target, PLAYER_RADIUS)
+	var point: Vector2 = CENTER + (target - CENTER).limit_length(THRONE_RADIUS - PLAYER_RADIUS)
+	for index: int in pillars.size():
+		var offset: Vector2 = point - pillars[index]
+		if pillar_hp[index] > 0 and offset.length_squared() < 36.0 * 36.0:
+			var away: Vector2 = offset.normalized() if not offset.is_zero_approx() else Vector2.DOWN
+			point = pillars[index] + away * 36.0
+	return point
 
 
 @abstract func _project_position(point: Vector2) -> Vector2
@@ -996,13 +1067,13 @@ func _target_distance(enemy: Enemy) -> float:
 
 
 func _start_dash(direction: Vector2) -> void:
+	primary_windup = 0.0
 	dash_direction = direction
 	dash_time = 0.23 if hero == Heroes.Kind.VESPER else 0.20
 	dash_cooldown = combat_stats.dash
 	breakthrough_rank = run_skills.ranks[RunSkills.Kind.BREAKTHROUGH]
 	breakthrough_contacts.clear()
 	volley_pending = run_skills.ranks[RunSkills.Kind.VOLLEY] > 0
-	volley_direction = direction
 	_start_class_dash()
 	if run_skills.ranks[RunSkills.Kind.MINE] > 0:
 		mine_pos = player
@@ -1012,6 +1083,8 @@ func _start_dash(direction: Vector2) -> void:
 		ram_healed = false
 	elif hero == Heroes.Kind.MIRA:
 		_mira_dash()
+	elif hero >= Heroes.Kind.LON:
+		witness.dash(self)
 
 
 func _fire_darts() -> void:
@@ -1019,18 +1092,38 @@ func _fire_darts() -> void:
 	_fire_thorn_volley()
 	var feather: int = class_build.active_rank(Branch.FEATHER)
 	var mutation: ClassBuild.Fusion = class_build.fusion
-	var count: int = 5 if feather == 3 else (3 if feather > 0 or mutation in [Fusion.CROSSFIRE, Fusion.FLANKS] else 1)
+	var count: int = 5 if feather == 3 else (3 if feather > 0 else 1)
+	var claimed: Array[Enemy] = []
+	var converge: Enemy
+	if feather >= 2:
+		var main: Enemy = _fan_target(aim, claimed, 0.12)
+		if main != null:
+			claimed.append(main)
+			if feather == 3 and _fan_target(aim, claimed, 0.91) == null:
+				converge = main
+	if feather > 0:
+		class_effects.pulse(Art.FEATHER, player, player + aim * 72.0, count, 0.24)
 	if feather > 0:
 		_branch_cue(Branch.FEATHER, player, player + aim, 58.0)
 	var spread: float = 0.27 if feather >= 2 else 0.18
 	for index: int in count:
 		var deviation: float = (index - (count - 1) * 0.5) * spread
 		var center: bool = index * 2 == count - 1
+		if converge != null and (index == 0 or index == count - 1):
+			_arc_dart(player, converge, null, combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR * 0.47, Branch.FEATHER, null, signf(deviation))
+			continue
 		var critical: bool = rng.randf() * 100.0 < float(combat_stats.crit)
 		var damage: float = combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR * (1.0 if center else 0.66)
 		if critical:
 			damage *= combat_stats.crit_multiplier
-		var shot: Shot = Shot.new(player, aim.rotated(deviation) * 650.0, 1.35, damage, false)
+		var direction: Vector2 = aim.rotated(deviation)
+		if not center and feather >= 2:
+			var target: Enemy = _fan_target(direction, claimed, 0.33)
+			if target != null:
+				direction = player.direction_to(target.pos)
+				claimed.append(target)
+		var shot: Shot = Shot.new(player, direction * 650.0, 1.35, damage, false)
+		shot.art = Art.FEATHER if not center else Art.DEFAULT
 		shot.dart_effect = true
 		shot.critical = critical
 		shot.class_center = center
@@ -1044,9 +1137,55 @@ func _fire_darts() -> void:
 		_fire_shadow()
 
 
+func _fan_target(direction: Vector2, claimed: Array[Enemy], arc: float) -> Enemy:
+	var best: float = INF
+	var result: Enemy
+	var threshold: float = cos(arc)
+	for enemy: Enemy in enemies:
+		if enemy in claimed or not _class_hittable(enemy):
+			continue
+		var offset: Vector2 = enemy.pos - player
+		if offset.length_squared() > 425.0 * 425.0:
+			continue
+		var alignment: float = direction.dot(offset.normalized())
+		if alignment < threshold:
+			continue
+		var score: float = offset.length() + (1.0 - alignment) * 1700.0
+		if score < best:
+			best = score
+			result = enemy
+	return result
+
+
+func _advance_shadow() -> void:
+	if class_effects.shadow_left <= 0.0 or class_effects.shadow_next > 0.0 or class_effects.shadow_shots <= 0:
+		return
+	var origin: Vector2 = class_effects.dash_origin
+	var target: Enemy = _nearest_class_target(origin, 347.0, null)
+	if target == null:
+		class_effects.shadow_next = 0.12
+		return
+	var direction: Vector2 = origin.direction_to(target.pos)
+	if direction.is_zero_approx():
+		direction = aim
+	class_effects.shadow_shots -= 1
+	class_effects.shadow_next = 0.62
+	_cast_shadow(direction)
+	var empowered: bool = class_build.active_rank(Branch.SHADOW) == 3
+	var power: float = combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR * (1.58 if empowered else 0.98)
+	_launch_class_dart(origin, direction, power, Branch.SHADOW, 1 if empowered else 0)
+
+
+func _cast_shadow(direction: Vector2) -> void:
+	_branch_cue(Branch.SHADOW, class_effects.dash_origin, class_effects.dash_origin + direction * 68.0, 20.0)
+	class_effects.shadow_aim = direction
+	class_effects.shadow_cast += 1
+	var origin: Vector2 = class_effects.dash_origin
+	class_effects.pulse(Art.SHADE, origin, origin + direction * 58.0, 22.0, 0.31)
+
+
 func _fire_shadow() -> void:
 	var point: Vector2 = class_effects.dash_origin
-	var opposite: Vector2 = point.direction_to(player + aim * 210.0)
 	var power: float = combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
 	match class_build.fusion:
 		Fusion.EXECUTION:
@@ -1057,23 +1196,30 @@ func _fire_shadow() -> void:
 			class_effects.cues.fusion(Fusion.CROSSFIRE, point, convergence, 52.0, 0.0, player)
 			var from_shadow: Vector2 = point.direction_to(convergence)
 			var from_player: Vector2 = player.direction_to(convergence)
+			_cast_shadow(from_shadow)
 			for lane: int in range(-1, 2):
 				_launch_class_dart(point, from_shadow.rotated(0.13 * lane), power * 0.90, Branch.SHADOW)
 				_launch_class_dart(player, from_player.rotated(0.13 * lane), power * 0.60, Branch.SHADOW)
 		Fusion.CORRIDOR:
 			class_effects.cues.fusion(Fusion.CORRIDOR, point, player, 23.0)
-			class_effects.arm(point, player, 23.0, power * 2.5, _class_source(Branch.SHADOW))
+			_cast_shadow(point.direction_to(player))
+			class_effects.arm(point, player, 23.0, power * 2.5, _class_source(Branch.SHADOW), 0.10, 0.0, 0.0, Art.SHADE)
 			_launch_class_dart(point, point.direction_to(player), power * 1.1, Branch.SHADOW, 2)
 		Fusion.SEAM:
-			class_effects.cues.fusion(Fusion.SEAM, point, player, 28.0)
-			class_effects.arm(point, player, 28.0, power * 2.8, _class_source(Branch.PINS), 0.10, 0.0, 0.45)
-			class_effects.anchors.clear()
-		_:
-			var rank: int = class_build.active_rank(Branch.SHADOW)
-			_branch_cue(Branch.SHADOW, point, point + opposite * 68.0, 20.0)
-			for lane: int in rank:
-				var offset: float = (lane - (rank - 1) * 0.5) * 0.16
-				_launch_class_dart(point, opposite.rotated(offset), power * 0.90, Branch.SHADOW)
+			_cast_shadow(point.direction_to(player))
+			var seam: ClassEffects.Field = class_effects.arm(point, player, 28.0, power * 3.10, _class_source(Branch.PINS), 0.10, 0.0, 0.45, Art.PINS)
+			seam.once = true
+			var target: Enemy = _nearest_class_target(player, 315.0, null)
+			class_effects.cues.fusion(Fusion.SEAM, point, player, 28.0, 0.0, target.pos if target != null else Vector2.INF)
+			if target != null:
+				for origin: Vector2 in [player, point]:
+					var link: ClassEffects.Field = class_effects.arm(origin, target.pos, 23.0, power * 2.5, _class_source(Branch.PINS), 0.18, 0.0, 0.45, Art.PINS)
+					link.struck = seam.struck
+					link.once = true
+			for pin: ClassEffects.Anchor in class_effects.anchors:
+				if not pin.point.is_equal_approx(pin.end):
+					class_effects.anchors.erase(pin)
+					break
 	class_effects.shadow_ready = false
 
 
@@ -1082,6 +1228,7 @@ func _launch_class_dart(origin: Vector2, direction: Vector2, power: float, branc
 		return
 	var dart: Shot = Shot.new(origin, direction * 730.0, 0.49, power, false)
 	dart.dart_effect = hero == Heroes.Kind.VESPER
+	dart.art = Art.SHADE if branch == Branch.SHADOW else (Art.RAM if branch == Branch.RAM else Art.AMBER)
 	dart.secondary = true
 	dart.bonus_pierces = pierce
 	dart.damage_skill = _class_source(branch)
@@ -1120,11 +1267,11 @@ func _nearest_class_target(point: Vector2, reach: float, except: Enemy) -> Enemy
 	return nearest
 
 
-func _amber_mark(enemy: Enemy, needed: int, allow_release: bool = true) -> bool:
+func _amber_mark(enemy: Enemy, needed: int) -> bool:
 	if amber_target != enemy:
 		amber_target = enemy
 		amber_hits = 0
-	elif amber_hits >= needed and allow_release:
+	elif amber_hits >= needed:
 		amber_target = null
 		amber_hits = 0
 		return true
@@ -1145,63 +1292,63 @@ func _class_dart_hit(shot: Shot, enemy: Enemy) -> float:
 	var rank: int = class_build.active_rank(Branch.AMBER)
 	var mutation: ClassBuild.Fusion = class_build.fusion
 	var direction: Vector2 = shot.velocity.normalized()
-	if rank > 0 and _amber_mark(enemy, 3 if rank == 1 else 2):
+	var released: bool = rank > 0 and _amber_mark(enemy, 3 if rank == 1 else 2)
+	var bonus: float = 0.0
+	if released:
 		_branch_cue(Branch.AMBER, enemy.pos, enemy.pos + direction, 49.0)
-		var crit: float = power * (2.30 if rank == 3 else 1.85)
-		return maxf(0.0, crit - shot.power)
-	match mutation:
-		Fusion.NEEDLES:
-			if _amber_mark(enemy, 2):
+		bonus = maxf(0.0, power * (2.55 if rank == 3 else 1.85) - shot.power)
+		class_effects.pulse(Art.AMBER, enemy.pos, enemy.pos, 51.0, 0.42)
+		if rank == 3:
+			class_effects.arm(enemy.pos, enemy.pos, 67.0, power * 1.09, _class_source(Branch.AMBER), 0.21, 0.0, 0.0, Art.AMBER)
+		match mutation:
+			Fusion.NEEDLES:
 				class_effects.cues.fusion(Fusion.NEEDLES, enemy.pos, enemy.pos + direction, 113.0)
 				for lane: int in range(-2, 3):
 					_launch_class_dart(enemy.pos + direction * (enemy.radius + 6.0), direction.rotated(lane * 0.18), power * 0.90, Branch.AMBER, 2)
-				return power * 0.90
+			Fusion.EXECUTION:
+				if class_effects.shadow_ready and dash_time <= 0.0 and (dash_mark_target == enemy or dash_mark_target == null or not _class_hittable(dash_mark_target)):
+					var origin: Vector2 = class_effects.dash_origin
+					class_effects.cues.fusion(Fusion.EXECUTION, origin, enemy.pos, 40.0)
+					_cast_shadow(origin.direction_to(enemy.pos))
+					_arc_dart(origin, enemy, null, power * 2.95, Branch.SHADOW)
+					class_effects.shadow_ready = false
+			Fusion.ANCHOR:
+				class_effects.cues.fusion(Fusion.ANCHOR, enemy.pos, enemy.pos + direction, 82.0)
+				class_effects.arm(enemy.pos, enemy.pos, 82.0, power * 1.65, _class_source(Branch.PINS), 0.08, 0.0, 0.0, Art.PINS)
+	var ricochet: int = class_build.active_rank(Branch.RICOCHET)
+	if ricochet > 0:
+		_ricochet_dart(enemy, power, 122.0 if ricochet == 1 else 185.0, ricochet == 3, mutation == Fusion.CLOSED_LOOP and released)
+	var pins: int = class_build.active_rank(Branch.PINS)
+	if pins == 0:
+		return bonus
+	match mutation:
 		Fusion.SCREEN:
-			if not _trigger_pins(enemy.pos, shot.power, true):
+			if not _trigger_pins(enemy.pos, power, true):
 				var tangent: Vector2 = direction.orthogonal() * 74.0
 				class_effects.place(enemy.pos - tangent, enemy.pos + tangent, 3.4)
-		Fusion.EXECUTION:
-			var can_release: bool = class_effects.shadow_ready and dash_mark_target == enemy and dash_time <= 0.0
-			if _amber_mark(enemy, 2, can_release):
-				var origin: Vector2 = class_effects.dash_origin
-				class_effects.cues.fusion(Fusion.EXECUTION, origin, enemy.pos, 40.0)
-				_launch_class_dart(origin, origin.direction_to(enemy.pos), power * 2.4, Branch.SHADOW, 1)
-				class_effects.shadow_ready = false
-				return power * 0.65
-		Fusion.CLOSED_LOOP:
-			if _amber_mark(enemy, 2):
-				_ricochet_dart(enemy, power, 210.0, true)
-				return power * 0.60
-		Fusion.ANCHOR:
-			if _amber_mark(enemy, 2):
-				class_effects.cues.fusion(Fusion.ANCHOR, enemy.pos, enemy.pos + direction, 82.0)
-				class_effects.arm(enemy.pos, enemy.pos, 82.0, power * 1.65, _class_source(Branch.PINS))
-				return power * 0.65
 		Fusion.RELAY:
 			_trigger_pins(enemy.pos, power, false)
 			class_effects.place(enemy.pos, enemy.pos, 4.0)
 			var nearby: Enemy = _nearest_class_target(enemy.pos, 142.0, enemy)
 			if nearby != null:
 				class_effects.place(nearby.pos, nearby.pos, 4.0)
-	if mutation != Fusion.NONE:
-		return 0.0
-	var ricochet: int = class_build.active_rank(Branch.RICOCHET)
-	if ricochet > 0:
-		_ricochet_dart(enemy, power, 122.0 if ricochet == 1 else 185.0, ricochet == 3)
-	var pins: int = class_build.active_rank(Branch.PINS)
-	if pins > 0:
-		_trigger_pins(enemy.pos, power, false)
-		class_effects.shots_land += 1
-		if class_effects.shots_land >= (3 if pins == 1 else 2):
-			class_effects.shots_land = 0
-			class_effects.place(enemy.pos, enemy.pos, 3.0, 1.35 if pins == 3 else 1.0)
-	return 0.0
+		_:
+			_trigger_pins(enemy.pos, power, false)
+			class_effects.shots_land += 1
+			if class_effects.shots_land >= (3 if pins == 1 else 2):
+				class_effects.shots_land = 0
+				class_effects.place(enemy.pos, enemy.pos, 3.0, 1.35 if pins == 3 else 1.0)
+				if mutation == Fusion.ANCHOR:
+					class_effects.anchors.back().target_id = enemy.get_instance_id()
+	return bonus
 
 
 func _trigger_pins(point: Vector2, power: float, screen: bool) -> bool:
 	for index: int in range(class_effects.anchors.size() - 1, -1, -1):
 		var anchor: ClassEffects.Anchor = class_effects.anchors[index]
-		if not _hit_segment(point, anchor.point, anchor.end, 109.0):
+		if anchor.seed != Seed.PIN or not _hit_segment(point, anchor.point, anchor.end, 109.0):
+			continue
+		if class_build.fusion == Fusion.SEAM and anchor.point != anchor.end:
 			continue
 		class_effects.anchors.remove_at(index)
 		var source: String = _class_source(Branch.PINS)
@@ -1220,39 +1367,63 @@ func _trigger_pins(point: Vector2, power: float, screen: bool) -> bool:
 			class_effects.anchors.clear()
 		else:
 			_branch_cue(Branch.PINS, anchor.point, anchor.point, 62.0 * anchor.strength)
-			class_effects.arm(anchor.point, anchor.point, 77.0 * anchor.strength, power * 1.25, source)
+			class_effects.arm(anchor.point, anchor.point, 77.0 * anchor.strength, power * (1.48 if anchor.strength > 1.0 else 1.25), source, 0.0, 0.0, 0.0, Art.PINS)
 		return true
 	return false
 
 
-func _ricochet_dart(enemy: Enemy, power: float, reach: float, may_return: bool) -> void:
+func _arc_dart(origin: Vector2, target: Enemy, skip: Enemy, power: float, branch: ClassBuild.Branch, loop: Enemy = null, side: float = 1.0) -> void:
+	var direction: Vector2 = origin.direction_to(target.pos)
+	var distance: float = origin.distance_to(target.pos)
+	var solo: bool = distance < 1.0 and skip == null
+	var duration: float = 0.36 if solo else clampf(distance / 665.0, 0.14, 0.52)
+	var dart: Shot = Shot.new(origin, direction * 665.0, duration + 0.08, power, false)
+	dart.curve_duration = duration
+	dart.curve_target = target
+	dart.curve_end = target.pos
+	dart.curve_bend = -aim.orthogonal() * (target.radius + 48.0) if solo else direction.orthogonal() * clampf(distance * 0.24, 16.0, 54.0)
+	if branch == Branch.FEATHER:
+		dart.curve_bend = direction.orthogonal() * side * clampf(distance * 0.47, 42.0, 98.0)
+		dart.bonus_pierces = 1
+		dart.curve_duration += 0.08
+		dart.life += 0.08
+	dart.ignore_until = duration * 0.58 if solo else 0.0
+	dart.loop_target = loop
+	if skip != null:
+		dart.hits.append(skip)
+	dart.dart_effect = true
+	dart.secondary = true
+	dart.art = Art.REBOUND if branch == Branch.RICOCHET else (Art.FEATHER if branch == Branch.FEATHER else Art.SHADE)
+	dart.damage_skill = _class_source(branch)
+	shots.append(dart)
+
+
+func _ricochet_dart(enemy: Enemy, power: float, reach: float, may_return: bool, loop: bool) -> void:
 	var next: Enemy = _nearest_class_target(enemy.pos, reach, enemy)
 	if next != null or may_return:
 		var finish: Vector2 = next.pos if next != null else enemy.pos
-		if class_build.fusion == Fusion.CLOSED_LOOP:
+		if loop:
 			class_effects.cues.fusion(Fusion.CLOSED_LOOP, enemy.pos, finish, 40.0)
 		else:
 			_branch_cue(Branch.RICOCHET, enemy.pos, finish, 42.0)
-	var source: String = _class_source(Branch.RICOCHET)
 	if next != null:
-		var direction: Vector2 = enemy.pos.direction_to(next.pos)
-		_launch_class_dart(enemy.pos + direction * (enemy.radius + 7.0), direction, power * 0.85, Branch.RICOCHET)
-		if class_build.fusion == Fusion.CLOSED_LOOP:
-			class_effects.arm(next.pos, enemy.pos, 15.0, power * 0.80, source, 0.20)
+		_arc_dart(enemy.pos, next, enemy, power * 0.85, Branch.RICOCHET, enemy if loop else null)
 	elif may_return:
-		class_effects.arm(enemy.pos, enemy.pos, 40.0, power * 0.70, source, 0.16)
+		_arc_dart(enemy.pos, enemy, null, power * (1.52 if loop else 0.96), Branch.RICOCHET)
 
 
 func _start_class_dash() -> void:
 	class_effects.dash_origin = player
 	class_effects.dash_tracked = not class_build.selected.is_empty()
-	class_effects.dash_charged = _stance_ready()
+	class_effects.dash_charged = _stance_ready() or class_effects.reserve_left > 0.0
 	if hero == Heroes.Kind.VESPER:
 		class_effects.shadow_ready = false
+		class_effects.shadow_left = 0.0
 		dash_mark_target = amber_target if amber_hits >= 2 else null
 	elif hero == Heroes.Kind.GARRUK:
 		if class_build.fusion == Fusion.SIEGE_RAM and class_effects.dash_charged:
 			invulnerable = maxf(invulnerable, dash_time + 0.30)
+			class_effects.reserve_left = 0.0
 		class_effects.charge = 0.0
 
 
@@ -1260,12 +1431,22 @@ func _finish_class_dash() -> void:
 	var origin: Vector2 = class_effects.dash_origin
 	var mutation: ClassBuild.Fusion = class_build.fusion
 	match hero:
+		Heroes.Kind.ASSASSIN:
+			if mutation == Fusion.WICK:
+				class_effects.cues.fusion(Fusion.WICK, origin, player, 35.0)
+				class_effects.arm(origin, player, 35.0, combat_stats.damage * 0.5, _class_source(Branch.VENOM), 0.12, 0.0, 0.65, Art.SHADE)
 		Heroes.Kind.VESPER:
-			class_effects.shadow_ready = class_build.active_rank(Branch.SHADOW) > 0 or mutation in [Fusion.CROSSFIRE, Fusion.EXECUTION, Fusion.CORRIDOR, Fusion.SEAM]
-			class_effects.shadow_left = 4.0
+			var shadow: int = class_build.active_rank(Branch.SHADOW)
+			if shadow == 0:
+				return
+			class_effects.shadow_ready = mutation in [Fusion.CROSSFIRE, Fusion.EXECUTION, Fusion.CORRIDOR, Fusion.SEAM]
+			class_effects.shadow_left = 3.40
+			class_effects.shadow_aim = aim
+			class_effects.shadow_shots = shadow
+			class_effects.shadow_next = 0.19
+			class_effects.pulse(Art.SHADE, origin, origin, 44.0, 0.52)
 			if mutation == Fusion.SEAM:
-				class_effects.anchors.clear()
-				class_effects.place(origin, player, 4.0)
+				class_effects.place(origin, player, 3.40)
 		Heroes.Kind.GARRUK:
 			_garruk_dash_finish(origin)
 		Heroes.Kind.MIRA:
@@ -1274,32 +1455,131 @@ func _finish_class_dash() -> void:
 				class_effects.cues.fusion(Fusion.SURGE, origin, endpoint, 58.0)
 				var wave: ClassEffects.Field = class_effects.arm(origin, endpoint, 58.0, 35.0 + level * 4.0, _class_source(Branch.SLUDGE), 0.0, 56.0, 0.65)
 				wave.residue = true
+				wave.art = Art.STRIP
 			elif mutation == Fusion.FUSE:
 				for anchor: ClassEffects.Anchor in class_effects.anchors:
-					if anchor.point.is_equal_approx(origin):
+					if anchor.seed == Seed.FUSE and anchor.point.is_equal_approx(origin):
+						var source: String = _class_source(Branch.RETORT)
 						class_effects.cues.fusion(Fusion.FUSE, anchor.end, player, 35.0)
-						_class_trail(anchor.end, player, _class_source(Branch.RETORT))
+						_class_trail(anchor.end, player, source, 36.0 + level * 4.0, Art.STRIP)
+						class_effects.arm(player, player, 101.0, 33.0 + level * 4.8, source, 0.49, 0.0, 0.32, Art.RETORT)
 						class_effects.anchors.erase(anchor)
 						break
 
 
-func _class_trail(origin: Vector2, finish: Vector2, source: String) -> void:
+func _class_trail(origin: Vector2, finish: Vector2, source: String, damage: float, art: ClassEffects.Art) -> void:
+	var shared: Dictionary[int, bool] = {}
 	for step: int in 3:
 		var from: Vector2 = origin.lerp(finish, float(step) / 3.0)
 		var to: Vector2 = origin.lerp(finish, float(step + 1) / 3.0)
-		class_effects.arm(from, to, 28.0, 21.0 + level * 2.0, source, 0.10 + step * 0.14)
+		var pulse: ClassEffects.Field = class_effects.arm(from, to, 35.0, damage, source, 0.10 + step * 0.13, 0.0, 0.25, art)
+		pulse.once = true
+		pulse.struck = shared
+
+
+func _tick_zones(delta: float) -> void:
+	if hero == Heroes.Kind.VESPER and class_build.active_rank(Branch.PINS) == 3:
+		for pin: ClassEffects.Anchor in class_effects.anchors:
+			if pin.target_id != 0 and amber_target != null and amber_target.get_instance_id() == pin.target_id:
+				pin.point = amber_target.pos
+				pin.end = pin.point
+			if pin.remaining <= delta and pin.seed == Seed.PIN:
+				_branch_cue(Branch.PINS, pin.point, pin.end, 61.0)
+				class_effects.arm(pin.point, pin.end, 61.0 if pin.point == pin.end else 24.0, combat_stats.damage * 0.60, _class_source(Branch.PINS), 0.0, 0.0, 0.0, Art.PINS)
+	if hero != Heroes.Kind.GARRUK:
+		return
+	for crack: ClassEffects.Anchor in class_effects.anchors:
+		if crack.seed != Seed.CRACK:
+			continue
+		if crack.remaining <= delta:
+			_shatter_crack(crack, false)
+		else:
+			_slow_zone(crack.point, 73.0)
+	if class_effects.vortex_left > 0.0:
+		class_effects.vortex_left = maxf(0.0, class_effects.vortex_left - delta)
+		var center: Vector2 = class_effects.vortex_center
+		_slow_zone(center, 113.0)
+		if class_effects.vortex_left <= 0.0 or center.distance_squared_to(player) > 113.0 * 113.0:
+			class_effects.vortex_left = 0.0
+			class_effects.arm(center, center, 125.0, combat_stats.damage * 0.46, _class_source(Branch.SWORDS), 0.07, -36.0, 0.4, Art.VORTEX)
+
+
+func _slow_zone(point: Vector2, width: float) -> void:
+	for enemy: Enemy in enemies:
+		if enemy.kind in [Foe.CRAWLER, Foe.SHOOTER, Foe.ROGACH] and enemy.pos.distance_squared_to(point) <= (width + enemy.radius) * (width + enemy.radius):
+			enemy.frost_slow = maxf(enemy.frost_slow, 0.14)
+
+
+func _resolve_overlaps(fields: Array[ClassEffects.Field], first: int, limit: int) -> bool:
+	if run_skills.leech_budget > 0.0 and hp < max_hp and class_effects.leech_left <= 0.0:
+		return false
+	var burst: ClassEffects.Field = fields[first]
+	var sludge: bool = burst.art == Art.SLUDGE
+	var bonus: float = (1.0 + DRILL_BONUS * drill_rank) * (1.0 + ALTAR_DAMAGE_BONUS if altar_blessing else 1.0)
+	var totals: PackedFloat64Array = PackedFloat64Array()
+	totals.resize(enemies.size())
+	for i: int in enemies.size():
+		var enemy: Enemy = enemies[i]
+		var radius: float = burst.radius + enemy.radius
+		var hits: int = 0
+		for j: int in range(first, limit):
+			if enemy.pos.distance_squared_to(fields[j].start) <= radius * radius:
+				hits += 1
+		if hits == 0:
+			continue
+		if enemy.kind == Foe.QUEEN:
+			return false
+		if run_skills.ranks[RunSkills.Kind.SUNDER] > 0 and (enemy.kind == Foe.GUARDIAN or enemy.guard_break > 0.0 or _is_protected(enemy)):
+			return false
+		var last: float = enemy.sludge_contact if sludge else enemy.retort_contact
+		totals[i] = burst.splash_damage(class_effects.time, last, hits)
+		if enemy.hp <= totals[i] * bonus * _field_damage_factor(enemy) + 0.0001:
+			return false
+	for i: int in range(enemies.size() - 1, -1, -1):
+		if totals[i] <= 0.0:
+			continue
+		var enemy: Enemy = enemies[i]
+		if sludge:
+			enemy.sludge_contact = class_effects.time
+		else:
+			enemy.retort_contact = class_effects.time
+		if burst.slow > 0.0 and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER, Foe.ROGACH]:
+			enemy.frost_slow = maxf(enemy.frost_slow, burst.slow)
+		_damage_enemy(i, totals[i], burst.source, false)
+	return true
 
 
 func _update_class_effects(delta: float) -> void:
+	_tick_zones(delta)
 	var fields: Array[ClassEffects.Field] = class_effects.advance(delta)
-	for field: ClassEffects.Field in fields:
+	var next: int = 0
+	var separate_until: int = 0
+	while next < fields.size():
+		var field: ClassEffects.Field = fields[next]
+		next += 1
+		if next < fields.size() and next > separate_until and field.art in [Art.SLUDGE, Art.RETORT]:
+			separate_until = next
+			while separate_until < fields.size() and field.matches_splash(fields[separate_until]):
+				separate_until += 1
+			if separate_until > next and _resolve_overlaps(fields, next - 1, separate_until):
+				next = separate_until
+				continue
 		for index: int in range(enemies.size() - 1, -1, -1):
 			var enemy: Enemy = enemies[index]
 			if not _hit_segment(enemy.pos, field.start, field.end, field.radius + enemy.radius):
 				continue
 			if field.inner_radius > 0.0 and enemy.pos.distance_to(field.start) + enemy.radius < field.inner_radius:
 				continue
-			if field.push != 0.0 and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER]:
+			if field.once:
+				var id: int = enemy.get_instance_id()
+				if field.struck.has(id):
+					continue
+				field.struck[id] = true
+			if field.gather and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER]:
+				var pull: Vector2 = (field.end - enemy.pos).limit_length(155.0)
+				class_effects.pulse(Art.HOOK, enemy.pos, enemy.pos + pull, 32.0, 0.32)
+				_push_small_foe(enemy, pull)
+			elif field.push != 0.0 and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER]:
 				var direction: Vector2 = field.end.direction_to(enemy.pos) if field.start.is_equal_approx(field.end) else field.start.direction_to(field.end)
 				_push_small_foe(enemy, direction * field.push)
 			if field.residue and _class_hittable(enemy):
@@ -1307,12 +1587,27 @@ func _update_class_effects(delta: float) -> void:
 				enemy.residue_left = maxf(enemy.residue_left, 0.42)
 			if field.slow > 0.0 and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER, Foe.ROGACH]:
 				enemy.frost_slow = maxf(enemy.frost_slow, field.slow)
-			_damage_enemy(index, field.damage, field.source, false)
+			var damage: float = field.damage
+			if field.art == Art.SLUDGE:
+				damage = field.splash_damage(class_effects.time, enemy.sludge_contact)
+				enemy.sludge_contact = class_effects.time
+			elif field.art == Art.RETORT:
+				damage = field.splash_damage(class_effects.time, enemy.retort_contact)
+				enemy.retort_contact = class_effects.time
+			_damage_enemy(index, damage, field.source, false)
 	if hero == Heroes.Kind.MIRA:
 		_update_venom(delta)
+	elif hero == Heroes.Kind.VESPER:
+		_advance_shadow()
 	if amber_target != null and not _class_hittable(amber_target):
 		amber_target = null
 		amber_hits = 0
+
+
+func _activate_fusion() -> void:
+	if class_build.fusion == Fusion.EXECUTION and amber_hits >= 2 and class_effects.shadow_left > 0.0:
+		dash_mark_target = amber_target
+		class_effects.shadow_ready = true
 
 
 func _reset_class_effects() -> void:
@@ -1336,6 +1631,8 @@ func _reset_class_effects() -> void:
 			enemy.venom_stack_left = 0.0
 			enemy.carrier_left = 0.0
 			enemy.residue_tick = 0.0
+			enemy.sludge_contact = -1.0
+			enemy.retort_contact = -1.0
 			enemy.residue = 0.0
 			enemy.residue_left = 0.0
 
@@ -1345,10 +1642,12 @@ func _fire_thorn_volley() -> void:
 	if not volley_pending or rank == 0 or dash_time > 0.0:
 		return
 	volley_pending = false
+	class_effects.pulse(Art.VOLLEY, player, player + aim * 82.0, 40.0, 0.30)
 	for lane in range(-1, 2):
-		var origin: Vector2 = player + volley_direction.orthogonal() * float(lane) * 19.0
-		var thorn: Shot = Shot.new(origin, volley_direction * 690.0, 0.48, 42.0, false)
+		var origin: Vector2 = player + aim.orthogonal() * float(lane) * 19.0
+		var thorn: Shot = Shot.new(origin, aim * 690.0, 0.48, 42.0, false)
 		thorn.secondary = true
+		thorn.art = Art.VOLLEY
 		thorn.damage_skill = RunSkills.NAMES[RunSkills.Kind.VOLLEY]
 		thorn.bonus_pierces = rank - 1
 		shots.append(thorn)
@@ -1357,7 +1656,7 @@ func _fire_thorn_volley() -> void:
 func _swing() -> void:
 	var hook: int = class_build.active_rank(Branch.HOOK)
 	var mutation: ClassBuild.Fusion = class_build.fusion
-	var charged_swing: bool = _stance_ready() and mutation not in [Fusion.BASTION, Fusion.SIEGE_RAM]
+	var charged_swing: bool = _stance_ready()
 	var stance: int = class_build.active_rank(Branch.STANCE)
 	var reach: float = combat_stats.radius + (20.0 if hook >= 2 else 0.0)
 	var half_angle: float = deg_to_rad(float(combat_stats.angle) / 2.0)
@@ -1374,7 +1673,13 @@ func _swing() -> void:
 			continue
 		var pull: bool = hook > 0 and offset.length() >= reach * 0.66 or mutation == Fusion.REAPER or charged_swing and mutation == Fusion.IRON_GRIP
 		if pull and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER]:
-			_push_small_foe(enemy, (center - enemy.pos).limit_length(82.0 if hook == ClassBuild.MAX_RANK or mutation != Fusion.NONE else 47.0))
+			var before_pull: Vector2 = enemy.pos
+			_push_small_foe(enemy, (center - enemy.pos).limit_length(82.0 if hook == ClassBuild.MAX_RANK else 47.0))
+			class_effects.pulse(Art.HOOK, before_pull, enemy.pos, enemy.radius, 0.30)
+		if hook == ClassBuild.MAX_RANK and enemy.kind in [Foe.GOLEM, Foe.GUARDIAN, Foe.QUEEN, Foe.ROGACH, Foe.HEALER]:
+			var strike: Vector2 = enemy.pos
+			class_effects.arm(strike, strike, 31.0, power * 0.52, _class_source(Branch.HOOK), 0.15, 0.0, 0.0, Art.HOOK)
+			class_effects.pulse(Art.HOOK, strike + aim.orthogonal() * 37.0, strike, 32.0, 0.24)
 		var before: float = enemy.hp
 		_damage_enemy(index, power + extra, hero_data.attack, true, extra, _class_source(Branch.STANCE))
 		if enemy.hp < before:
@@ -1387,6 +1692,7 @@ func _swing() -> void:
 			var shot: Shot = shots[index]
 			var offset: Vector2 = shot.pos - player
 			if shot.hostile and offset.length() <= reach and aim.dot(offset.normalized()) >= cos(half_angle):
+				class_effects.pulse(Art.GUARD, shot.pos, shot.pos - shot.velocity.normalized() * 32.0, 27.0, 0.28)
 				shots.remove_at(index)
 				removed_shots = true
 	if not did_hit and not removed_shots and (auto_aim or touch_controls):
@@ -1399,8 +1705,14 @@ func _swing() -> void:
 	elif hook > 0:
 		_branch_cue(Branch.HOOK, player, center, reach)
 	_garruk_swing_effect(center, power, charged_swing)
+	if hook > 0:
+		class_effects.pulse(Art.HOOK, player + aim.rotated(-half_angle) * reach, center, reach, 0.34)
+		class_effects.pulse(Art.HOOK, player + aim.rotated(half_angle) * reach, center, reach, 0.34)
 	if charged_swing:
+		if mutation in [Fusion.BASTION, Fusion.SIEGE_RAM]:
+			class_effects.reserve_left = 2.0
 		class_effects.charge = 0.0
+		class_effects.pulse(Art.GUARD, player, player + aim * reach, reach, 0.43)
 	slash_origin = player
 	slash_aim = aim
 	slash_radius = reach
@@ -1409,6 +1721,7 @@ func _swing() -> void:
 	if mutated:
 		var wave: Shot = Shot.new(player + aim * reach, aim * 375.0, 0.45, combat_stats.damage * 0.45, false)
 		wave.pierces = true
+		wave.art = Art.SEAL
 		wave.damage_skill = "Печать Возвышения"
 		shots.append(wave)
 
@@ -1416,6 +1729,12 @@ func _swing() -> void:
 func _garruk_swing_effect(point: Vector2, power: float, charged: bool) -> void:
 	var mutation: ClassBuild.Fusion = class_build.fusion
 	var rank: int = class_build.active_rank(Branch.RIFT)
+	if class_build.active_rank(Branch.SWORDS) == 3:
+		class_effects.swings += 1
+		if class_effects.swings >= 3:
+			class_effects.swings = 0
+			class_effects.vortex_center = player
+			class_effects.vortex_left = 1.75
 	match mutation:
 		Fusion.REAPER:
 			class_effects.cues.fusion(Fusion.REAPER, player, point, combat_stats.sword_radius)
@@ -1424,34 +1743,60 @@ func _garruk_swing_effect(point: Vector2, power: float, charged: bool) -> void:
 		Fusion.MILL:
 			if class_effects.anchors.is_empty():
 				var contact: Vector2 = player + aim * combat_stats.sword_radius
-				class_effects.place(contact, contact, 3.3)
+				class_effects.place(contact, contact, 1.6, 1.0, Seed.CRACK)
+			return
 		Fusion.FAULT:
-			for anchor: ClassEffects.Anchor in class_effects.anchors:
-				class_effects.cues.fusion(Fusion.FAULT, anchor.end, anchor.point, 28.0)
-				_class_trail(anchor.end, anchor.point, _class_source(Branch.RIFT))
-			class_effects.anchors.clear()
+			for i: int in range(class_effects.anchors.size() - 1, -1, -1):
+				var seam: ClassEffects.Anchor = class_effects.anchors[i]
+				if seam.seed == Seed.FAULT:
+					class_effects.cues.fusion(Fusion.FAULT, seam.end, seam.point, 35.0)
+					_class_trail(seam.end, seam.point, _class_source(Branch.RIFT), power * 1.1, Art.RIFT)
+					class_effects.anchors.remove_at(i)
 		Fusion.KEYSTONE:
-			if charged and not class_effects.anchors.is_empty():
-				var stone: ClassEffects.Anchor = class_effects.anchors.pop_back()
-				class_effects.cues.fusion(Fusion.KEYSTONE, stone.point, stone.point + aim * 225.0, 29.0)
-				class_effects.arm(stone.point, stone.point + aim * 225.0, 29.0, power * 1.60, _class_source(Branch.RIFT), 0.12, 42.0)
-	if rank == 0 and mutation != Fusion.JAWS:
+			if charged:
+				for i: int in range(class_effects.anchors.size() - 1, -1, -1):
+					var stone: ClassEffects.Anchor = class_effects.anchors[i]
+					if stone.seed == Seed.STONE:
+						class_effects.cues.fusion(Fusion.KEYSTONE, stone.point, stone.point + aim * 225.0, 29.0)
+						class_effects.arm(stone.point, stone.point + aim * 225.0, 29.0, power * 0.94, _class_source(Branch.RIFT), 0.12, 42.0, 0.0, Art.RIFT)
+						class_effects.anchors.remove_at(i)
+						break
+	if rank == 0:
 		return
 	var triggered: bool = false
 	for index: int in range(class_effects.anchors.size() - 1, -1, -1):
 		var crack: ClassEffects.Anchor = class_effects.anchors[index]
-		if crack.point.distance_to(point) > (115.0 if rank >= 2 or mutation == Fusion.JAWS else 78.0):
+		if crack.seed != Seed.CRACK or crack.point.distance_to(point) > (115.0 if rank >= 2 else 78.0):
 			continue
 		class_effects.anchors.remove_at(index)
 		triggered = true
-		if mutation == Fusion.JAWS:
-			class_effects.cues.fusion(Fusion.JAWS, crack.point, player, 112.0)
-			class_effects.arm(crack.point, crack.point, 112.0, power * 1.25, _class_source(Branch.RIFT), 0.11, -64.0)
-		else:
-			_branch_cue(Branch.RIFT, crack.point, player, 70.0)
-			class_effects.arm(crack.point, crack.point, 70.0, power * (1.05 if rank == 3 else 0.70), _class_source(Branch.RIFT))
+		_shatter_crack(crack, true)
 	if not triggered:
-		class_effects.place(point, point, 3.7 if rank >= 2 or mutation == Fusion.JAWS else 2.1)
+		class_effects.place(point, point, 1.45 if rank >= 2 else 1.65, 1.0, Seed.CRACK)
+
+
+func _shatter_crack(crack: ClassEffects.Anchor, early: bool) -> void:
+	var rank: int = class_build.active_rank(Branch.RIFT)
+	var source: String = _class_source(Branch.RIFT)
+	var power: float = combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
+	var jaws: bool = class_build.fusion == Fusion.JAWS
+	var radius: float = 112.0 if jaws else (95.0 if rank >= 2 else 74.0)
+	var hit: float = power * (0.95 if early else 0.56) * (1.22 if jaws else 1.0)
+	if jaws:
+		class_effects.cues.fusion(Fusion.JAWS, crack.point, player, radius)
+	else:
+		_branch_cue(Branch.RIFT, crack.point, player, radius)
+	class_effects.arm(crack.point, crack.point, radius, hit, source, 0.07, -64.0 if jaws else 0.0, 0.32, Art.RIFT)
+	if rank == 3 and early:
+		var direction: Vector2 = player.direction_to(crack.point)
+		if direction.is_zero_approx():
+			direction = aim
+		var shared: Dictionary[int, bool] = {}
+		for side: int in [-1, 1]:
+			var tip: Vector2 = crack.point + direction.rotated(side * 0.79) * 99.0
+			var fork: ClassEffects.Field = class_effects.arm(crack.point, tip, 27.0, power * 0.38, source, 0.25, 0.0, 0.35, Art.RIFT)
+			fork.once = true
+			fork.struck = shared
 
 
 func _stance_threshold() -> float:
@@ -1474,13 +1819,16 @@ func _update_stance(delta: float, movement: Vector2) -> void:
 		if _stance_ready() and not ready_before:
 			_branch_cue(Branch.STANCE, player, player + aim, 49.0)
 		if _stance_ready() and not ready_before and mutation == Fusion.KEYSTONE:
-			class_effects.anchors.clear()
-			class_effects.place(player, player, 20.0)
-	elif mutation == Fusion.BASTION and _stance_ready():
+			for i: int in range(class_effects.anchors.size() - 1, -1, -1):
+				if class_effects.anchors[i].seed == Seed.STONE:
+					class_effects.anchors.remove_at(i)
+			class_effects.place(player, player, 20.0, 1.0, Seed.STONE)
+	elif mutation == Fusion.BASTION and (_stance_ready() or class_effects.reserve_left > 0.0):
+		class_effects.reserve_left = 0.0
 		class_effects.charge = 0.0
 		var front: Vector2 = player + movement.normalized() * 122.0
 		class_effects.cues.fusion(Fusion.BASTION, player, front, 65.0)
-		class_effects.arm(player, front, 65.0, 48.0 + level * 5.0, _class_source(Branch.STANCE), 0.04, 42.0)
+		class_effects.arm(player, front, 65.0, 48.0 + level * 5.0, _class_source(Branch.STANCE), 0.04, 42.0, 0.0, Art.GUARD)
 	else:
 		class_effects.charge = maxf(0.0, class_effects.charge - delta * 3.5)
 
@@ -1491,6 +1839,10 @@ func _block_class_shot(shot: Shot) -> bool:
 	if class_build.active_rank(Branch.STANCE) == 0 and class_build.fusion != Fusion.BASTION:
 		return false
 	class_effects.charge = 0.0
+	var direction: Vector2 = -shot.velocity.normalized()
+	class_effects.pulse(Art.GUARD, player, player + direction * 64.0, 62.0, 0.38)
+	if class_build.active_rank(Branch.STANCE) >= 2:
+		class_effects.arm(player, player + direction * 165.0, 36.0, combat_stats.damage * 0.53, _class_source(Branch.STANCE), 0.08, 26.0, 0.0, Art.GUARD)
 	attack_effects.add_impact(AttackEffects.Kind.GLAIVE, player + aim * 18.0, aim)
 	return true
 
@@ -1501,18 +1853,20 @@ func _garruk_dash_finish(origin: Vector2) -> void:
 	var source: String = _class_source(Branch.RAM)
 	if rank > 0:
 		_branch_cue(Branch.RAM, origin, player, 78.0 if rank == 1 else 114.0)
-		class_effects.arm(player, player, 78.0 if rank == 1 else 114.0, power, source, 0.0, 78.0 if rank == 3 else 38.0)
+		class_effects.arm(player, player, 78.0 if rank == 1 else 114.0, power, source, 0.0, 0.0 if class_build.fusion == Fusion.REVERSE_HOOK else (78.0 if rank == 3 else 38.0), 0.0, Art.RAM)
+		if rank >= 2 and origin.distance_squared_to(player) > 36.0 * 36.0:
+			_class_trail(origin, player, source, power * (0.85 if rank == 3 else 0.65), Art.RAM)
 	match class_build.fusion:
 		Fusion.REVERSE_HOOK:
 			class_effects.cues.fusion(Fusion.REVERSE_HOOK, origin, player, 64.0)
-			class_effects.arm(origin, player, 64.0, power * 1.15, source, 0.0, 95.0)
+			class_effects.arm(origin, player, 64.0, power * 1.15, source, 0.0, 0.0, 0.3, Art.HOOK).gather = true
 		Fusion.STEEL_CHARGE:
 			class_effects.cues.fusion(Fusion.STEEL_CHARGE, origin, player, 48.0)
 			var offset: Vector2 = dash_direction.orthogonal() * 48.0
 			for side: float in [-1.0, 1.0]:
-				class_effects.arm(origin + offset * side, player + offset * side, 26.0, power * 1.18, source)
+				class_effects.arm(origin + offset * side, player + offset * side, 26.0, power * 1.18, source, 0.0, 0.0, 0.0, Art.VORTEX)
 		Fusion.FAULT:
-			class_effects.place(origin, player, 6.0)
+			class_effects.place(origin, player, 6.0, 1.0, Seed.FAULT)
 		Fusion.SIEGE_RAM:
 			if class_effects.dash_charged:
 				class_effects.cues.fusion(Fusion.SIEGE_RAM, player, player + dash_direction, 116.0)
@@ -1540,7 +1894,7 @@ func _trigger_breakthrough() -> void:
 	breakthrough_rank = 0
 	breakthrough_contacts.clear()
 	var radius: float = RunSkills.BREAKTHROUGH_RADIUS
-	attack_effects.add_impact(AttackEffects.Kind.BREAKTHROUGH, player, dash_direction, radius)
+	class_effects.pulse(Art.RUSH, player, player + dash_direction * radius, radius, 0.54)
 	_common_area(player, radius, RunSkills.BREAKTHROUGH_DAMAGE, RunSkills.Kind.BREAKTHROUGH)
 
 
@@ -1594,40 +1948,86 @@ func _add_acid(position: Vector2) -> void:
 		pool.remaining += 0.75 if mycelium >= 2 or mutation != Fusion.NONE else 0.0
 	if mycelium == ClassBuild.MAX_RANK or mutation == Fusion.BOG:
 		pool.strength = 0.48
+	if mycelium >= 2:
+		_prime_pods(position, pool.radius, false)
+		var heading: float = class_effects.time * 2.40
+		for i: int in (2 if mycelium == 3 else 1):
+			var seed: Vector2 = position + Vector2.from_angle(heading + PI * i) * pool.radius * 0.72
+			class_effects.arm(seed, seed, 56.0, combat_stats.damage * 0.66, _class_source(Branch.MYCELIUM), 1.86 + 0.21 * i, 0.0, 0.28, Art.POD)
+	if class_build.active_rank(Branch.STRIP) >= 2:
+		for strip: AcidPool in acid_pools:
+			if strip.strip and not strip.strip_primed and _hit_segment(position, strip.pos, strip.end, strip.radius + pool.radius):
+				strip.strip_primed = true
+				_class_trail(strip.pos, strip.end, _class_source(Branch.STRIP), combat_stats.damage * 1.48, Art.STRIP)
 	acid_pools.append(pool)
 	attack_effects.add_impact(AttackEffects.Kind.ACID_SPLASH, position, Vector2.RIGHT, pool.radius)
 	_on_flask_concentrate(position)
 
 
+func _prime_pods(position: Vector2, radius: float, all: bool) -> void:
+	var delay: float = 0.08
+	for pod: ClassEffects.Field in class_effects.fields:
+		if pod.art != Art.POD or pod.primed or pod.flash >= 0.0:
+			continue
+		if not all and pod.start.distance_to(position) > radius + 24.0:
+			continue
+		pod.primed = true
+		pod.delay = minf(pod.delay, delay)
+		pod.damage *= 1.40
+		pod.radius *= 1.18
+		delay += 0.07
+
+
 func _on_flask_concentrate(position: Vector2) -> void:
 	var retort: int = class_build.active_rank(Branch.RETORT)
-	var mutation: ClassBuild.Fusion = class_build.fusion
-	if retort == 0 and mutation not in [Fusion.FUSE, Fusion.PRESS]:
+	if retort == 0:
 		return
 	acid_casts += 1
-	if retort > 0:
-		_burst_concentrates(position, false)
+	_burst_concentrates(position, false)
 	if acid_casts >= (3 if retort == 1 else 2):
 		acid_casts = 0
-		class_effects.place(position, position, 6.0, 1.25 if retort == ClassBuild.MAX_RANK else 1.0)
+		class_effects.place(position, position, 6.0, 1.25 if retort == ClassBuild.MAX_RANK else 1.0, Seed.CONCENTRATE)
 
 
 func _burst_concentrates(position: Vector2, all: bool) -> void:
-	for index: int in range(class_effects.anchors.size() - 1, -1, -1):
-		var anchor: ClassEffects.Anchor = class_effects.anchors[index]
-		if all or anchor.point.distance_to(position) <= 105.0:
-			_branch_cue(Branch.RETORT, anchor.point, anchor.point + aim, 88.0 * anchor.strength, 0.10)
-			class_effects.arm(anchor.point, anchor.point, 88.0 * anchor.strength, 31.0 + level * 4.0, _class_source(Branch.RETORT), 0.10)
+	var rank: int = class_build.active_rank(Branch.RETORT)
+	var chain: Array[Vector2] = [position]
+	var source: String = _class_source(Branch.RETORT)
+	var power: float = 33.0 + level * 4.8
+	for i: int in ClassEffects.MAX_ANCHORS:
+		if i >= chain.size():
+			break
+		var point: Vector2 = chain[i]
+		var delay: float = 0.08 + i * 0.13
+		for index: int in range(class_effects.anchors.size() - 1, -1, -1):
+			var anchor: ClassEffects.Anchor = class_effects.anchors[index]
+			if anchor.seed != Seed.CONCENTRATE or not all and anchor.point.distance_to(point) > (105.0 if i == 0 else 178.0):
+				continue
 			class_effects.anchors.remove_at(index)
+			class_effects.pulse(Art.RETORT, point, anchor.point, 12.0, 0.26, delay - 0.08)
+			_branch_cue(Branch.RETORT, anchor.point, anchor.point + aim, 88.0 * anchor.strength, delay)
+			class_effects.arm(anchor.point, anchor.point, 88.0 * anchor.strength, power, source, delay, 0.0, 0.0, Art.RETORT)
+			if rank >= 2:
+				chain.append(anchor.point)
+			if rank == 3:
+				var shared: Dictionary[int, bool] = {}
+				for side: int in 3:
+					var offset: Vector2 = Vector2.from_angle(aim.angle() + side * TAU / 3.0) * 90.0
+					var end: Vector2 = anchor.point + offset
+					var shard: ClassEffects.Field = class_effects.arm(end, end, 47.0, power * 0.55, source, delay + 0.30, 0.0, 0.2, Art.RETORT)
+					shard.once = true
+					shard.struck = shared
+					class_effects.pulse(Art.RETORT, anchor.point, end, 20.0, 0.31, delay)
 
 
 func _mira_dash() -> void:
 	var strip: int = class_build.active_rank(Branch.STRIP)
 	var mutation: ClassBuild.Fusion = class_build.fusion
-	if class_build.active_rank(Branch.RETORT) > 0:
+	if class_build.active_rank(Branch.RETORT) > 0 and mutation not in [Fusion.PRESS, Fusion.FUSE]:
 		_burst_concentrates(player, true)
 	if mutation == Fusion.PRESS:
 		_press_residue()
+		_detonate_pools()
 	elif strip > 0 or mutation in [Fusion.SPREAD, Fusion.FUSE, Fusion.QUARANTINE]:
 		_start_acid_strip(strip if strip > 0 else ClassBuild.MAX_RANK)
 	else:
@@ -1638,6 +2038,8 @@ func _nearest_concentrate(position: Vector2) -> ClassEffects.Anchor:
 	var closest: ClassEffects.Anchor
 	var distance: float = INF
 	for anchor: ClassEffects.Anchor in class_effects.anchors:
+		if anchor.seed != Seed.CONCENTRATE:
+			continue
 		var candidate: float = anchor.point.distance_squared_to(position)
 		if candidate < distance:
 			distance = candidate
@@ -1655,7 +2057,13 @@ func _start_acid_strip(rank: int) -> void:
 		if concentrate != null:
 			origin = concentrate.point
 			class_effects.anchors.erase(concentrate)
-			class_effects.place(player, origin, 1.0)
+		else:
+			for pool: AcidPool in acid_pools:
+				if not pool.strip and (origin == player or pool.pos.distance_squared_to(player) < origin.distance_squared_to(player)):
+					origin = pool.pos
+		if concentrate == null and origin == player and acid_pools.is_empty():
+			return
+		class_effects.place(player, origin, 1.0, 1.0, Seed.FUSE)
 	for pool: AcidPool in acid_pools:
 		if pool.strip:
 			continue
@@ -1668,7 +2076,10 @@ func _start_acid_strip(rank: int) -> void:
 			return
 		nearest = AcidPool.new(origin, combat_stats.radius, combat_stats.duration, combat_stats.damage)
 		acid_pools.append(nearest)
+	if mutation != Fusion.FUSE:
+		origin = nearest.pos
 	nearest.strip = true
+	nearest.damage *= 0.79
 	nearest.damage_skill = _class_source(Branch.STRIP)
 	nearest.pos = origin
 	nearest.end = player
@@ -1721,17 +2132,16 @@ func _acid_class_contact(enemy: Enemy, pool: AcidPool) -> void:
 	if mutation == Fusion.QUARANTINE and pool.strip and pool.quarantine_ready and enemy.venom_left > 0.0:
 		pool.quarantine_ready = false
 		class_effects.cues.fusion(Fusion.QUARANTINE, pool.pos, pool.end, pool.radius)
-		class_effects.arm(pool.pos, pool.end, pool.radius, 38.0 + level * 4.0, _class_source(Branch.PLAGUE), 0.12, 0.0, 0.65)
+		class_effects.arm(pool.pos, pool.end, pool.radius, 38.0 + level * 4.0, _class_source(Branch.PLAGUE), 0.12, 0.0, 0.65, Art.VENOM)
 	if plague > 0 or mutation in [Fusion.CARRIER, Fusion.QUARANTINE, Fusion.LIVING_FLASK, Fusion.FEVER]:
 		var repeated: bool = enemy.venom_left > 0.0
 		var can_stack: bool = plague == ClassBuild.MAX_RANK or mutation in [Fusion.LIVING_FLASK, Fusion.FEVER]
-		if not pool.strip or mutation != Fusion.QUARANTINE:
-			_infect(enemy, 2.05 if plague >= 2 or mutation != Fusion.NONE else 1.25, can_stack)
+		_infect(enemy, 2.05 if plague >= 2 else 1.25, can_stack)
 		if mutation == Fusion.LIVING_FLASK and repeated and enemy.venom_stacks >= 3:
 			enemy.venom_stacks = 1
 			class_effects.cues.fusion(Fusion.LIVING_FLASK, enemy.pos, enemy.pos + aim, 72.0)
-			class_effects.arm(enemy.pos, enemy.pos, 72.0, 28.0 + level * 4.2, _class_source(Branch.RETORT), 0.11)
-		elif mutation == Fusion.CARRIER and repeated and carrier_ready <= 0.0 and enemy.carrier_left <= 0.0:
+			class_effects.arm(enemy.pos, enemy.pos, 72.0, 28.0 + level * 4.2, _class_source(Branch.RETORT), 0.11, 0.0, 0.0, Art.RETORT)
+		elif mutation == Fusion.CARRIER and repeated and pool.damage_skill.is_empty() and carrier_ready <= 0.0 and enemy.carrier_left <= 0.0:
 			carrier_ready = 0.6
 			enemy.carrier_left = 2.4
 	var sludge: int = class_build.active_rank(Branch.SLUDGE)
@@ -1748,7 +2158,7 @@ func _acid_class_contact(enemy: Enemy, pool: AcidPool) -> void:
 		else:
 			enemy.frost_slow = maxf(enemy.frost_slow, 0.72)
 	enemy.residue += increment
-	if enemy.residue >= 3.0 and mutation != Fusion.PRESS:
+	if enemy.residue >= 3.0:
 		_burst_residue(enemy)
 
 
@@ -1767,9 +2177,11 @@ func _burst_residue(enemy: Enemy) -> void:
 	var rank: int = class_build.active_rank(Branch.SLUDGE)
 	var power: float = 13.0 + level * 2.5
 	enemy.residue = 0.0
+	if mutation == Fusion.PRESS:
+		class_effects.stored_residue = minf(6.0, class_effects.stored_residue + 1.0)
 	if mutation == Fusion.BOG:
 		class_effects.cues.fusion(Fusion.BOG, enemy.pos, enemy.pos + aim, 64.0)
-		power *= 1.50
+		power *= 1.32
 	elif mutation == Fusion.FEVER:
 		var nearby: Enemy = _nearest_class_target(enemy.pos, 145.0, enemy)
 		class_effects.cues.fusion(Fusion.FEVER, enemy.pos, nearby.pos if nearby != null else enemy.pos, 49.0)
@@ -1777,25 +2189,30 @@ func _burst_residue(enemy: Enemy) -> void:
 			power *= 1.0 + enemy.venom_stacks * 0.25
 			_infect(enemy, 2.35, true)
 		else:
+			class_effects.pulse(Art.VENOM, enemy.pos, nearby.pos, 14.0, 0.38)
 			_infect(nearby, 1.75, true)
 	var area: bool = rank == ClassBuild.MAX_RANK or mutation != Fusion.NONE
 	_branch_cue(Branch.SLUDGE, enemy.pos, enemy.pos + aim, 64.0 if area else 25.0)
-	class_effects.arm(enemy.pos, enemy.pos, 64.0 if area else 18.0, power, _class_source(Branch.SLUDGE), 0.0, 0.0, 0.55 if area else 0.0)
+	class_effects.arm(enemy.pos, enemy.pos, 64.0 if area else 18.0, power, _class_source(Branch.SLUDGE), 0.0, 0.0, 0.55 if area else 0.0, Art.SLUDGE)
 
 
 func _press_residue() -> void:
 	var concentrate: ClassEffects.Anchor = _nearest_concentrate(player)
 	var center: Vector2 = player if concentrate == null else concentrate.point
-	var power: float = 35.0 + level * 3.8
+	var power: float = 35.0 + level * 3.8 + class_effects.stored_residue * 11.0
+	class_effects.stored_residue = 0.0
 	if concentrate != null:
-		class_effects.anchors.erase(concentrate)
+		_burst_concentrates(center, false)
+	elif not acid_pools.is_empty():
+		center = acid_pools.back().pos
 	for enemy: Enemy in enemies:
 		if enemy.residue <= 0.0 or enemy.pos.distance_to(center) > 165.0:
 			continue
+		class_effects.pulse(Art.SLUDGE, enemy.pos, center, 15.0, 0.35)
 		power += minf(3.2, enemy.residue) * 5.0
 		enemy.residue = 0.0
 	class_effects.cues.fusion(Fusion.PRESS, center, center + aim, 126.0)
-	class_effects.arm(center, center, 126.0, minf(power, 145.0 + level * 6.0), _class_source(Branch.RETORT), 0.34, 36.0, 0.50)
+	class_effects.arm(center, center, 126.0, minf(power, 145.0 + level * 6.0), _class_source(Branch.RETORT), 0.34, 36.0, 0.50, Art.RETORT)
 
 
 func _update_venom(delta: float) -> void:
@@ -1804,7 +2221,7 @@ func _update_venom(delta: float) -> void:
 		var carried: float = enemy.carrier_left
 		enemy.carrier_left = maxf(0.0, carried - delta)
 		if carried > 1.90 and enemy.carrier_left <= 1.90:
-			var spores: AcidPool = AcidPool.new(enemy.pos, combat_stats.radius * 0.61, 1.65, combat_stats.damage * 0.46)
+			var spores: AcidPool = AcidPool.new(enemy.pos, combat_stats.radius * 0.61, 1.65, combat_stats.damage * 0.27)
 			spores.damage_skill = _class_source(Branch.MYCELIUM)
 			class_effects.cues.fusion(Fusion.CARRIER, enemy.pos, enemy.pos + aim, spores.radius)
 			acid_pools.append(spores)
@@ -1829,28 +2246,38 @@ func _transfer_venom(enemy: Enemy) -> void:
 	if enemy.venom_left <= 0.0:
 		return
 	var mutation: ClassBuild.Fusion = class_build.fusion
-	if class_build.active_rank(Branch.PLAGUE) == 0 and mutation != Fusion.LIVING_FLASK:
+	var rank: int = class_build.active_rank(Branch.PLAGUE)
+	if rank == 0:
 		return
-	var next: Enemy = _nearest_class_target(enemy.pos, 132.0, enemy)
-	if next != null:
+	var last: Enemy = enemy
+	for hop: int in (2 if rank == 3 else 1):
+		var next: Enemy = _nearest_class_target(enemy.pos, 165.0 if rank >= 2 else 132.0, last)
+		if next == null or next == enemy:
+			break
+		class_effects.pulse(Art.VENOM, enemy.pos, next.pos, 17.0, 0.43)
 		_branch_cue(Branch.PLAGUE, enemy.pos, next.pos, 17.0)
-		_infect(next, maxf(0.80, enemy.venom_left), false)
+		_infect(next, maxf(0.80, enemy.venom_left), rank == 3)
 		if mutation == Fusion.LIVING_FLASK:
 			next.venom_stacks = maxi(next.venom_stacks, 2)
+		last = next
 
 
 func _detonate_pools() -> void:
+	_prime_pods(player, 0.0, true)
 	var burst_radius: float = combat_stats.burst_radius
 	var burst_positions: Array[Vector2] = []
 	for pool: AcidPool in acid_pools:
 		burst_positions.append(pool.pos)
+		class_effects.pulse(Art.BOIL, pool.pos, pool.pos, burst_radius, 0.60)
 		attack_effects.add_impact(AttackEffects.Kind.ACID_SPLASH, pool.pos, Vector2.RIGHT, burst_radius)
 		if class_build.fusion == Fusion.BOIL:
 			class_effects.cues.fusion(Fusion.BOIL, pool.pos, pool.pos + aim, pool.radius)
 			var source: String = _class_source(Branch.MYCELIUM)
 			var inner: ClassEffects.Field = class_effects.arm(pool.pos, pool.pos, pool.radius * 1.03, 30.0 + level * 3.0, source, 0.12)
+			inner.art = Art.BOIL
 			inner.inner_radius = pool.radius * 0.43
 			var outer: ClassEffects.Field = class_effects.arm(pool.pos, pool.pos, pool.radius * 1.64, 19.0 + level * 2.0, source, 0.31)
+			outer.art = Art.BOIL
 			outer.inner_radius = pool.radius * 0.87
 	acid_pools.clear()
 	active_strip = null
@@ -2110,7 +2537,7 @@ func _pursue_in_grove(enemy: Enemy, stride: float) -> void:
 		pursuit = enemy.route[enemy.route_index]
 	var previous: Vector2 = enemy.pos
 	var step: Vector2 = previous.move_toward(pursuit, stride)
-	enemy.pos = GroveMap.walk(previous, step, enemy.terrain_radius, grove_navigation.circles, grove_walls)
+	enemy.pos = grove_navigation.walk(previous, step, enemy.terrain_radius)
 	var requested: Vector2 = step - previous
 	if time >= enemy.route_retry_at and (enemy.pos - previous).dot(requested) < requested.length_squared() * 0.5:
 		enemy.route = grove_navigation.route(enemy.pos, player, enemy.terrain_radius)
@@ -2170,7 +2597,7 @@ func _update_rogach_charge(enemy: Enemy, delta: float) -> void:
 	var speed: float = lerpf(ROGACH_START_SPEED, ROGACH_END_SPEED, progress)
 	var previous: Vector2 = enemy.pos
 	var destination: Vector2 = previous + enemy.attack_direction * speed * step
-	enemy.pos = GroveMap.walk(previous, destination, enemy.terrain_radius, grove_navigation.circles, grove_walls)
+	enemy.pos = grove_navigation.walk(previous, destination, enemy.terrain_radius)
 	if not enemy.charge_hit and _hit_segment(player, previous, enemy.pos, enemy.radius + PLAYER_RADIUS):
 		enemy.charge_hit = true
 		_hurt(24.0, "Таран Рогача")
@@ -2226,7 +2653,23 @@ func _update_shots(delta: float) -> void:
 				shots.remove_at(index)
 				continue
 		var previous := shot.pos
-		shot.pos += shot.velocity * delta
+		if not shot.hostile:
+			shot.path.append(previous)
+			if shot.path.size() > 8:
+				shot.path.remove_at(0)
+		if shot.curve_target != null:
+			var t: float = minf(1.0, shot.age / shot.curve_duration)
+			if _class_hittable(shot.curve_target):
+				shot.curve_end = shot.curve_target.pos
+			var turn: Vector2 = shot.curve_bend * sin(t * PI)
+			if shot.ignore_until > 0.0:
+				turn += shot.curve_bend.orthogonal() * sin(t * TAU) * 0.46
+			shot.pos = shot.source_position.lerp(shot.curve_end, t) + turn
+			shot.velocity = (shot.pos - previous) / maxf(0.0001, delta)
+			if shot.age < shot.ignore_until:
+				continue
+		else:
+			shot.pos += shot.velocity * delta
 		if shot.hostile:
 			if stage == Stage.THRONE and _pillar_hit(previous, shot.pos, 23.0) >= 0:
 				shots.remove_at(index)
@@ -2235,9 +2678,10 @@ func _update_shots(delta: float) -> void:
 					shots.remove_at(index)
 					continue
 				if _can_take_damage() and run_skills.block_shot():
-					_announce("Зеркальный осколок · снаряд отражён")
+					class_effects.pulse(Art.GLASS, player, player - shot.velocity.normalized() * 64.0, 51.0, 0.47)
 					var reflected: Shot = Shot.new(player, player.direction_to(shot.source_position) * 620.0, 1.1, shot.power * 3.0, false)
 					reflected.secondary = true
+					reflected.art = Art.GLASS
 					reflected.damage_skill = RunSkills.NAMES[RunSkills.Kind.MIRROR]
 					reflected.bonus_pierces = run_skills.ranks[RunSkills.Kind.MIRROR] - 1
 					shots.append(reflected)
@@ -2245,8 +2689,12 @@ func _update_shots(delta: float) -> void:
 					_hurt(shot.power, shot.source)
 				shots.remove_at(index)
 		else:
-			for enemy_index in range(enemies.size() - 1, -1, -1):
-				var enemy := enemies[enemy_index]
+			var middle: Vector2 = (previous + shot.pos) * 0.5
+			var extent: Vector2 = (shot.pos - previous).abs() * 0.5 + Vector2.ONE * 4.0
+			for enemy_index: int in range(enemies.size() - 1, -1, -1):
+				var enemy: Enemy = enemies[enemy_index]
+				if absf(enemy.pos.x - middle.x) > extent.x + enemy.radius or absf(enemy.pos.y - middle.y) > extent.y + enemy.radius:
+					continue
 				if enemy in shot.hits or not _hit_segment(enemy.pos, previous, shot.pos, enemy.radius + 4.0) or not _can_hit_enemy(enemy):
 					continue
 				shot.hits.append(enemy)
@@ -2256,6 +2704,9 @@ func _update_shots(delta: float) -> void:
 					extra = _class_dart_hit(shot, enemy)
 				var critical_hit: bool = shot.critical or extra > 0.0
 				_damage_enemy(enemy_index, shot.power + extra, shot.damage_skill, not shot.secondary, extra, _class_source(Branch.AMBER), critical_hit, shot.velocity)
+				if shot.loop_target != null and _class_hittable(shot.loop_target):
+					_arc_dart(enemy.pos, shot.loop_target, enemy, shot.power * 1.12, Branch.RICOCHET)
+					shot.loop_target = null
 				if shot.dart_effect and enemy.hp < before:
 					var effect: AttackEffects.Kind = AttackEffects.Kind.CRITICAL_DART if critical_hit else AttackEffects.Kind.DART
 					var contact: Vector2 = Geometry2D.get_closest_point_to_segment(enemy.pos, previous, shot.pos)
@@ -2272,7 +2723,7 @@ func _update_shots(delta: float) -> void:
 func _damage_enemy(index: int, damage: float, source: String, primary: bool = true, upgrade_power: float = 0.0, upgrade_name: String = "", critical: bool = false, direction: Vector2 = Vector2.ZERO) -> void:
 	if stage == Stage.WON:
 		return
-	var enemy := enemies[index]
+	var enemy: Enemy = enemies[index]
 	if not _can_hit_enemy(enemy):
 		return
 	var field_factor: float = _field_damage_factor(enemy)
@@ -2284,6 +2735,7 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 	if frost_rank > 0 and is_foe and primary:
 		if enemy.frost_mark:
 			enemy.frost_mark = false
+			class_effects.pulse(Art.ICE, enemy.pos, enemy.pos, 125.0 if frost_rank == 2 else 43.0, 0.58)
 			damage *= 1.25
 			if frost_rank == 2:
 				for nearby: Enemy in enemies:
@@ -2296,6 +2748,9 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 				enemy.frost_slow = 1.1
 	var after_frost: float = damage
 	var sunder_rank: int = run_skills.ranks[RunSkills.Kind.SUNDER]
+	if sunder_rank > 0 and (enemy.kind == Foe.GUARDIAN or _is_protected(enemy)) and class_effects.sundering_left <= 0.0:
+		class_effects.pulse(Art.BREAK, enemy.pos, enemy.pos, enemy.radius + 22.0, 0.46)
+		class_effects.sundering_left = 0.30
 	if sunder_rank > 0 and enemy.kind == Foe.GUARDIAN:
 		damage *= 1.0 + RunSkills.SUNDER_BONUS
 	if sunder_rank == 2 and enemy.guard_break > 0.0:
@@ -2336,6 +2791,7 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 				for ally: Enemy in enemies:
 					if ally.protected_by == enemy:
 						ally.guard_break = 3.0
+						class_effects.pulse(Art.BREAK, enemy.pos, ally.pos, 23.0, 0.42)
 			if is_foe and run_skills.ranks[RunSkills.Kind.SPORES] > 0 and not spores_ready:
 				run_skills.spore_kills += 1
 			_reward(enemy)
@@ -2346,18 +2802,32 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 	_enemy_impact(enemy, dealt, direction, critical, direct, applied_guard < 1.0 or field_factor < 1.0)
 	if not is_foe:
 		return
-	var base_applied: float = minf(dealt, (base_damage - upgrade_power) * ordinary_guard)
-	var skill_applied: float = minf(dealt, base_damage * ordinary_guard)
-	var frost_applied: float = minf(dealt, after_frost * ordinary_guard)
-	var sunder_applied: float = minf(dealt, after_sunder * applied_guard)
-	var drill_applied: float = minf(dealt, after_sunder * applied_guard * (1.0 + DRILL_BONUS * drill_rank))
-	_record_skill_damage(source, base_applied)
-	_record_skill_damage(upgrade_name, skill_applied - base_applied)
-	_record_skill_damage(RunSkills.NAMES[RunSkills.Kind.FROST], frost_applied - skill_applied)
-	_record_skill_damage(RunSkills.NAMES[RunSkills.Kind.SUNDER], sunder_applied - frost_applied)
-	_record_skill_damage("Боевая выучка", drill_applied - sunder_applied)
-	_record_skill_damage("Благословение терновника", dealt - drill_applied)
-	_heal(run_skills.leech(dealt))
+	var applied: float = minf(dealt, (base_damage - upgrade_power) * ordinary_guard)
+	_record_skill_damage(source, applied)
+	if upgrade_power != 0.0:
+		var skill_applied: float = minf(dealt, base_damage * ordinary_guard)
+		_record_skill_damage(upgrade_name, skill_applied - applied)
+		applied = skill_applied
+	if after_frost != base_damage:
+		var frost_applied: float = minf(dealt, after_frost * ordinary_guard)
+		_record_skill_damage(RunSkills.NAMES[RunSkills.Kind.FROST], frost_applied - applied)
+		applied = frost_applied
+	if after_sunder != after_frost or applied_guard != ordinary_guard:
+		var sunder_applied: float = minf(dealt, after_sunder * applied_guard)
+		_record_skill_damage(RunSkills.NAMES[RunSkills.Kind.SUNDER], sunder_applied - applied)
+		applied = sunder_applied
+	if drill_rank > 0:
+		var drill_applied: float = minf(dealt, after_sunder * applied_guard * (1.0 + DRILL_BONUS * drill_rank))
+		_record_skill_damage("Боевая выучка", drill_applied - applied)
+		applied = drill_applied
+	if altar_blessing:
+		_record_skill_damage("Благословение терновника", dealt - applied)
+	if run_skills.leech_budget > 0.0:
+		var stolen: float = run_skills.leech(dealt)
+		if stolen > 0.0 and hp < max_hp and class_effects.leech_left <= 0.0:
+			class_effects.leech_left = 0.23
+			class_effects.pulse(Art.LEECH, enemy.pos, player, 13.0, 0.39)
+		_heal(stolen)
 	if primary:
 		if spores_ready and run_skills.ranks[RunSkills.Kind.SPORES] > 0:
 			run_skills.spore_kills = 0
@@ -2380,12 +2850,21 @@ func _field_damage_factor(_enemy: Enemy) -> float:
 
 
 func _crawler_in_pack(crawler: Enemy) -> bool:
-	var allies: int = 0
-	for nearby: Enemy in enemies:
+	if crawler.pack_allies.size() == CRAWLER_PACK_ALLIES:
+		var together: bool = true
+		for i: int in crawler.pack_allies:
+			if i >= enemies.size() or enemies[i] == crawler or enemies[i].kind != Foe.CRAWLER or enemies[i].pos.distance_squared_to(crawler.pos) > CRAWLER_PACK_RADIUS * CRAWLER_PACK_RADIUS:
+				together = false
+				break
+		if together:
+			return true
+	crawler.pack_allies.clear()
+	for i: int in enemies.size():
+		var nearby: Enemy = enemies[i]
 		if nearby == crawler or nearby.kind != Foe.CRAWLER or nearby.pos.distance_squared_to(crawler.pos) > CRAWLER_PACK_RADIUS * CRAWLER_PACK_RADIUS:
 			continue
-		allies += 1
-		if allies >= CRAWLER_PACK_ALLIES:
+		crawler.pack_allies.append(i)
+		if crawler.pack_allies.size() >= CRAWLER_PACK_ALLIES:
 			return true
 	return false
 
@@ -2399,7 +2878,7 @@ func _push_small_foe(enemy: Enemy, motion: Vector2) -> void:
 	if stage == Stage.THRONE:
 		enemy.pos = CENTER + (enemy.pos + motion - CENTER).limit_length(THRONE_RADIUS - enemy.radius)
 	else:
-		enemy.pos = GroveMap.walk(enemy.pos, enemy.pos + motion, enemy.terrain_radius, grove_navigation.circles, grove_walls)
+		enemy.pos = grove_navigation.walk(enemy.pos, enemy.pos + motion, enemy.terrain_radius)
 
 
 func _update_common_effects(delta: float) -> void:
@@ -2418,6 +2897,10 @@ func _update_common_effects(delta: float) -> void:
 
 
 func _common_area(center: Vector2, radius: float, damage: float, skill: RunSkills.Kind) -> void:
+	if skill == RunSkills.Kind.SPORES:
+		class_effects.pulse(Art.SPORES, center, center, radius, 0.72)
+	elif skill == RunSkills.Kind.MINE:
+		class_effects.pulse(Art.ROOTS, center, center, radius, 0.58)
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy: Enemy = enemies[index]
 		if enemy.pos.distance_to(center) <= radius + enemy.radius:
@@ -2443,6 +2926,9 @@ func _apply_chain() -> void:
 			break
 		var target: Enemy = enemies[target_index]
 		visited.append(target)
+		class_effects.pulse(Art.BOLT, origin, target.pos, 12.0, 0.34, 0.04 * jump)
+		if class_build.active_rank(Branch.PINS) > 0:
+			_trigger_pins(target.pos, combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR, class_build.fusion == Fusion.SCREEN)
 		origin = target.pos
 		_damage_enemy(target_index, RunSkills.CHAIN_DAMAGE, RunSkills.NAMES[RunSkills.Kind.CHAIN], false)
 
@@ -2475,8 +2961,8 @@ func _update_orbits(thorn_count: int) -> void:
 		var crack: ClassEffects.Anchor = class_effects.anchors[0]
 		for blade: int in 2:
 			if crack.point.distance_to(origin + _sword_direction(blade) * radius) <= 27.0:
-				class_effects.cues.fusion(Fusion.MILL, crack.point, origin, 102.0)
-				class_effects.arm(crack.point, crack.point, 102.0, 55.0 + level * 4.0, _class_source(Branch.RIFT))
+				class_effects.cues.fusion(Fusion.MILL, crack.point, origin, 95.0)
+				_shatter_crack(crack, true)
 				class_effects.anchors.pop_front()
 				break
 	for index in range(enemies.size() - 1, -1, -1):
@@ -2488,6 +2974,7 @@ func _update_orbits(thorn_count: int) -> void:
 				if _hit_segment(enemy.pos, center - direction * 14.0, center + direction * 18.0, sword_contact + enemy.radius):
 					enemy.sword_ready_at = orbit_elapsed + 0.62
 					_branch_cue(Branch.SWORDS, origin, center, radius)
+					class_effects.pulse(Art.VORTEX, enemy.pos, enemy.pos - direction.orthogonal() * 21.0, 21.0, 0.21)
 					_damage_enemy(index, 26.0 + level * 3.0, _class_source(Branch.SWORDS), false)
 					break
 		if enemy.hp <= 0.0 or orbit_elapsed < enemy.thorn_ready_at:
@@ -2495,6 +2982,7 @@ func _update_orbits(thorn_count: int) -> void:
 		for thorn in thorn_count:
 			if enemy.pos.distance_to(_orbit_point(thorn)) <= RunSkills.ORBIT_CONTACT + enemy.radius:
 				enemy.thorn_ready_at = orbit_elapsed + 0.75
+				class_effects.pulse(Art.THORN, enemy.pos, _orbit_point(thorn), 21.0, 0.24)
 				_damage_enemy(index, RunSkills.ORBIT_DAMAGE, RunSkills.NAMES[RunSkills.Kind.ORBIT], false)
 				break
 
@@ -2520,6 +3008,8 @@ func _update_mine(delta: float) -> void:
 
 
 func _hit_segment(point: Vector2, start: Vector2, finish: Vector2, radius: float) -> bool:
+	if start == finish:
+		return point.distance_squared_to(start) <= radius * radius
 	return point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point, start, finish)) <= radius * radius
 
 
@@ -2542,6 +3032,8 @@ func _can_take_damage() -> bool:
 
 func _hurt(damage: float, source: String = "") -> void:
 	if _can_take_damage():
+		if hero >= Heroes.Kind.LON:
+			damage = witness.incoming(self, damage)
 		hp = maxf(0.0, hp - maxf(1.0, damage - hero_data.armor - root_run.bonus(RootKind.ARMOR)))
 		if hp == 0.0:
 			defeat_cause = source
@@ -2618,6 +3110,8 @@ func _collect(delta: float) -> void:
 			xp += gem.value
 			var gale_rank: int = run_skills.ranks[RunSkills.Kind.GALE]
 			if gale_rank > 0:
+				if run_skills.gale_left <= 0.3:
+					class_effects.pulse(Art.GALE, player, player, 52.0, 0.46)
 				run_skills.gale_left = RunSkills.GALE_TIMES[gale_rank]
 			if gem.healing > 0.0:
 				_heal_with_feedback(gem.healing)
@@ -2699,11 +3193,11 @@ func _banish_skill(skill: RunSkills.Kind) -> void:
 
 func _update_combat_stats() -> void:
 	combat_stats = Heroes.combat_stats(hero, level, mutated)
+	if hero >= Heroes.Kind.LON:
+		witness.stats(self)
 	combat_stats.damage *= root_run.factor(RootKind.EDGE)
 	combat_stats.dash *= 1.0 - root_run.bonus(RootKind.HASTE) * 0.01
 	var swords: int = class_build.active_rank(Branch.SWORDS)
-	if class_build.fusion in [Fusion.REAPER, Fusion.MILL, Fusion.BASTION]:
-		swords = 3
 	if swords > 0:
 		combat_stats.sword_radius = 100.0 if swords == 3 else 78.0
 		combat_stats.sword_speed = 5.7 if swords >= 2 else 3.7
@@ -2775,6 +3269,8 @@ func _leave_throne() -> void:
 func _clear_arena_effects() -> void:
 	thorn_bloom.clear()
 	beam_plants_bloom = false
+	witness = WitnessCombat.new()
+	primary_windup = 0.0
 	shots.clear()
 	acid_pools.clear()
 	ram_hits.clear()
@@ -3026,10 +3522,12 @@ func _refresh_hud(snap: bool = false) -> void:
 		if stage != Stage.THRONE:
 			seconds = ceili(maxf(0.0, BOSS_LIMIT - throne_time))
 	var active_skill: String = hero_data.skill
-	if class_build.active_rank(Branch.STRIP) > 0:
-		active_skill = ClassBuild.BRANCH_NAMES[Branch.STRIP]
-	elif class_build.fusion in [Fusion.SPREAD, Fusion.BOIL, Fusion.FUSE, Fusion.QUARANTINE, Fusion.SURGE, Fusion.PRESS]:
+	if hero >= Heroes.Kind.LON:
+		active_skill = witness.status(hero)
+	if class_build.fusion in [Fusion.SPREAD, Fusion.BOIL, Fusion.FUSE, Fusion.QUARANTINE, Fusion.SURGE, Fusion.PRESS]:
 		active_skill = ClassBuild.fusion_name(class_build.fusion)
+	elif class_build.active_rank(Branch.STRIP) > 0:
+		active_skill = ClassBuild.BRANCH_NAMES[Branch.STRIP]
 	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal() if level < LEVEL_CAP else 0, dash_cooldown, snap, active_skill, combat_stats.dash)
 	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
 	if stage in [Stage.WATERWORKS, Stage.CRADLE]:
@@ -3151,22 +3649,6 @@ func _draw_heal_feedback(canvas: CanvasItem) -> void:
 	canvas.draw_string(font, label_position, "+HP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, Color(MINT, opacity))
 
 
-func _draw_attack_feedback(canvas: CanvasItem, ground: Callable = Callable(), air: Callable = Callable()) -> void:
-	for shot: Shot in shots:
-		if shot.dart_effect:
-			AttackEffects.draw_dart(canvas, shot.pos, shot.velocity, shot.age, shot.critical, shot.secondary, air)
-	attack_effects.draw_impacts(canvas, ground, air)
-	var project: Callable = ground if ground.is_valid() else _project_position
-	class_effects.draw(canvas, project, hero_data.color)
-	if amber_target != null and amber_hits > 0:
-		var marker: Vector2 = project.call(amber_target.pos) - Vector2(0.0, 21.0)
-		for index: int in amber_hits:
-			canvas.draw_circle(marker + Vector2((index - (amber_hits - 1) * 0.5) * 7.0, 0.0), 2.8, GOLD, true, -1.0, true)
-	if _stance_ready():
-		var marker: Vector2 = project.call(player)
-		canvas.draw_arc(marker, 22.0, aim.angle() - 0.95, aim.angle() + 0.95, 14, GOLD, 2.5, true)
-
-
 func _draw_golem_sector(canvas: Node2D, origin: Vector2, facing: Vector2, strength: float) -> void:
 	var center: Vector2 = _project_position(origin)
 	var fan: PackedVector2Array = [center]
@@ -3181,16 +3663,37 @@ func _draw_golem_sector(canvas: Node2D, origin: Vector2, facing: Vector2, streng
 
 
 func _draw_rogach_lane(canvas: Node2D, enemy: Enemy) -> void:
-	var edge: Vector2 = enemy.attack_direction.orthogonal() * (enemy.radius + PLAYER_RADIUS)
-	var finish: Vector2 = enemy.pos + enemy.attack_direction * ROGACH_TRAVEL
-	var path: PackedVector2Array = [
-		_project_position(enemy.pos + edge), _project_position(finish + edge),
-		_project_position(finish - edge), _project_position(enemy.pos - edge),
-	]
+	var width: float = enemy.radius + PLAYER_RADIUS
 	var progress: float = 1.0 - enemy.windup / ROGACH_WINDUP
-	canvas.draw_colored_polygon(path, Color(GOLD, 0.10 + progress * 0.21))
-	path.append(path[0])
-	canvas.draw_polyline(path, Color(GOLD, 0.55 + progress * 0.45), 2.5, true)
+	_draw_rush(canvas, enemy.pos, enemy.attack_direction, ROGACH_TRAVEL, width, progress)
+
+
+func _draw_rush(canvas: Node2D, origin: Vector2, direction: Vector2, reach: float, width: float, progress: float) -> void:
+	var start: Vector2 = _project_position(origin)
+	var axis: Vector2 = _project_position(origin + direction * reach) - start
+	var wing: Vector2 = _project_position(origin + direction.orthogonal() * width) - start
+	var finish: Vector2 = start + axis
+	var ember: Color = Color("#ff5637").lerp(Color("#ffe09a"), smoothstep(0.65, 1.0, progress))
+	var path: PackedVector2Array = [start + wing, finish + wing, finish - wing, start - wing]
+	canvas.draw_colored_polygon(path, Color(DANGER, 0.065 + 0.04 * progress))
+	var head: Vector2 = start + axis * (0.13 + 0.86 * progress)
+	for side: float in [-1.0, 1.0]:
+		var edge: Vector2 = wing * side
+		var wake: PackedVector2Array = [start, start.lerp(head, 0.38) + edge * 0.78, head.lerp(finish, 0.15) + edge * 0.61 - axis * 0.12, head.lerp(finish, 0.15)]
+		canvas.draw_colored_polygon(wake, Color(DANGER, 0.13 + 0.12 * progress))
+		for j: int in 3:
+			var at: Vector2 = start + axis * (0.11 + 0.30 * j)
+			var rail: PackedVector2Array = [at + edge * 0.70, at + axis * 0.15 + edge * 0.97, at + axis * 0.26 + edge * 0.92]
+			canvas.draw_polyline(rail, Color(INK, 0.58), 3.6, true)
+			canvas.draw_polyline(rail, Color(ember, 0.42 + 0.32 * progress), 1.5, true)
+	for i: int in 4:
+		var step: float = (i + 0.6) / 4.0
+		var at: Vector2 = start + axis * step
+		var mark: PackedVector2Array = [at - axis * 0.065 + wing * 0.46, at, at - axis * 0.065 - wing * 0.46]
+		canvas.draw_polyline(mark, Color(ember, 0.84 if step <= progress else 0.34), 2.2, true)
+	var crest: PackedVector2Array = [head + wing * 0.86 - axis * 0.115, head, head - wing * 0.86 - axis * 0.115]
+	canvas.draw_polyline(crest, Color(DANGER, 0.35), 8.0, true)
+	canvas.draw_polyline(crest, Color("#ffe4ac"), 2.6, true)
 
 
 func _draw_queen_health(canvas: Node2D, origin: Vector2) -> void:

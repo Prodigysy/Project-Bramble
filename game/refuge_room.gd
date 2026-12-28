@@ -8,10 +8,12 @@ const GarrukVisual = preload("res://game/garruk_3d_visual.gd")
 const HeroVisual = preload("res://game/quaternius_hero_visual.gd")
 const RefugeAvatar = preload("res://game/refuge_avatar.gd")
 const Resident = preload("res://game/refuge_resident.gd")
+const WitnessVisual = preload("res://game/witness_visual.gd")
 const RefugeProgress = preload("res://game/refuge_progress.gd")
 const CELL: float = 0.48
 const PLAYER_RADIUS: float = 0.31
 const SPEED: float = 4.65
+const LYNX_SPOT: Vector2 = Vector2(13.71, 15.87)
 const SPOTS: Dictionary[int, Vector2] = {
 	Station.MAP: Vector2(5.18, 16.23),
 	Station.DOOR: Vector2(3.20, 19.25),
@@ -24,6 +26,9 @@ const SPOTS: Dictionary[int, Vector2] = {
 	Station.VESPER: Vector2(7.23, 14.56),
 	Station.GARRUK: Vector2(18.86, 6.69),
 	Station.MIRA: Vector2(5.96, 6.21),
+	Station.LON: Vector2(12.64, 15.18),
+	Station.SWORDSMAN: Vector2(10.21, 10.86),
+	Station.ASSASSIN: Vector2(3.82, 8.44),
 }
 const CAPTIONS: Dictionary[int, String] = {
 	Station.MAP: "Карта выхода",
@@ -35,15 +40,18 @@ const CAPTIONS: Dictionary[int, String] = {
 }
 const RESIDENT_STATIONS: Dictionary[int, Heroes.Kind] = {
 	Station.VESPER: Heroes.Kind.VESPER, Station.GARRUK: Heroes.Kind.GARRUK, Station.MIRA: Heroes.Kind.MIRA,
+	Station.LON: Heroes.Kind.LON, Station.SWORDSMAN: Heroes.Kind.SWORDSMAN, Station.ASSASSIN: Heroes.Kind.ASSASSIN,
 }
 const RESIDENTS: Dictionary[Heroes.Kind, Vector2] = {
-	Heroes.Kind.VESPER: Vector2(7.16, 15.43), Heroes.Kind.GARRUK: Vector2(18.92, 5.76), Heroes.Kind.MIRA: Vector2(5.91, 5.24),
+	Heroes.Kind.VESPER: Vector2(7.16, 15.43), Heroes.Kind.GARRUK: Vector2(18.74, 5.88), Heroes.Kind.MIRA: Vector2(5.91, 5.24),
+	Heroes.Kind.LON: Vector2(12.64, 16.08), Heroes.Kind.SWORDSMAN: Vector2(9.46, 10.27), Heroes.Kind.ASSASSIN: Vector2(2.94, 8.44),
 }
 const TASK_FACING: Dictionary[Heroes.Kind, Vector2] = {
 	Heroes.Kind.VESPER: Vector2(-0.74, 0.62), Heroes.Kind.GARRUK: Vector2(0.95, -0.32), Heroes.Kind.MIRA: Vector2(-0.96, 0.15),
+	Heroes.Kind.LON: Vector2(0.82, -0.37), Heroes.Kind.SWORDSMAN: Vector2(0.67, 0.83), Heroes.Kind.ASSASSIN: Vector2(-0.89, -0.46),
 }
 
-enum Station { NONE, MAP, DOOR, BENCH, ALTAR, DANCERS, RECORDS, DANCER_WINDOW, DANCER_BENCH, VESPER, GARRUK, MIRA }
+enum Station { NONE, MAP, DOOR, BENCH, ALTAR, DANCERS, RECORDS, DANCER_WINDOW, DANCER_BENCH, VESPER, GARRUK, MIRA, LON, SWORDSMAN, ASSASSIN }
 
 var world: World = World.new()
 var furnishings: Furnishings = Furnishings.new()
@@ -53,6 +61,9 @@ var player: CharacterBody3D = CharacterBody3D.new()
 var avatar: Node3D = Node3D.new()
 var garruk: GarrukVisual
 var female: HeroVisual
+var witness: WitnessVisual
+var lynx: WitnessVisual
+var lynx_body: StaticBody3D
 var hero: Heroes.Kind = Heroes.Kind.MIRA
 var first_visit: bool = true
 var navigation: AStarGrid2D = AStarGrid2D.new()
@@ -116,10 +127,35 @@ func _make_hero(kind: Heroes.Kind) -> void:
 	var model: Node3D = RefugeAvatar.create(avatar, kind)
 	garruk = model as GarrukVisual
 	female = model as HeroVisual
+	witness = model as WitnessVisual
+
+
+func _resident_body(parent: Node3D, radius: float, height: float) -> StaticBody3D:
+	var body: StaticBody3D = StaticBody3D.new()
+	var collider: CollisionShape3D = CollisionShape3D.new()
+	var shape: CylinderShape3D = CylinderShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	collider.shape = shape
+	collider.position.y = height * 0.5
+	body.add_child(collider)
+	parent.add_child(body)
+	return body
 
 
 func _sync_residents(available: Array[Heroes.Kind]) -> void:
 	var guest_height: float = Resident.eye_level(avatar)
+	if available.has(Heroes.Kind.LON) and lynx == null:
+		lynx = WitnessVisual.new()
+		add_child(lynx)
+		lynx.setup(Heroes.Kind.LON, true, true)
+		lynx.position = world.point(LYNX_SPOT)
+		lynx.rotation.y = RefugeAvatar.facing(Vector2(-0.87, 0.22))
+		lynx_body = _resident_body(lynx, 0.35, 0.62)
+	if lynx != null:
+		lynx.visible = available.has(Heroes.Kind.LON)
+		lynx_body.collision_layer = 1 if lynx.visible else 0
+		lynx.process_mode = Node.PROCESS_MODE_INHERIT if lynx.visible else Node.PROCESS_MODE_DISABLED
 	for kind: Heroes.Kind in RESIDENTS:
 		if available.has(kind) and kind != hero and not residents.has(kind):
 			var person: Resident = Resident.new()
@@ -127,16 +163,7 @@ func _sync_residents(available: Array[Heroes.Kind]) -> void:
 			add_child(person)
 			person.setup(kind, TASK_FACING[kind])
 			residents[kind] = person
-			var body: StaticBody3D = StaticBody3D.new()
-			var collider: CollisionShape3D = CollisionShape3D.new()
-			var shape: CylinderShape3D = CylinderShape3D.new()
-			shape.radius = 0.32
-			shape.height = 1.35
-			collider.shape = shape
-			collider.position.y = 0.68
-			body.add_child(collider)
-			person.add_child(body)
-			resident_bodies[kind] = body
+			resident_bodies[kind] = _resident_body(person, 0.32, 1.35)
 		if residents.has(kind):
 			var attending: bool = available.has(kind) and kind != hero
 			residents[kind].guest_height = guest_height
@@ -207,6 +234,8 @@ func step(heading: Vector2, delta: float) -> void:
 		female.sync_pose(moving, false, false, false)
 	if garruk != null:
 		garruk.sync_pose(moving, false, false, false)
+	if witness != null:
+		witness.sync_room(moving)
 	furnishings.update_door(player.position, delta)
 	_update_station()
 
@@ -266,6 +295,8 @@ func _build_pathfind() -> void:
 			var id: Vector2i = Vector2i(x, z)
 			var here: Vector2 = navigation.get_point_position(id)
 			var blocked: bool = not world.on_floor(here)
+			if lynx != null and lynx.visible and LYNX_SPOT.distance_squared_to(here) < 0.77 * 0.77:
+				blocked = true
 			for area: Rect2 in world.walk_obstacles:
 				if area.grow(PLAYER_RADIUS + 0.11).has_point(here):
 					blocked = true

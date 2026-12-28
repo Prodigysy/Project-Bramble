@@ -1,5 +1,7 @@
 extends Node3D
 
+const Motion = preload("res://game/hero_motion.gd")
+const Heroes = preload("res://game/heroes.gd")
 const WARRIOR_IDLE_PATH: String = "res://game/models/heroes/warrior-idle-grounded.glb"
 const WARRIOR_RUN_PATH: String = "res://game/models/heroes/warrior-run-v2.glb"
 const WARRIOR_RUN: StringName = &"locomotion/Run"
@@ -23,6 +25,7 @@ var warrior_model: Node3D
 var warrior_idle: StringName = &""
 var death_started: bool = false
 var moving_rate: float = 1.0
+var motion: Motion
 var animating: bool = true
 
 
@@ -33,6 +36,8 @@ func _ready() -> void:
 			warrior_model = warrior
 			warrior.rotation.y = PI
 			add_child(warrior)
+			motion = Motion.new()
+			motion.bind(warrior, animator, Heroes.Kind.GARRUK, WARRIOR_RUN, WARRIOR_SWING, WARRIOR_RAM)
 			_play(warrior_idle)
 			return
 		warrior.free()
@@ -95,7 +100,7 @@ func _setup_warrior_animation(warrior: Node3D) -> bool:
 	if not skeletons.is_empty():
 		var rig: Skeleton3D = skeletons[0] as Skeleton3D
 		var stance: Animation = player.get_animation(idle)
-		library.add_animation(&"Glaive", _combat_clip(stance, rig, 0.31, {
+		library.add_animation(&"Glaive", _combat_clip(stance, rig, 0.38, {
 			"Hips": [Vector3(1, -8, 0), Vector3(3, 11, -3), Vector3(0, 5, -1)],
 			"Spine01": [Vector3(-3, -19, 3), Vector3(9, 29, -7), Vector3(3, 13, -4)],
 			"RightArm": [Vector3(-34, -18, 19), Vector3(23, 35, -24), Vector3(12, 14, -10)],
@@ -139,7 +144,8 @@ func _combat_clip(stance: Animation, rig: Skeleton3D, length: float, poses: Dict
 		var rest: Quaternion = rig.get_bone_global_rest(bone).basis.orthonormalized().get_rotation_quaternion()
 		var base: Quaternion = neutral
 		var frames: Array = poses[name]
-		var fractions: PackedFloat32Array = [0.09, 0.29, 0.63]
+		action.track_set_interpolation_type(track, Animation.INTERPOLATION_CUBIC)
+		var fractions: PackedFloat32Array = [0.10, 0.34, 0.61]
 		for index: int in frames.size():
 			var tilt: Vector3 = frames[index]
 			var motion: Quaternion = Quaternion.from_euler(tilt * (PI / 180.0))
@@ -165,11 +171,13 @@ func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool, pace: 
 	if animator == null or death_started:
 		return
 	if warrior_model != null:
-		moving_rate = clampf(pace, 0.62, 1.35)
+		moving_rate = clampf(pace * 1.19, 0.62, 1.55)
+		motion.moving = moving
+		motion.rate = moving_rate
 		if not fallen and ramming and animator.has_animation(WARRIOR_RAM):
 			_play(WARRIOR_RAM, 0.26, 0.055)
 		elif not fallen and swinging and animator.has_animation(WARRIOR_SWING):
-			_play(WARRIOR_SWING, 0.31, 0.055, swing_started)
+			_play(WARRIOR_SWING, 0.38, 0.048, swing_started)
 		elif clip not in [WARRIOR_SWING, WARRIOR_RAM] or not animator.is_playing():
 			_play(WARRIOR_RUN if moving and not fallen else warrior_idle, 0.0, 0.16)
 		set_animating(animating)
@@ -222,11 +230,14 @@ func play_death() -> void:
 func _play(next_clip: StringName, duration: float = 0.0, blend: float = 0.08, restart: bool = false) -> void:
 	if clip == next_clip and not restart:
 		return
+	var resume_run: bool = next_clip == WARRIOR_RUN and clip in [WARRIOR_SWING, WARRIOR_RAM]
 	clip = next_clip
 	var speed: float = animator.get_animation(clip).length / duration if duration > 0.0 else 1.0
 	animator.play(clip, blend, speed)
 	if restart:
 		animator.seek(0.0, true)
+	elif resume_run:
+		animator.seek(motion.phase, true)
 
 
 func _remove_ram_root_travel() -> void:

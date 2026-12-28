@@ -4,16 +4,58 @@ const GroveMap = preload("res://game/grove_map.gd")
 const CELL: float = 16.0
 const ORIGIN: Vector2 = GroveMap.BOUNDS.position + Vector2.ONE * (CELL * 0.5)
 const INVALID_CELL: Vector2i = Vector2i(-1, -1)
+const SECTOR_SIZE: float = 96.0
+const INDEX_RADIUS: float = 32.0
+
+
+class Sector:
+	var circles: Array[Vector3] = []
+	var walls: Array[Rect2] = []
 
 var circles: Array[Vector3] = []
 var walls: Array[Rect2] = []
 var grids: Dictionary[float, AStarGrid2D] = {}
+var sectors: Dictionary[Vector2i, Sector] = {}
+var empty_sector: Sector = Sector.new()
 
 
 func set_obstacles(round_obstacles: Array[Vector3], rectangular_obstacles: Array[Rect2]) -> void:
 	circles = round_obstacles
 	walls = rectangular_obstacles
 	grids.clear()
+	sectors.clear()
+	for circle: Vector3 in circles:
+		var box: Rect2 = Rect2(Vector2(circle.x, circle.y), Vector2.ZERO).grow(circle.z)
+		for sector: Sector in _overlap(box):
+			sector.circles.append(circle)
+	for wall: Rect2 in walls:
+		for sector: Sector in _overlap(wall):
+			sector.walls.append(wall)
+
+
+func _overlap(area: Rect2) -> Array[Sector]:
+	var padded: Rect2 = area.grow(INDEX_RADIUS + 0.02)
+	var first: Vector2i = Vector2i((padded.position / SECTOR_SIZE).floor())
+	var last: Vector2i = Vector2i((padded.end / SECTOR_SIZE).floor())
+	var result: Array[Sector] = []
+	for y: int in range(first.y, last.y + 1):
+		for x: int in range(first.x, last.x + 1):
+			var cell: Vector2i = Vector2i(x, y)
+			if not sectors.has(cell):
+				sectors[cell] = Sector.new()
+			result.append(sectors[cell])
+	return result
+
+
+func walk(start: Vector2, target: Vector2, radius: float) -> Vector2:
+	if start == target:
+		return start
+	if radius <= INDEX_RADIUS and start.distance_squared_to(target) <= radius * radius:
+		var cell: Vector2i = Vector2i((target / SECTOR_SIZE).floor())
+		var sector: Sector = sectors.get(cell, empty_sector)
+		if GroveMap.can_stand(target, radius + 0.03, sector.circles, sector.walls):
+			return target
+	return GroveMap.walk(start, target, radius, circles, walls)
 
 
 func route(start: Vector2, target: Vector2, radius: float) -> PackedVector2Array:
@@ -90,7 +132,7 @@ func _near_cell(grid: AStarGrid2D, point: Vector2, radius: float, reachable: boo
 			var distance: float = point.distance_squared_to(position)
 			if distance >= best_distance:
 				continue
-			if reachable and GroveMap.walk(point, position, radius, circles, walls).distance_squared_to(position) > 0.04:
+			if reachable and walk(point, position, radius).distance_squared_to(position) > 0.04:
 				continue
 			best = id
 			best_distance = distance

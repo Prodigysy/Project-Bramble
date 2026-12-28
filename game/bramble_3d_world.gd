@@ -29,6 +29,7 @@ const ARCADE_BAY: PackedScene = preload("res://art/environment/throne/architectu
 const THRONE_HALL: PackedScene = preload("res://art/environment/throne/scenes/throne-hall.glb")
 const GroveCaptureVisuals = preload("res://game/grove_capture_visuals.gd")
 const GroveTerrain = preload("res://game/grove_terrain.gd")
+const GroveBatches = preload("res://game/grove_batches.gd")
 const ThroneCourt = preload("res://game/throne_court.gd")
 const GroveTrees = preload("res://game/grove_trees.gd")
 const ROOT_BARREL: PackedScene = preload("res://art/environment/grove/roots/barrel-body.glb")
@@ -62,6 +63,7 @@ var grove_walls: Array[Rect2] = GroveMap.river_obstacles()
 var grove_terrain: GroveTerrain
 var capture_visuals: GroveCaptureVisuals
 var greenhouse_floor_height: float = 0.02
+var greenhouse_floor: Rect2
 var barrel_models: Dictionary[Vector2, Node3D] = {}
 var root_models: Dictionary[Vector2, Node3D] = {}
 var grove_river: AnimationPlayer
@@ -212,6 +214,7 @@ func _build_imported_grove() -> bool:
 	if grove_river != null and grove_river.has_animation("river_flow"):
 		grove_river.get_animation("river_flow").loop_mode = Animation.LOOP_LINEAR
 		grove_river.play("river_flow")
+	GroveBatches.bake(map_model)
 	return true
 
 
@@ -330,6 +333,8 @@ func _setup_grove_landmarks(map_model: Node3D) -> void:
 		tile.material_override = paving
 		var bounds: AABB = tile.global_transform * tile.get_aabb()
 		greenhouse_floor_height = maxf(greenhouse_floor_height, bounds.end.y)
+		var floor_tile: Rect2 = Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z)
+		greenhouse_floor = greenhouse_floor.merge(floor_tile) if greenhouse_floor.has_area() else floor_tile
 	_tint_grove_meshes(map_model, "Sedge*", Color("#363d25"), 0.91)
 	_tint_grove_meshes(map_model, "Briar foliage*", Color("#492937"), 0.95)
 	_install_grove_sculptures(map_model)

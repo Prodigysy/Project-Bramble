@@ -13,6 +13,8 @@ enum Action { TRAINING, UPPER, LOWER, CARGO, FRUIT, BELL_HINT, BELL_LOW, BELL_HI
 const CELL_SCALE: float = 2.0
 const FittedModel = preload("res://game/fitted_model.gd")
 const FERRY_MODEL: PackedScene = preload("res://art/environment/waterworks/ferry-deck.glb")
+const FERRY_SIZE: Vector3 = Vector3(9.75, 1.06, 7.72)
+const DECK_HEIGHT: float = 0.24
 const BLADE_MODEL: PackedScene = preload("res://art/environment/waterworks/sluice-blade.glb")
 const ROOTS: Mesh = preload("res://art/environment/waterworks/eel-weir.res")
 const MASONRY: Shader = preload("res://game/waterworks_masonry.gdshader")
@@ -75,6 +77,15 @@ var bell_tones: Dictionary[Action, AudioStreamWAV] = {}
 var bell_player: AudioStreamPlayer = AudioStreamPlayer.new()
 
 
+func deck_lift(at: Vector3) -> float:
+	var local: Vector3 = at - ferry_deck.position
+	if absf(local.x) > FERRY_SIZE.x * 0.5 + 0.8 or absf(local.z) > FERRY_SIZE.z * 0.5 + 1.0:
+		return 0.0
+	local = local * ferry_deck.basis
+	var edge: float = maxf(absf(local.x) - FERRY_SIZE.x * 0.5, absf(local.z) - FERRY_SIZE.z * 0.5)
+	return DECK_HEIGHT * (1.0 - smoothstep(-0.06, 0.28, edge))
+
+
 func _ready() -> void:
 	training_gate = _gate([Rect2(5.95, 15, 0.28, 12)], true)
 	upper_gate = _gate([Rect2(5.92, 16.8, 5.18, 0.23), Rect2(10.88, 16.8, 0.23, 5.2)])
@@ -85,7 +96,7 @@ func _ready() -> void:
 	ferry_deck = Node3D.new()
 	ferry_deck.position = Vector3(95.0, 0.0, 44.0)
 	add_child(ferry_deck)
-	FittedModel.add(ferry_deck, FERRY_MODEL, Vector3(0, -0.29, 0), Vector3(9.75, 1.06, 7.72))
+	FittedModel.add(ferry_deck, FERRY_MODEL, Vector3(0, -0.29, 0), FERRY_SIZE)
 	ferry_deck.rotation.y = 0.11
 	cargo = Node3D.new()
 	cargo.position = Vector3(43.6, 2.4, 27.1)

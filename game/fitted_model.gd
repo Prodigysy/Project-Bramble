@@ -1,6 +1,15 @@
 extends RefCounted
 
 
+static func scene_for(source: String, compact: String) -> PackedScene:
+	for path: String in [compact, source]:
+		if ResourceLoader.exists(path, "PackedScene"):
+			var scene: PackedScene = load(path) as PackedScene
+			if scene != null:
+				return scene
+	return null
+
+
 static func add(parent: Node3D, source: PackedScene, at: Vector3, size: Vector3, keep_proportions: bool = false) -> Node3D:
 	return fit(parent, source.instantiate() as Node3D, at, size, keep_proportions)
 
