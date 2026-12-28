@@ -30,7 +30,6 @@ const CODEX_ART: String = "res://art/ui/glossary/codex-panel.png"
 const FOE_ATLAS: String = "res://art/ui/glossary/enemy-portraits.png"
 const HOME_ART_SIZE: Vector2 = Vector2(1672.0, 941.0)
 const HOME_EXIT: int = 4
-const HOME_WATERWORKS: int = 5
 const HOME_CONTINUE: int = 6
 const HOME_REFUGE: int = 7
 const HOME_HISTORY: int = 3
@@ -49,7 +48,6 @@ const HOME_ACTION_RECTS: Array[Rect2] = [
 	Rect2(658.0, 820.0, 356.0, 58.0),
 ]
 const HOME_EXIT_RECT: Rect2 = Rect2(1538.0, 38.0, 83.0, 75.0)
-const HOME_TEST_RECT: Rect2 = Rect2(46, 40, 250, 54)
 const HOME_REFUGE_RECT: Rect2 = Rect2(82, 842, 328, 64)
 const HOME_HISTORY_RECT: Rect2 = Rect2(1262, 842, 328, 64)
 const THRONE_TRIM: Color = Color("#ac6971")
@@ -129,6 +127,8 @@ var xp_text := Label.new()
 var level_text := Label.new()
 var skill_text := Label.new()
 var map_hint: Label = Label.new()
+var waterworks_button: Button = Button.new()
+var waterworks_available: bool = false
 var aim_text: Label = Label.new()
 var build_panel: BuildSummary = BuildSummary.new()
 var crest: RunCrest = RunCrest.new()
@@ -246,11 +246,23 @@ func _setup_run_panels() -> void:
 	map_overlay.visibility_changed.connect(func() -> void:
 		build_panel.visible = not map_overlay.visible
 		minimap.visible = not map_overlay.visible and map_hint.visible
-		map_hint.text = "Закрыть  [M]  ·  [Esc]" if map_overlay.visible else "Карта  [M]"
+		_update_map_controls()
 		minimap.queue_redraw()
 	)
 	map_hint.text = "Карта  [M]"
 	_place_label(map_hint, Rect2(24.0, 678.0, 204.0, 24.0), 15, PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+
+	waterworks_button.text = "В Водоводы   [F9]"
+	waterworks_button.tooltip_text = "Переход без сохранения. Герой и навыки останутся.\nВернуться в рощу в этом забеге нельзя."
+	waterworks_button.position = Vector2(24, 625)
+	waterworks_button.size = Vector2(204, 46)
+	waterworks_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	waterworks_button.focus_mode = Control.FOCUS_NONE
+	Thorns.dress(waterworks_button, Finish.ACTION, Thorns.JADE)
+	waterworks_button.add_theme_font_size_override("font_size", 17)
+	waterworks_button.add_theme_color_override("font_color", Thorns.JADE)
+	waterworks_button.hide()
+	status.add_child(waterworks_button)
 
 	build_panel.position = Vector2(1030.0, 550.0)
 	status.add_child(build_panel)
@@ -271,6 +283,22 @@ func update_grove_maps(player_position: Vector2, in_grove: bool, remaining: Arra
 		minimap.visible = not map_overlay.visible
 	minimap.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
 	map_overlay.update_state(player_position, in_grove, remaining, altar, altar_progress, portal_open)
+
+
+func set_waterworks_available(available: bool) -> void:
+	if waterworks_available != available:
+		waterworks_available = available
+		_update_map_controls()
+
+
+func _update_map_controls() -> void:
+	waterworks_button.visible = waterworks_available and map_overlay.visible
+	if map_overlay.visible:
+		map_hint.text = "Закрыть  [M]  ·  [Esc]"
+	elif waterworks_available:
+		map_hint.text = "Карта [M]  ·  Водоводы [F9]"
+	else:
+		map_hint.text = "Карта  [M]"
 
 
 func toggle_map_overlay() -> void:
@@ -388,8 +416,6 @@ func show_home() -> void:
 	)
 	_home_corner_button(HOME_REFUGE, "Убежище", HOME_REFUGE_RECT, 22)
 	_home_corner_button(HOME_HISTORY, "История забегов", HOME_HISTORY_RECT, 22)
-	var preview: Button = _home_corner_button(HOME_WATERWORKS, "Тест Водоводов", HOME_TEST_RECT, 17)
-	preview.tooltip_text = "Открыть Водоводы отдельно от забега"
 	_open_options()
 
 
@@ -411,7 +437,7 @@ func _home_corner_button(action: int, caption: String, bounds: Rect2, font_size:
 	Thorns.dress(button, Finish.ROW if action == HOME_EXIT else Finish.ACTION)
 	button.custom_minimum_size = Vector2.ZERO
 	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_color_override("font_color", Thorns.GOLD if action != HOME_WATERWORKS else Thorns.PALE)
+	button.add_theme_color_override("font_color", Thorns.GOLD)
 	home_actions.add_child(button)
 	_anchor_home_art(button, bounds)
 	return button
@@ -1010,6 +1036,9 @@ func show_settings(window_mode: String, aim_mode: String, levels: PackedFloat32A
 	Thorns.rule(keys)
 	var names: Array[String] = ["Движение", "Навык", "Смена прицела", "Карта", "Выбор карты", "Взаимодействие", "Статистика", "Пауза"]
 	var shortcuts: Array[String] = ["WASD / стрелки", "Пробел / ПКМ", "Tab", "M  /  \\", "1 – 5", "E", "F3", "Esc"]
+	if waterworks_button.pressed.has_connections():
+		names.insert(4, "Роща → Водоводы")
+		shortcuts.insert(4, "F9")
 	for index: int in names.size():
 		var key: HBoxContainer = Thorns.row(keys, 16)
 		key.size_flags_vertical = Control.SIZE_EXPAND_FILL

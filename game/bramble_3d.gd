@@ -1,7 +1,6 @@
 extends "res://game/bramble.gd"
 
 const PrototypeWorld = preload("res://game/bramble_3d_world.gd")
-const WATERWORKS_PREVIEW: PackedScene = preload("res://game/waterworks_preview.tscn")
 const WaterworksRun = preload("res://game/waterworks_run.gd")
 const WaterworksCheckpoint = preload("res://game/waterworks_checkpoint.gd")
 const RESUME_WATERWORKS: StringName = &"bramble_resume_waterworks"
@@ -122,6 +121,7 @@ func _ready() -> void:
 			screen_effects.visible = not hud.overlay.visible
 	)
 	hud.throne.project = _project_position
+	hud.waterworks_button.pressed.connect(_travel_from_grove)
 	hud.add_child(metrics)
 	metrics.position = Vector2(24.0, 98.0)
 	metrics.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -174,9 +174,6 @@ func _setup_world() -> void:
 
 
 func _choose(index: int) -> void:
-	if menu == Menu.HOME and index == HUD.HOME_WATERWORKS:
-		get_tree().change_scene_to_packed(WATERWORKS_PREVIEW)
-		return
 	if menu == Menu.HOME and index == HUD.HOME_CONTINUE:
 		if suspended_run:
 			suspended_run = false
@@ -249,7 +246,27 @@ func _show_run_result(record: RunHistory.Record) -> void:
 	super(record)
 
 
+func _can_travel_from_grove() -> bool:
+	return run_started and menu == Menu.NONE and stage in [Stage.GROVE, Stage.PORTAL] and hp > 0.0 and waterworks == null
+
+
+func _travel_from_grove() -> void:
+	if not _can_travel_from_grove():
+		return
+	checkpoint_id = ""
+	barrel_count = 0
+	move_finger = -1
+	touch_axis = Vector2.ZERO
+	touch_dash = false
+	_enter_waterworks(false)
+	_refresh_hud(true)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_F9 or event.physical_keycode == KEY_F9) and _can_travel_from_grove():
+		get_viewport().set_input_as_handled()
+		_travel_from_grove()
+		return
 	if stage == Stage.WATERWORKS and menu == Menu.NONE and event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_E:
 			waterworks.interact(self)
@@ -336,8 +353,10 @@ func _enter_waterworks(save_checkpoint: bool = true) -> void:
 		checkpoint_id = checkpoint.save(self)
 		var saved: String = " Забег сохранён." if not checkpoint_id.is_empty() else " Сохранение не удалось."
 		waterworks.level._announce("Ты вошёл в Корневые водоводы. Открой учебный затвор." + saved)
+	elif not checkpoint_id.is_empty():
+		waterworks.level._announce("Забег продолжен. Открой затвор.")
 	else:
-		waterworks.level._announce("Забег продолжен. Открой учебный затвор.")
+		waterworks.level._announce("Переход из рощи без сохранения. Открой затвор.")
 	_update_camera()
 
 
@@ -398,6 +417,7 @@ func _reward(enemy: Enemy) -> void:
 
 func _refresh_hud(snap: bool = false) -> void:
 	super(snap)
+	hud.set_waterworks_available(_can_travel_from_grove())
 	if waterworks != null and stage == Stage.WATERWORKS:
 		var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
 		hud.update_run(int(time + throne_time), waterworks.level.route.objective(), waterworks.notice(), aim_mode)
