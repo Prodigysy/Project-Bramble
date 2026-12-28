@@ -7,6 +7,7 @@ const Heroes = preload("res://game/heroes.gd")
 const GarrukVisual = preload("res://game/garruk_3d_visual.gd")
 const HeroVisual = preload("res://game/quaternius_hero_visual.gd")
 const RefugeAvatar = preload("res://game/refuge_avatar.gd")
+const Resident = preload("res://game/refuge_resident.gd")
 const RefugeProgress = preload("res://game/refuge_progress.gd")
 const CELL: float = 0.48
 const PLAYER_RADIUS: float = 0.31
@@ -58,9 +59,8 @@ var navigation: AStarGrid2D = AStarGrid2D.new()
 var route: PackedVector2Array = PackedVector2Array()
 var route_cursor: int = 0
 var station: Station = Station.NONE
-var residents: Dictionary[Heroes.Kind, Node3D] = {}
+var residents: Dictionary[Heroes.Kind, Resident] = {}
 var resident_bodies: Dictionary[Heroes.Kind, StaticBody3D] = {}
-var resident_clock: float = 0.0
 
 
 func _ready() -> void:
@@ -118,13 +118,13 @@ func _make_hero(kind: Heroes.Kind) -> void:
 
 
 func _sync_residents(available: Array[Heroes.Kind]) -> void:
+	var guest_height: float = Resident.eye_level(avatar)
 	for kind: Heroes.Kind in RESIDENTS:
 		if available.has(kind) and kind != hero and not residents.has(kind):
-			var person: Node3D = Node3D.new()
+			var person: Resident = Resident.new()
 			person.position = world.point(RESIDENTS[kind])
-			person.rotation.y = RefugeAvatar.facing(TASK_FACING[kind])
 			add_child(person)
-			RefugeAvatar.create(person, kind)
+			person.setup(kind, TASK_FACING[kind])
 			residents[kind] = person
 			var body: StaticBody3D = StaticBody3D.new()
 			var collider: CollisionShape3D = CollisionShape3D.new()
@@ -138,6 +138,7 @@ func _sync_residents(available: Array[Heroes.Kind]) -> void:
 			resident_bodies[kind] = body
 		if residents.has(kind):
 			var attending: bool = available.has(kind) and kind != hero
+			residents[kind].guest_height = guest_height
 			residents[kind].visible = attending
 			resident_bodies[kind].collision_layer = 1 if attending else 0
 			residents[kind].process_mode = Node.PROCESS_MODE_INHERIT if attending else Node.PROCESS_MODE_DISABLED
@@ -145,19 +146,10 @@ func _sync_residents(available: Array[Heroes.Kind]) -> void:
 
 
 func _process(delta: float) -> void:
-	resident_clock += delta
 	for kind: Heroes.Kind in residents:
-		var actor: Node3D = residents[kind]
-		if not actor.visible:
-			continue
-		var to_player: Vector3 = player.position - actor.position
-		var greeting: bool = to_player.length_squared() < 3.1
-		var facing: Vector2 = Vector2(to_player.x, to_player.z) if greeting else TASK_FACING[kind]
-		var glance: float = 0.0 if greeting else sin(resident_clock * 0.58 + float(kind) * 1.7) * 0.17
-		actor.rotation.y = rotate_toward(actor.rotation.y, RefugeAvatar.facing(facing) + glance, delta * 2.4)
-		var model: Node3D = actor.get_child(0) as Node3D
-		var attention: float = 0.0 if greeting else 0.045 + sin(resident_clock * 0.94 + float(kind)) * 0.025
-		model.rotation.x = move_toward(model.rotation.x, attention, delta * 0.25)
+		var actor: Resident = residents[kind]
+		if actor.visible:
+			actor.follow_guest(player.position, delta)
 
 
 func caption(id: Station) -> String:
