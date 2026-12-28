@@ -12,6 +12,8 @@ enum Menu {
 const GroveMap = preload("res://game/grove_map.gd")
 const GroveEncounters = preload("res://game/grove_encounters.gd")
 const GroveNavigation = preload("res://game/grove_navigation.gd")
+const ThornBloom = preload("res://game/thorn_bloom.gd")
+const SylvariaBar = preload("res://game/sylvaria_bar.gd")
 const CENTER := Vector2(640, 372)
 const HALF_SCREEN := Vector2(640, 360)
 const GROVE_ZOOM: float = 1.15
@@ -35,6 +37,8 @@ const QUEEN_CAST_WINDUP: Array[float] = [0.0, 0.67, 0.60, 0.79, 0.80]
 const QUEEN_CAST_RECOVERY: Array[float] = [0.0, 0.47, 0.45, 0.46, 0.51]
 const QUEEN_BEAM_WINDUP: float = 1.25
 const QUEEN_BEAM_RECOVERY: float = 0.53
+const QUEEN_SHIELD_TIME: float = 8.0
+const QUEEN_PHASE_HP: Array[float] = [0.65, 0.30]
 const QUEEN_WRATH_WARNING: float = 1.5
 const QUEEN_WALK_SPEED: float = 79.0
 const QUEEN_RUN_SPEED: float = 103.0
@@ -379,6 +383,8 @@ var beam_charge := 0.0
 var beam_flash := 0.0
 var beam_direction := Vector2.RIGHT
 var beam_length := 0.0
+var beam_plants_bloom: bool = false
+var thorn_bloom: ThornBloom = ThornBloom.new()
 var pillars: Array[Vector2] = [
 	CENTER + Vector2(-168, -139), CENTER + Vector2(168, -139),
 	CENTER + Vector2(-168, 139), CENTER + Vector2(168, 139),
@@ -2735,6 +2741,8 @@ func _leave_throne() -> void:
 
 
 func _clear_arena_effects() -> void:
+	thorn_bloom.clear()
+	beam_plants_bloom = false
 	shots.clear()
 	acid_pools.clear()
 	ram_hits.clear()
@@ -2785,6 +2793,9 @@ func _update_queen(delta: float) -> void:
 		return
 	beam_flash = maxf(0.0, beam_flash - delta)
 	queen_beam_tail = maxf(0.0, queen_beam_tail - delta)
+	var thorn_damage: float = thorn_bloom.advance(delta, player)
+	if thorn_damage > 0.0:
+		_hurt(thorn_damage, "Бутон терний Сильварии" if thorn_bloom.impact == ThornBloom.Zone.BUD else "Терновый венец Сильварии")
 	if _throne_hazard_active() and player.distance_to(CENTER) > THRONE_SAFE_RADIUS:
 		_hurt(13.0, "Терновое кольцо Сильварии")
 	if queen_cast != QueenCast.NONE:
@@ -2798,6 +2809,10 @@ func _update_queen(delta: float) -> void:
 	if phase >= 2 and queen_beam_tail <= 0.0:
 		_update_beam(delta)
 	if beam_charge > 0.0 or queen_beam_tail > 0.0:
+		return
+	if thorn_bloom.zone != ThornBloom.Zone.NONE:
+		queen.attack = maxf(0.0, queen.attack - delta)
+		_move_queen(delta)
 		return
 	if spiraling:
 		spiral_time -= delta
@@ -2899,15 +2914,19 @@ func _damage_queen(power: float) -> void:
 		return
 	queen.hp -= power
 	queen.flash = ENEMY_HIT_TIME
-	if phase == 1 and queen.hp <= queen.max_hp * 0.65:
-		queen.hp = queen.max_hp * 0.65
+	if phase == 1 and queen.hp <= queen.max_hp * QUEEN_PHASE_HP[0]:
+		queen.hp = queen.max_hp * QUEEN_PHASE_HP[0]
 		phase = 2
-		intermission = 8.0
+		intermission = QUEEN_SHIELD_TIME
+		if not queen_healers_spawned:
+			_summon_queen_healers()
 		beam_cooldown = 0.8
 		queen_cast = QueenCast.NONE
 		_announce("Гибельный луч · уйди из полосы или встань за колонну")
-	elif phase == 2 and queen.hp <= queen.max_hp * 0.30:
-		queen.hp = queen.max_hp * 0.30
+	elif phase == 2 and queen.hp <= queen.max_hp * QUEEN_PHASE_HP[1]:
+		queen.hp = queen.max_hp * QUEEN_PHASE_HP[1]
+		thorn_bloom.clear()
+		beam_plants_bloom = false
 		phase = 3
 		phase_three_safe_until = throne_time + QUEEN_WRATH_WARNING
 		beam_charge = 0.0
@@ -2917,6 +2936,8 @@ func _damage_queen(power: float) -> void:
 		_start_queen_cast(QueenCast.WITHERING)
 		_announce("Ярость Увядания · сместись к центру")
 	elif queen.hp <= 0.0:
+		thorn_bloom.clear()
+		beam_plants_bloom = false
 		queen.hp = 0.0
 		stage = Stage.WON
 
@@ -2931,6 +2952,9 @@ func _update_beam(delta: float) -> void:
 			if blocked_by >= 0:
 				beam_length = (pillars[blocked_by] - queen.pos).dot(beam_direction)
 				pillar_hp[blocked_by] -= 1
+			elif beam_plants_bloom and intermission <= 0.0:
+				thorn_bloom.plant(player, phase == 3)
+			beam_plants_bloom = false
 			var relative := player - queen.pos
 			var along := relative.dot(beam_direction)
 			if along >= 0.0 and along <= beam_length and absf(relative.cross(beam_direction)) <= 27.0 + PLAYER_RADIUS:
@@ -2945,6 +2969,7 @@ func _update_beam(delta: float) -> void:
 			if beam_direction == Vector2.ZERO:
 				beam_direction = Vector2.DOWN
 			queen_facing = beam_direction
+			beam_plants_bloom = intermission <= 0.0
 			beam_charge = QUEEN_BEAM_WINDUP
 
 
@@ -2975,6 +3000,15 @@ func _refresh_hud(snap: bool = false) -> void:
 		active_skill = ClassBuild.fusion_name(class_build.fusion)
 	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal() if level < LEVEL_CAP else 0, dash_cooldown, snap, active_skill)
 	var notice := banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
+	if stage == Stage.THRONE:
+		if beam_charge > 0.0:
+			notice = "Гибельный луч · укройся за колонной или отойди вбок" if pillar_hp.max() > 0 else "Гибельный луч · отойди вбок"
+		elif thorn_bloom.zone == ThornBloom.Zone.BUD:
+			notice = "Бутон терний · выйди из круга"
+		elif thorn_bloom.zone == ThornBloom.Zone.CROWN:
+			notice = "Терновый венец · в центр или за край кольца"
+		elif intermission > 0.0:
+			notice = "Сильвария неуязвима ещё %d с" % ceili(intermission)
 	hud.update_run(seconds, objective, notice, aim_mode)
 	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
 	var portal_open: bool = _grove_portal_open() or queen != null
@@ -3112,11 +3146,12 @@ func _draw_rogach_lane(canvas: Node2D, enemy: Enemy) -> void:
 
 
 func _draw_queen_health(canvas: Node2D, origin: Vector2) -> void:
-	var size: Vector2 = Vector2(416.0, 8.0)
-	canvas.draw_rect(Rect2(origin, size), INK)
-	size.x *= clampf(queen.hp / queen.max_hp, 0.0, 1.0)
-	var pulse: float = queen.heal_pulse_left / HEALER_PULSE_TIME
-	canvas.draw_rect(Rect2(origin, size), DANGER.lerp(MINT, pulse))
+	var healers: int = 0
+	if queen_healers_spawned:
+		for enemy: Enemy in enemies:
+			if enemy.kind == Foe.HEALER and enemy.hp > 0.0:
+				healers += 1
+	SylvariaBar.draw(canvas, origin, queen.hp / queen.max_hp, QUEEN_PHASE_HP, intermission / QUEEN_SHIELD_TIME, queen.heal_pulse_left / HEALER_PULSE_TIME, healers)
 
 
 func _draw_enemy_support(canvas: Node2D) -> void:

@@ -871,9 +871,11 @@ func _draw_projected_combat() -> void:
 		_ring(mine_pos, 27.0, MINT, 2.5)
 	if stage == Stage.THRONE:
 		if queen != null and queen_intro_left <= 0.0:
-			_draw_queen_health(screen_effects, Vector2(432.0, 80.0))
+			_draw_queen_health(screen_effects, Vector2(432.0, 92.0))
 		if queen != null:
 			_draw_sylvaria_attacks()
+			if queen_intro_left <= 0.0:
+				_draw_duel_marker()
 	elif stage == Stage.THRONE_EXIT:
 		var phase_in: float = smoothstep(0.0, 0.9, throne_exit_open)
 		_ring(THRONE_EXIT_POINT, THRONE_EXIT_RADIUS, Color(WARD, phase_in * 0.62), 2.0)
@@ -902,6 +904,7 @@ func _draw_throne_arrival(elapsed: float) -> void:
 
 
 func _draw_sylvaria_attacks() -> void:
+	thorn_bloom.draw(screen_effects, _project_position)
 	var recovery: float = QUEEN_CAST_RECOVERY[queen_cast]
 	var charging: bool = queen_cast_left > recovery
 	var effect_color: Color = Color("#d88fe7")
@@ -934,6 +937,17 @@ func _draw_sylvaria_attacks() -> void:
 			_ring(queen.pos, 26.0 + age * 28.0, Color(effect_color, 0.61 * (1.0 - age)), 2.4, spiral_angle + curl * TAU / 4.0, PI * 0.31)
 	if beam_charge > 0.0 or beam_flash > 0.0:
 		_draw_sylvaria_beam()
+
+
+func _draw_duel_marker() -> void:
+	var radius: float = PLAYER_RADIUS + 5.0
+	var color: Color = Color("#84f6eb") if dash_time <= 0.0 else Color.WHITE
+	for angle: float in [0.0, PI]:
+		_ring(player, radius, Color(INK, 0.93), 4.0, angle - 0.97, 1.94, 12)
+		_ring(player, radius, color, 1.65, angle - 0.97, 1.94, 12)
+	var at: Vector2 = _project_position(player + Vector2.DOWN * radius)
+	screen_effects.draw_circle(at, 3.2, INK, true, -1.0, true)
+	screen_effects.draw_circle(at, 1.8, color, true, -1.0, true)
 
 
 func _draw_sylvaria_beam() -> void:
