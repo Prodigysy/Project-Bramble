@@ -2,16 +2,17 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$')]
+    [ValidatePattern('^[\p{L}0-9][\p{L}0-9_-]{0,47}$')]
     [string]$Milestone,
     [string]$Godot = "$env:TEMP\bramble-godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe",
     [ValidateSet('debug', 'release')]
-    [string]$Configuration = 'debug',
+    [string]$Configuration = 'release',
     [string]$TemplatePath,
     [switch]$DesktopShortcut
 )
 
 $ErrorActionPreference = 'Stop'
+$Configuration = $Configuration.ToLowerInvariant()
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root 'build'
 $stamp = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'
