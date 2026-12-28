@@ -48,17 +48,24 @@ func _init() -> void:
 	ranks.fill(0)
 
 
-func candidates(rng: RandomNumberGenerator, count: int = 3) -> Array[Kind]:
+func candidates(rng: RandomNumberGenerator, count: int = 3, excluded: Array[Kind] = [], previous: Array[Kind] = []) -> Array[Kind]:
 	var pool: Array[Kind] = []
+	var reserve: Array[Kind] = []
 	for kind: Kind in Kind.values():
-		if kind != Kind.LEECH and ranks[kind] < 2:
+		if kind == Kind.LEECH or ranks[kind] >= 2 or kind in excluded:
+			continue
+		if kind in previous:
+			reserve.append(kind)
+		else:
 			pool.append(kind)
 	var result: Array[Kind] = []
-	for index: int in mini(count, pool.size()):
+	for index: int in mini(count, pool.size() + reserve.size()):
+		if pool.is_empty():
+			pool = reserve
 		var pick: int = rng.randi_range(0, pool.size() - 1)
 		result.append(pool[pick])
 		pool.remove_at(pick)
-	if not result.is_empty() and ranks[Kind.LEECH] < 2 and rng.randf() < LEECH_CHANCE:
+	if not result.is_empty() and ranks[Kind.LEECH] < 2 and Kind.LEECH not in excluded and Kind.LEECH not in previous and rng.randf() < LEECH_CHANCE:
 		result[rng.randi_range(0, result.size() - 1)] = Kind.LEECH
 	return result
 
@@ -156,10 +163,8 @@ static func icon_index(kind: Kind) -> int:
 
 func card(kind: Kind) -> String:
 	var rank: int = ranks[kind] + 1
-	var label: String = "%s · %d/2\n%s" % [NAMES[kind], rank, description(kind, rank)]
-	if needs_replacement(kind):
-		label += "\nПотребуется выбрать навык на замену."
-	return label
+	var tag: String = "  ·  На замену" if needs_replacement(kind) else ""
+	return "%s · %d/2%s\n%s" % [NAMES[kind], rank, tag, description(kind, rank)]
 
 
 func tick(delta: float) -> void:

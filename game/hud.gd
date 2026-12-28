@@ -28,6 +28,8 @@ const HOME_CONTINUE: int = 6
 const HOME_REFUGE: int = 7
 const REFUGE_DEPART: int = 0
 const REFUGE_BACK: int = 1
+const REROLL: int = 1001
+const BANISH: int = 1002
 const HOME_BANNER_RECTS: Array[Rect2] = [Rect2(212, 107, 92, 338), Rect2(1380, 107, 91, 338)]
 const HOME_BANNER_REGIONS: Array[Rect2] = [Rect2(249, 14, 248, 993), Rect2(1034, 16, 252, 991)]
 const HOME_BANNER_PADDING: Vector2 = Vector2(17.0, 12.0)
@@ -1039,13 +1041,17 @@ func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
 	title.text = "Победа" if run.won else "Поражение"
 	title.add_theme_color_override("font_color", GOLD if run.won else HEALTH)
 	subtitle.text = run.reason
+	if run.reward != Vector2i.ZERO:
+		subtitle.text += "    ·    Смола +%d    Сердца +%d" % [run.reward.x, run.reward.y]
+	if run.reward_pending:
+		subtitle.text += "    ·    Часть награды не сохранена"
 	for child in results_grid.get_children():
 		results_grid.remove_child(child)
 		child.queue_free()
 	_result_stat("Герой", run.hero)
 	_result_stat("Специализация", run.specialization)
 	_result_stat("Время забега", _format_time(run.elapsed))
-	_result_stat("Сильвария", run.reached)
+	_result_stat("Этап", run.reached)
 	results_panel.show()
 	_add_damage_rows(run.damage)
 	_card_label(details_list, "Билд на конец забега", 20, GOLD)
@@ -1253,6 +1259,73 @@ func _clear_options() -> void:
 	for child: Node in details_list.get_children():
 		details_list.remove_child(child)
 		child.queue_free()
+
+
+func show_skill_draft(caption: String, hint: String, cards: Array[String], icons: Array[int], hero: Heroes.Profile, branch: ClassBuild.Branch = ClassBuild.Branch.NONE) -> void:
+	_clear_options()
+	var serif: Font = preload(CODEX_FONT_PATH)
+	title.text = caption
+	title.add_theme_font_override("font", serif)
+	subtitle.text = hint
+	options_row.hide()
+	for i: int in cards.size():
+		if i >= icons.size():
+			var back: Button = _new_button(i, cards[i], GOLD)
+			back.add_theme_font_override("font", serif)
+			back.custom_minimum_size.y = 43.0
+			menu.add_child(back)
+			continue
+		var is_branch: bool = i == 0 and branch != ClassBuild.Branch.NONE
+		var accent: Color = hero.color if is_branch else GOLD
+		var button: Button = _new_button(i, "", accent)
+		button.custom_minimum_size = Vector2(820.0, 98.0)
+		button.add_theme_stylebox_override("normal", _throne_frame(Color("#14191dfc"), accent.darkened(0.52), 1))
+		button.add_theme_stylebox_override("hover", _throne_frame(Color("#29252afa"), accent.darkened(0.12), 1))
+		button.add_theme_stylebox_override("pressed", _throne_frame(Color("#37242a"), accent, 1))
+		menu.add_child(button)
+		var row: HBoxContainer = HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.add_child(row)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
+		row.offset_top = 3.0
+		row.offset_bottom = -3.0
+		row.add_theme_constant_override("separation", 18)
+		if is_branch or icons[i] >= 0:
+			var icon: TextureRect = TextureRect.new()
+			icon.texture = _hero_portrait(hero, true) if is_branch else _skill_icon(icons[i])
+			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			icon.custom_minimum_size = Vector2(58.0, 58.0)
+			icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			row.add_child(icon)
+		var copy: VBoxContainer = VBoxContainer.new()
+		copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		copy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		copy.add_theme_constant_override("separation", 1)
+		row.add_child(copy)
+		var lines: PackedStringArray = cards[i].split("\n", false, 1)
+		_card_label(copy, lines[0], 21, accent).add_theme_font_override("font", serif)
+		if lines.size() == 2:
+			_card_label(copy, lines[1], 17, PAPER, true).add_theme_font_override("font", serif)
+	_open_options()
+
+
+func show_card_actions(rerolls: int, banishes: int) -> void:
+	if rerolls <= 0 and banishes <= 0:
+		return
+	options_row.show()
+	for action: int in [REROLL, BANISH]:
+		var uses: int = rerolls if action == REROLL else banishes
+		if uses <= 0:
+			continue
+		var caption: String = ("Перебросить · %d" if action == REROLL else "Изгнать карту · %d") % uses
+		var button: Button = _new_button(action, caption, GOLD if action == REROLL else HEALTH)
+		button.tooltip_text = "Сменить общие навыки. Классовая ветка сохранится." if action == REROLL else "Убрать общий навык из колоды до конца забега и получить другую карту."
+		button.custom_minimum_size = Vector2(220.0, 40.0)
+		button.add_theme_font_size_override("font_size", 16)
+		options_row.add_child(button)
 
 
 func _new_button(index: int, caption: String, accent: Color) -> Button:

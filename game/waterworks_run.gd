@@ -115,11 +115,13 @@ func push(target: Combat.Enemy, motion: Vector2) -> void:
 
 func reward(game: Combat, target: Combat.Enemy) -> void:
 	if target == warden_target:
+		game.root_run.reward("warden", 16, 2)
 		return
 	var foe: Foe = targets.get(target)
 	if foe == null:
 		return
 	if foe.kind == Foe.Kind.MATRIARCH:
+		game.root_run.reward("matriarch", 8, 1)
 		game.seal_position = target.pos
 		game.seal_available = not game.mutated
 		game._add_gem(target.pos, 60)

@@ -11,6 +11,8 @@ class Record:
 	var specialization: String = ""
 	var elapsed: int = 0
 	var reached: String = ""
+	var reward: Vector2i = Vector2i.ZERO
+	var reward_pending: bool = false
 	var date: String = ""
 	var build: PackedStringArray = []
 	var damage: Dictionary[String, float] = {}
@@ -51,6 +53,7 @@ func add(record: Record) -> void:
 			"won": saved.won, "reason": saved.reason, "hero": saved.hero,
 			"specialization": saved.specialization, "elapsed": saved.elapsed,
 			"reached": saved.reached, "date": saved.date, "build": saved.build, "damage": saved.damage,
+			"reward": saved.reward, "reward_pending": saved.reward_pending,
 		})
 	var result: Error = config.save(storage_path)
 	if result != OK:
@@ -65,6 +68,10 @@ func _decode(data: Dictionary) -> Record:
 	record.specialization = str(data.get("specialization", ""))
 	record.elapsed = int(data.get("elapsed", 0))
 	record.reached = str(data.get("reached", ""))
+	var reward: Variant = data.get("reward")
+	if reward is Vector2i:
+		record.reward = reward
+	record.reward_pending = data.get("reward_pending", false) == true
 	record.date = str(data.get("date", ""))
 	var build: Variant = data.get("build")
 	if build is PackedStringArray:

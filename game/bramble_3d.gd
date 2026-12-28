@@ -280,6 +280,8 @@ func _finish(won: bool) -> void:
 
 
 func _open_throne_exit() -> void:
+	root_run.reward("sylvaria", 12, 2)
+	root_run.settle(root_profile, "grove")
 	refuge_progress.reveal_amulet_trace()
 	_clear_arena_effects()
 	enemies.clear()

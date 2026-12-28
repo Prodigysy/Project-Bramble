@@ -7,6 +7,8 @@ const RefugeDancers = preload("res://game/refuge_dancers.gd")
 const RefugeRoom = preload("res://game/refuge_room.gd")
 const RefugeRecords = preload("res://game/refuge_records.gd")
 const RefugeProgress = preload("res://game/refuge_progress.gd")
+const RootProfile = preload("res://game/root_profile.gd")
+const RootAltar = preload("res://game/root_altar.gd")
 const Heroes = preload("res://game/heroes.gd")
 const SERIF: Font = preload("res://art/ui/glossary/Alegreya.ttf")
 const PAPER: Color = Color("#f3e8d5")
@@ -33,6 +35,8 @@ var actions: Control = Control.new()
 var interaction: Button
 var details: ColorRect = ColorRect.new()
 var detail_frame: PanelContainer = PanelContainer.new()
+var root_profile: RootProfile
+var root_altar: RootAltar
 var detail_section: Label = Label.new()
 var detail_title: Label = Label.new()
 var detail_text: Label = Label.new()
@@ -82,6 +86,11 @@ func _ready() -> void:
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	actions.add_child(title)
 	_place(title, Rect2(0.032, 0.021, 0.31, 0.085))
+	var altar: Button = _button("К Алтарю Корней", 19)
+	altar.tooltip_text = "Подойти к алтарю, чтобы потратить янтарную смолу и Сердца Древа."
+	altar.pressed.connect(_walk_to.bind(RefugeRoom.Station.ALTAR))
+	actions.add_child(altar)
+	_place(altar, Rect2(0.792, 0.035, 0.175, 0.056))
 
 	var prompt: CenterContainer = CenterContainer.new()
 	prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -314,10 +323,26 @@ func _show_bench() -> void:
 	_show_details("Лаборатория", "Верстак Миры", text, false)
 	_detail_row("Осколок колбы", "В зажиме на верстаке" if shard_found else "Награда за захват Алтаря Жатвы")
 	_detail_row("След амулета", "Узор проступил на стекле" if amulet_trace else "Появится после победы над Сильварией")
-	_detail_action("Сверить ход расследования", _show_altar)
+	_detail_action("Сверить ход расследования", _show_evidence)
 
 
 func _show_altar() -> void:
+	if root_profile == null:
+		_show_evidence()
+		return
+	if root_altar == null:
+		root_altar = RootAltar.new()
+		root_altar.closed.connect(close_details)
+		root_altar.evidence_requested.connect(_show_evidence)
+		details.add_child(root_altar)
+	detail_frame.hide()
+	actions.hide()
+	details.color = Color.TRANSPARENT
+	details.show()
+	root_altar.open(root_profile)
+
+
+func _show_evidence() -> void:
 	var task: String = "След Сильварии проявился. Улики собраны." if amulet_trace else (
 		"Победи Сильварию, чтобы сравнить её амулет с осколком." if shard_found else "Захвати Алтарь Жатвы в Роще и забери его награду.")
 	_show_details("Следы из забегов", "Алтарь Корней", task, false)
@@ -404,6 +429,9 @@ func _walk_to(spot: RefugeRoom.Station) -> void:
 
 
 func _show_details(section: String, heading: String, description: String, keep_stage_visible: bool) -> void:
+	if root_altar != null:
+		root_altar.hide()
+	detail_frame.show()
 	record_toggle.hide()
 	record_import.hide()
 	for control: Node in detail_actions.get_children():

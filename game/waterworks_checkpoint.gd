@@ -69,6 +69,7 @@ func save(game: Combat) -> String:
 	var checkpoint_id: String = Crypto.new().generate_random_bytes(12).hex_encode()
 	var snapshot: Dictionary = {
 		"id": checkpoint_id,
+		"roots": game.root_run.snapshot(),
 		"hero": game.hero,
 		"hp": game.hp,
 		"max_hp": game.max_hp,
@@ -113,6 +114,7 @@ func save(game: Combat) -> String:
 func restore(game: Combat) -> String:
 	game.hero = data["hero"] as Heroes.Kind
 	game.hero_data = Heroes.profile(game.hero)
+	game.root_run.restore(data.get("roots"), str(data["id"]))
 	game.hp = float(data["hp"])
 	game.max_hp = float(data["max_hp"])
 	game.level = int(data["level"])

@@ -6,7 +6,7 @@ enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT, ROGACH, HEALE
 enum QueenCast { NONE, OPENING, FAN, SUMMON, WITHERING }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, GLOSSARY_BUILD, SETTINGS, HISTORY, HISTORY_RESULT,
-	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE, REFUGE,
+	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE, REFUGE, BANISH,
 }
 
 const GroveMap = preload("res://game/grove_map.gd")
@@ -102,6 +102,9 @@ const Glossary = preload("res://game/glossary.gd")
 const GrovePauseMap = preload("res://game/grove_pause_map.gd")
 const RunHistory = preload("res://game/run_history.gd")
 const RefugeProgress = preload("res://game/refuge_progress.gd")
+const RootProfile = preload("res://game/root_profile.gd")
+const RootRun = preload("res://game/root_run.gd")
+const RootKind = RootProfile.NodeKind
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
 const Heroes = preload("res://game/heroes.gd")
@@ -310,10 +313,13 @@ var class_effects: ClassEffects = ClassEffects.new()
 var combat_stats: Heroes.Stats = Heroes.Stats.new()
 var branch_offers: Array[ClassBuild.Branch] = []
 var common_offers: Array[RunSkills.Kind] = []
+var banish_targets: Array[RunSkills.Kind] = []
 var pending_skill: RunSkills.Kind = RunSkills.Kind.VOLLEY
 var run_skills: RunSkills = RunSkills.new()
 var run_history: RunHistory = RunHistory.new()
 var refuge_progress: RefugeProgress = RefugeProgress.new()
+var root_profile: RootProfile = RootProfile.new()
+var root_run: RootRun = RootRun.new()
 var hero_selection_from_refuge: bool = false
 var hero_choices: Array[Heroes.Kind] = []
 var skill_damage: Dictionary[String, float] = {}
@@ -400,7 +406,7 @@ var touch_controls := false
 func _ready() -> void:
 	_update_combat_stats()
 	grove_encounters.spawn_requested.connect(_spawn_district_foe)
-	grove_encounters.reward_requested.connect(_add_gem)
+	grove_encounters.reward_requested.connect(_reward_district)
 	grove_encounters.notice_requested.connect(_announce)
 	grove_encounters.damage_requested.connect(_hurt)
 	for index in GroveMap.BARRELS.size():
@@ -416,6 +422,7 @@ func _ready() -> void:
 	_load_settings()
 	run_history.load_runs()
 	refuge_progress.load_state()
+	root_profile.load_state()
 	if get_tree().root.has_meta(SELECT_HERO_ON_RELOAD):
 		var from_refuge: bool = bool(get_tree().root.get_meta(SELECT_HERO_ON_RELOAD))
 		get_tree().root.remove_meta(SELECT_HERO_ON_RELOAD)
@@ -443,6 +450,7 @@ func _show_refuge() -> void:
 	menu = Menu.REFUGE
 	game_audio.set_menu_music(false)
 	hud.show_refuge(hero if run_started else Heroes.Kind.MIRA, refuge_progress.shard_found, refuge_progress.amulet_trace, arriving, refuge_progress.unlocked_heroes)
+	hud.refuge_view.root_profile = root_profile
 
 
 func _show_hero_selection(from_refuge: bool = false) -> void:
@@ -549,7 +557,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_leave_settings()
 			Menu.HISTORY_RESULT:
 				_show_history()
-			Menu.REPLACE_SKILL:
+			Menu.REPLACE_SKILL, Menu.BANISH:
 				_show_upgrade_cards()
 			Menu.PAUSE:
 				_choose(0)
@@ -596,7 +604,8 @@ func _pause() -> void:
 	var controls := "WASD / стрелки — движение · Пробел / ПКМ — навык · Tab — прицел"
 	if touch_controls:
 		controls = "Левая половина — движение · Кнопка справа — навык"
-	hud.show_menu("Пауза", "%s · %s\n%s" % [hero_data.name, hero_data.role, controls], [
+	var spoils: String = "Добыча забега · Смола %d · Сердца %d" % [root_run.earned.x, root_run.earned.y]
+	hud.show_menu("Пауза", "%s · %s\n%s\n%s" % [hero_data.name, hero_data.role, controls, spoils], [
 		"Продолжить", "Настройки", "Выбрать героя заново", "Главное меню",
 	])
 
@@ -638,6 +647,11 @@ func _choose(index: int) -> void:
 		return
 	if menu == Menu.HISTORY_RESULT:
 		_show_history()
+		return
+	if menu == Menu.BANISH:
+		if index >= 0 and index < banish_targets.size() and root_run.banishes > 0:
+			_banish_skill(banish_targets[index])
+		_show_upgrade_cards()
 		return
 	if menu == Menu.REPLACE_SKILL:
 		if index == run_skills.slots.size():
@@ -697,7 +711,8 @@ func _choose(index: int) -> void:
 		run_started = true
 		hero = hero_choices[index]
 		hero_data = Heroes.profile(hero)
-		max_hp = hero_data.health
+		root_run.start(root_profile)
+		max_hp = hero_data.health + root_run.bonus(RootKind.VITALITY)
 		hp = max_hp
 		if hero == Heroes.Kind.MIRA:
 			mira_prologue = MiraPrologue.new()
@@ -714,6 +729,11 @@ func _choose(index: int) -> void:
 			if menu == Menu.MIRA_PROLOGUE:
 				return
 	elif menu == Menu.UPGRADE:
+		if index == HUD.REROLL or index == HUD.BANISH:
+			_use_card_action(index)
+			return
+		if index < 0 or index >= maxi(1, branch_offers.size() + common_offers.size()):
+			return
 		if index < branch_offers.size():
 			if not class_build.add_rank(hero, branch_offers[index]):
 				return
@@ -733,6 +753,7 @@ func _choose(index: int) -> void:
 		if not altar_done or altar_reward_claimed:
 			return
 		altar_reward_claimed = true
+		root_run.reward("altar", 5)
 		if index == 0:
 			var recovered := minf(ALTAR_HEAL, max_hp - hp)
 			_heal(ALTAR_HEAL)
@@ -880,7 +901,7 @@ func _update_player(delta: float) -> void:
 		_start_dash(dash_aim)
 	touch_dash = false
 	var gale: float = RunSkills.GALE_BONUS if run_skills.ranks[RunSkills.Kind.GALE] > 0 and run_skills.gale_left > 0.0 else 0.0
-	var speed: float = hero_data.speed * (1.0 + gale)
+	var speed: float = hero_data.speed * (1.0 + gale) * root_run.factor(RootKind.STRIDE)
 	var movement := dash_direction * 780.0 if dash_time > 0.0 else axis * speed
 	var previous := player
 	player += movement * delta
@@ -1889,7 +1910,7 @@ func _advance_altar(delta: float) -> void:
 	if time < ALTAR_START or altar_done:
 		return
 	if player.distance_to(ALTAR) <= GroveMap.ALTAR_RADIUS:
-		altar_charge = minf(ALTAR_HOLD_TIME, altar_charge + delta)
+		altar_charge = minf(ALTAR_HOLD_TIME, altar_charge + delta * root_run.factor(RootKind.HARVEST))
 	else:
 		altar_charge = maxf(0.0, altar_charge - delta * 0.65)
 	if altar_charge < ALTAR_HOLD_TIME:
@@ -2510,7 +2531,7 @@ func _can_take_damage() -> bool:
 
 func _hurt(damage: float, source: String = "") -> void:
 	if _can_take_damage():
-		hp = maxf(0.0, hp - maxf(1.0, damage - hero_data.armor))
+		hp = maxf(0.0, hp - maxf(1.0, damage - hero_data.armor - root_run.bonus(RootKind.ARMOR)))
 		if hp == 0.0:
 			defeat_cause = source
 		invulnerable = 0.65
@@ -2528,12 +2549,19 @@ func _heal_with_feedback(amount: float) -> void:
 		heal_feedback_remaining = HEAL_FEEDBACK_DURATION
 
 
+func _reward_district(spot: Vector2, amount: int, recovery: float) -> void:
+	root_run.reward("district_%d_%d" % [roundi(spot.x), roundi(spot.y)], 3)
+	_add_gem(spot, amount, recovery)
+
+
 func _reward(enemy: Enemy) -> void:
 	if enemy.kind == Foe.HEALER:
 		return
+	if enemy.kind in [Foe.GUARDIAN, Foe.ROGACH]:
+		root_run.elite()
 	if enemy.kind == Foe.BARREL:
 		barrel_count -= 1
-		_add_gem(enemy.pos, 6, 15.0 if enemy.healing_barrel else 0.0)
+		_add_gem(enemy.pos, 6 + root_run.bonus(RootKind.SALVAGE), 15.0 if enemy.healing_barrel else 0.0)
 		return
 	if enemy.district_objective:
 		grove_encounters.report_objective_defeated(enemy.district, enemy.pos)
@@ -2544,6 +2572,7 @@ func _reward(enemy: Enemy) -> void:
 	if mira_prologue != null:
 		mira_prologue.enemy_defeated(enemy.pos)
 	if enemy.kind == Foe.GOLEM:
+		root_run.reward("golem", 8, 1)
 		seal_position = enemy.pos
 		seal_available = true
 		_add_gem(enemy.pos, 60)
@@ -2582,8 +2611,8 @@ func _collect(delta: float) -> void:
 			if gem.healing > 0.0:
 				_heal_with_feedback(gem.healing)
 			gems.remove_at(index)
-		elif distance < PICKUP_RANGE:
-			gem.pos = gem.pos.move_toward(player, 400.0 * delta)
+		elif distance < PICKUP_RANGE * root_run.factor(RootKind.MAGNET):
+			gem.pos = gem.pos.move_toward(player, 400.0 * delta * root_run.factor(RootKind.PULL))
 	var required := _xp_goal()
 	if xp < required or level >= LEVEL_CAP:
 		return
@@ -2612,11 +2641,11 @@ func _offer_upgrade() -> void:
 	if level == ClassBuild.CLASS_LEVELS[0]:
 		var available: Array[ClassBuild.Branch] = class_build.options(hero)
 		branch_offers.append(available[rng.randi_range(0, available.size() - 1)])
-		common_offers = run_skills.candidates(rng, 2)
+		common_offers = run_skills.candidates(rng, 2, root_run.excluded)
 	elif level in ClassBuild.CLASS_LEVELS or level == LEVEL_CAP:
 		branch_offers = class_build.options(hero)
 	if branch_offers.is_empty():
-		common_offers = run_skills.candidates(rng)
+		common_offers = run_skills.candidates(rng, root_run.card_count(level), root_run.excluded)
 	_show_upgrade_cards()
 
 
@@ -2649,7 +2678,49 @@ func _show_upgrade_cards() -> void:
 	if not branch_offers.is_empty():
 		cards[0] = "Классовая ветка · " + cards[0]
 		hint = "Возьми ветку героя или один из двух общих навыков"
-	hud.show_menu("Уровень %d" % level, hint, cards, icons)
+	var first_branch: ClassBuild.Branch = branch_offers[0] if not branch_offers.is_empty() else Branch.NONE
+	hud.show_skill_draft("Уровень %d" % level, hint, cards, icons, hero_data, first_branch)
+	if not common_offers.is_empty():
+		banish_targets.clear()
+		for offer: RunSkills.Kind in common_offers:
+			if run_skills.ranks[offer] == 0:
+				banish_targets.append(offer)
+		hud.show_card_actions(root_run.rerolls, root_run.banishes if not banish_targets.is_empty() else 0)
+
+
+func _use_card_action(action: int) -> void:
+	if common_offers.is_empty():
+		return
+	if action == HUD.REROLL and root_run.rerolls > 0:
+		var draft: Array[RunSkills.Kind] = run_skills.candidates(rng, common_offers.size(), root_run.excluded, common_offers)
+		if draft.size() != common_offers.size() or draft.all(func(skill: RunSkills.Kind) -> bool: return skill in common_offers):
+			return
+		root_run.rerolls -= 1
+		common_offers = draft
+		_show_upgrade_cards()
+	elif action == HUD.BANISH and root_run.banishes > 0 and not banish_targets.is_empty():
+		menu = Menu.BANISH
+		var cards: Array[String] = []
+		var icons: Array[int] = []
+		for skill: RunSkills.Kind in banish_targets:
+			cards.append("%s\n%s" % [RunSkills.NAMES[skill], RunSkills.description(skill, 1)])
+			icons.append(RunSkills.icon_index(skill))
+		cards.append("Назад к выбору навыка")
+		hud.show_skill_draft("Изгнание", "Убери одну карту до конца забега. Взамен появится другая.", cards, icons, hero_data)
+
+
+func _banish_skill(skill: RunSkills.Kind) -> void:
+	var index: int = common_offers.find(skill)
+	if index < 0 or run_skills.ranks[skill] > 0 or root_run.banishes <= 0:
+		return
+	var blocked: Array[RunSkills.Kind] = root_run.excluded.duplicate()
+	blocked.append_array(common_offers)
+	var replacement: Array[RunSkills.Kind] = run_skills.candidates(rng, 1, blocked)
+	if replacement.is_empty():
+		return
+	root_run.banishes -= 1
+	root_run.excluded.append(skill)
+	common_offers[index] = replacement[0]
 
 
 func _upgrade_card(branch: ClassBuild.Branch) -> String:
@@ -2669,6 +2740,8 @@ func _upgrade_card(branch: ClassBuild.Branch) -> String:
 
 func _update_combat_stats() -> void:
 	combat_stats = Heroes.combat_stats(hero, level, mutated)
+	combat_stats.damage *= root_run.factor(RootKind.EDGE)
+	combat_stats.dash *= 1.0 - root_run.bonus(RootKind.HASTE) * 0.01
 	var swords: int = class_build.active_rank(Branch.SWORDS)
 	if class_build.fusion in [Fusion.REAPER, Fusion.MILL, Fusion.BASTION]:
 		swords = 3
@@ -3057,6 +3130,9 @@ func _finish(won: bool) -> void:
 
 
 func _complete_run(won: bool, reason: String, reached: String) -> void:
+	if menu == Menu.RESULT:
+		return
+	root_run.settle(root_profile, "finish")
 	stage = Stage.WON if won else Stage.LOST
 	menu = Menu.RESULT
 	var record: RunHistory.Record = RunHistory.Record.new()
@@ -3066,6 +3142,8 @@ func _complete_run(won: bool, reason: String, reached: String) -> void:
 	record.specialization = _specialization()
 	record.elapsed = int(time + throne_time)
 	record.reached = reached
+	record.reward = root_run.banked
+	record.reward_pending = root_run.earned != root_run.banked
 	record.date = Time.get_datetime_string_from_system(false, true)
 	record.build = _class_build()
 	var equipped: String = run_skills.equipped_text()
