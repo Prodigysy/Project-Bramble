@@ -3,6 +3,7 @@ extends RefCounted
 enum Kind { VESPER, GARRUK, MIRA, LON, SWORDSMAN, ASSASSIN }
 
 const BASIC_ATTACK_DAMAGE_FACTOR: float = 1.0 / 3.0
+const LYNX_ALERT: float = 570.0
 
 class Profile:
 	var name: String
@@ -101,7 +102,7 @@ static func _build_profiles() -> Array[Profile]:
 	lon.portrait_path = "res://art/ui/hero-portraits/lon.res"
 	lon.portrait_region = Rect2(0, 0, 420, 222)
 	lon.attack = "Терновая плеть"
-	lon.attack_description = "Бьёт корнями издали. Рысь сама бросается на врагов в радиусе 285. Пока она рядом с Лоном, он получает на 18% меньше урона."
+	lon.attack_description = "Бьёт корнями издали. Рысь сама атакует видимых врагов в радиусе %d. Рядом с рысью Лон получает на 18%% меньше урона." % int(LYNX_ALERT)
 	lon.skill = "Охота"
 	lon.skill_description = "Отскакивает и на 4 с посылает рысь за целью на расстоянии до 495. На время охоты Лон теряет её защиту."
 	lon.health = 115.0

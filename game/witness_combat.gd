@@ -8,8 +8,8 @@ const Branch = Build.Branch
 const Fusion = Build.Fusion
 const Art = FX.Art
 const Kind = Heroes.Kind
-const LYNX_ALERT: float = 285.0
-const LYNX_LEASH: float = 330.0
+const LYNX_ALERT: float = Heroes.LYNX_ALERT
+const LYNX_LEASH: float = 660.0
 const LYNX_SWITCH: float = 44.0
 
 var companion: Vector2 = Vector2.INF
