@@ -3698,6 +3698,9 @@ func _complete_run(won: bool, reason: String, reached: String) -> void:
 	record.reason = reason
 	record.hero = hero_data.name
 	record.specialization = _specialization()
+	record.level = level
+	for skill: RunSkills.Kind in run_skills.slots:
+		record.skills[skill] = run_skills.ranks[skill]
 	record.elapsed = int(time + throne_time)
 	record.reached = reached
 	record.reward = root_run.banked

@@ -817,7 +817,7 @@ func show_history(runs: Array[RunHistory.Record]) -> void:
 	for index: int in runs.size():
 		var run: RunHistory.Record = runs[index]
 		var entry: Button = _new_button(index, "", GOLD)
-		RecordBook.history_entry(entry, run, _face_for(run.hero))
+		RecordBook.history_entry(entry, run, _face_for(run.hero), _skill_icon)
 		sheet.add_child(entry)
 	_action(sheet, runs.size(), "Назад", 236)
 	_open_options()
@@ -845,7 +845,7 @@ func show_epilogue() -> void:
 func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
 	_page("Победа" if run.won else "Поражение", run.reason, from_history)
 	title.add_theme_color_override("font_color", Thorns.GOLD if run.won else Thorns.ROSE)
-	RecordBook.results(sheet, run, _face_for(run.hero))
+	RecordBook.results(sheet, run, _face_for(run.hero), _skill_icon)
 	var actions: HBoxContainer = Thorns.row(sheet, 16)
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	if from_history:

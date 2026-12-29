@@ -3,6 +3,31 @@ extends RefCounted
 const Thorns = preload("res://game/thorn_ui.gd")
 const Sigils = preload("res://game/root_sigils.gd")
 const History = preload("res://game/run_history.gd")
+const Skills = preload("res://game/run_skills.gd")
+
+
+class SkillStamp extends Control:
+	var texture: Texture2D
+	var tint: Color
+	var rank: int
+
+	func _draw() -> void:
+		var frame: Rect2 = Rect2(0, 0, size.x, size.x)
+		draw_texture_rect(texture, frame.grow(-1.0), false)
+		draw_rect(frame, tint.darkened(0.25), false, 1.0)
+		for index: int in Skills.Growth.MAX_RANK:
+			var point: Vector2 = Vector2(size.x * 0.5 + (index - 1) * 8.0, size.x + 5.0)
+			Thorns.Inlay.gem(self, point, 2.7, 3.2, tint if index < rank else Color("#4c4146"))
+
+	func _make_custom_tooltip(for_text: String) -> Object:
+		var panel: PanelContainer = Thorns.panel(Vector2(324, 0), Vector2(16, 12))
+		var content: VBoxContainer = Thorns.column(panel, 4)
+		Thorns.label(content, accessibility_name, 19, tint, true)
+		var description: Label = Thorns.label(content, for_text, 16)
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		description.size.x = panel.custom_minimum_size.x - 32.0
+		panel.minimum_size_changed.connect(panel.reset_size)
+		return panel
 
 
 class DamageMeter extends Control:
@@ -120,18 +145,40 @@ static func build(parent: Control, lines: PackedStringArray) -> void:
 			note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
-static func results(parent: Control, run: History.Record, face: Texture2D) -> void:
+static func _skill_strip(parent: Control, run: History.Record, icon: Callable, compact: bool) -> void:
+	if run.skills.is_empty():
+		return
+	var row: HBoxContainer = Thorns.row(parent, 6)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var pixels: int = 28 if compact else 34
+	for id: int in run.skills:
+		var kind: Skills.Kind = id as Skills.Kind
+		var stamp: SkillStamp = SkillStamp.new()
+		stamp.rank = run.skills[id]
+		stamp.texture = icon.call(Skills.icon_index(kind, stamp.rank))
+		stamp.tint = Thorns.GOLD if stamp.rank == Skills.Growth.MAX_RANK else Thorns.JADE
+		stamp.custom_minimum_size = Vector2(pixels, pixels + 10)
+		stamp.accessibility_name = "%s  ·  %d/%d" % [Skills.NAMES[id], stamp.rank, Skills.Growth.MAX_RANK]
+		stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE if compact else Control.MOUSE_FILTER_PASS
+		if not compact:
+			stamp.tooltip_text = Skills.description(kind, stamp.rank)
+		row.add_child(stamp)
+
+
+static func results(parent: Control, run: History.Record, face: Texture2D, icon: Callable) -> void:
 	var columns: HBoxContainer = Thorns.row(parent, 18)
 	var hero_panel: PanelContainer = Thorns.panel(Vector2(448, 460))
 	columns.add_child(hero_panel)
 	var card: VBoxContainer = Thorns.column(hero_panel, 7)
-	hero(card, face, run.hero, run.specialization, run.reached + "   ·   " + duration(run.elapsed))
+	hero(card, face, run.hero_title(), run.specialization, run.reached + "   ·   " + duration(run.elapsed))
 	Thorns.rule(card)
 	rewards(card, run.reward, true)
 	if run.reward_pending:
 		Thorns.label(card, "Часть награды не сохранена", 16, Thorns.ROSE, false, true)
 	Thorns.rule(card)
-	Thorns.label(card, "Билд в конце забега", 21, Thorns.GOLD, true)
+	var heading: HBoxContainer = Thorns.row(card, 8)
+	Thorns.label(heading, "Билд в конце забега", 21, Thorns.GOLD, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skill_strip(heading, run, icon, false)
 	build(card, run.build)
 	var report: PanelContainer = Thorns.panel(Vector2(553, 460))
 	columns.add_child(report)
@@ -173,13 +220,13 @@ static func results(parent: Control, run: History.Record, face: Texture2D) -> vo
 	Thorns.label(stats, "Доля от фактически нанесённого урона", 15, Thorns.PALE)
 
 
-static func history_entry(button: Button, run: History.Record, face: Texture2D) -> void:
+static func history_entry(button: Button, run: History.Record, face: Texture2D, icon: Callable) -> void:
 	var verdict: String = "Победа" if run.won else "Поражение"
 	var tint: Color = Thorns.JADE if run.won else Thorns.ROSE
 	var date: String = run.date.left(16)
 	if date.length() >= 16 and date[4] == "-" and date[7] == "-":
 		date = "%s.%s.%s   %s" % [date.substr(8, 2), date.substr(5, 2), date.left(4), date.right(5)]
-	button.accessibility_name = "%s. %s. %s. %s. %s" % [run.hero, verdict, run.reached, duration(run.elapsed), date]
+	button.accessibility_name = "%s. %s. %s. %s. %s" % [run.hero_title(), verdict, run.reached, duration(run.elapsed), date]
 	button.custom_minimum_size = Vector2(930, 83)
 	Thorns.dress(button, Thorns.Finish.ROW, Thorns.GOLD)
 	var row: HBoxContainer = Thorns.row(button, 17)
@@ -188,11 +235,12 @@ static func history_entry(button: Button, run: History.Record, face: Texture2D) 
 	var identity: VBoxContainer = Thorns.column(row, 0)
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	Thorns.label(identity, run.hero, 23, Thorns.IVORY, true)
+	Thorns.label(identity, run.hero_title(), 23, Thorns.IVORY, true)
 	var detail: Label = Thorns.label(identity, run.specialization, 16, Thorns.PALE)
 	detail.clip_text = true
 	detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	Thorns.label(row, verdict, 20, tint, true).custom_minimum_size.x = 125
+	_skill_strip(row, run, icon, true)
+	Thorns.label(row, verdict, 20, tint, true).custom_minimum_size.x = 103
 	var stage: VBoxContainer = Thorns.column(row, 0)
 	stage.custom_minimum_size.x = 202
 	stage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
