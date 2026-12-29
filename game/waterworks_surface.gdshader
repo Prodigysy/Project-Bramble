@@ -228,6 +228,14 @@ void fragment() {
 	float ink = smoothstep(0.18, 0.83, mottling(p * 0.16 + grain_data.xx * 0.11));
 	vec3 glaze = mix(vec3(0.62, 0.86, 0.95), vec3(1.04, 0.98, 0.91), ink);
 	ground.roughness *= 1.0 - damp * (1.0 - ink) * 0.45;
-	ALBEDO = ground.color * glaze * shade * mix(1.0, 0.82, damp);
+	vec3 paving_tint = ground.color * glaze * shade * mix(1.0, 0.82, damp);
+	float trough = mottling(p * vec2(0.51, 0.92) + grain_data.x * 0.17);
+	float slick = smoothstep(0.61, 0.81, trough * 0.57 + age * 0.31 + grain_data.x * 0.18 + damp * 0.075) * top_face;
+	float refraction = sin(p.y * 19.0 + grain_data.x * 8.0 + TIME * 1.51) * 0.038;
+	float gleam = smoothstep(0.42, 0.86, mottling(p * vec2(0.78, 3.68) + refraction + vec2(0.0, TIME * 0.14)));
+	vec3 sky = mix(vec3(0.061, 0.115, 0.122), vec3(0.27, 0.43, 0.50), gleam);
+	ALBEDO = mix(paving_tint, paving_tint * 0.59 + sky * 0.46, slick * 0.72);
+	ground.roughness = mix(ground.roughness, 0.24, slick);
+	EMISSION = vec3(0.025, 0.042, 0.057) * gleam * slick;
 	ROUGHNESS = ground.roughness;
 }

@@ -2,6 +2,7 @@ extends Node3D
 
 const Masonry: Shader = preload("res://game/waterworks_masonry.gdshader")
 const PAVING: Shader = preload("res://game/refuge_paving.gdshader")
+const RefugeCourt = preload("res://game/refuge_court.gd")
 const STONE_DETAIL: String = "res://art/environment/refuge/canal-flagstone.png"
 const WOOD_DETAIL: String = "res://art/environment/refuge/aged-oak-boards.png"
 const FALLBACK_DETAIL: Texture2D = preload("res://art/environment/waterworks/materials/floodplain-stone.png")
@@ -96,6 +97,7 @@ func _ready() -> void:
 	_build_wings()
 	_gallery()
 	_overgrowth()
+	RefugeCourt.new().dress(terrain, ALTAR, WATER_LEVEL)
 
 
 func _finish(tint: Color, metallic: float, roughness: float) -> StandardMaterial3D:
@@ -174,6 +176,7 @@ func _lighting() -> void:
 	dusk.light_energy = 0.39
 	dusk.shadow_opacity = 0.66
 	dusk.shadow_enabled = true
+	dusk.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	dusk.directional_shadow_max_distance = 63.0
 	add_child(dusk)
 	glow(Vector3(3.82, 3.05, 3.8), Color("#ffc488"), 2.92, 6.8, true)
@@ -867,22 +870,32 @@ func _bake_floor_shade() -> void:
 
 func batch_static_primitives() -> void:
 	_bake_floor_shade()
-	var groups: Dictionary[String, Array] = {}
 	for child: Node in terrain.get_children():
+		if child.get_class() == &"Node3D":
+			_batch_props(child as Node3D)
+	_batch_props(terrain)
+
+
+func _batch_props(parent: Node3D) -> void:
+	var groups: Dictionary[String, Array] = {}
+	for child: Node in parent.get_children():
 		var prop: MeshInstance3D = child as MeshInstance3D
-		if prop == null or (prop.mesh != box_mesh and prop.mesh != shaft_mesh):
+		if prop == null or not prop.visible or prop.get_child_count() != 0:
 			continue
-		var surface: Material = prop.material_override
+		if prop.mesh != box_mesh and prop.mesh != shaft_mesh and not prop.mesh is SphereMesh and not prop.mesh is CylinderMesh:
+			continue
+		var surface: Material = prop.get_active_material(0)
+		if surface == null:
+			continue
 		var standard: BaseMaterial3D = surface as BaseMaterial3D
 		if standard != null and standard.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 			continue
-		var key: String = "%d/%d/%d/%d/%d" % [floori(prop.position.x / 5.0), floori(prop.position.z / 5.0),
-			surface.get_instance_id(), prop.cast_shadow, int(prop.mesh == shaft_mesh)]
+		var key: String = "%d/%d/%d/%d" % [surface.get_instance_id(), prop.cast_shadow, prop.mesh.get_instance_id(), prop.layers]
 		if not groups.has(key):
 			groups[key] = []
 		groups[key].append(prop)
 	for group: Array in groups.values():
-		if group.size() < 3:
+		if group.size() < 2:
 			continue
 		var first: MeshInstance3D = group[0]
 		var instances: MultiMesh = MultiMesh.new()
@@ -891,14 +904,15 @@ func batch_static_primitives() -> void:
 		instances.instance_count = group.size()
 		var collection: MultiMeshInstance3D = MultiMeshInstance3D.new()
 		collection.multimesh = instances
-		collection.material_override = first.material_override
+		collection.material_override = first.get_active_material(0)
 		collection.cast_shadow = first.cast_shadow
+		collection.layers = first.layers
 		for i: int in group.size():
 			var prop: MeshInstance3D = group[i]
 			instances.set_instance_transform(i, prop.transform)
-			terrain.remove_child(prop)
+			parent.remove_child(prop)
 			prop.queue_free()
-		terrain.add_child(collection)
+		parent.add_child(collection)
 
 
 func box(at: Vector3, size: Vector3, surface: Material, parent: Node3D = null) -> MeshInstance3D:

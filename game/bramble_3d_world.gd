@@ -30,6 +30,7 @@ const THRONE_HALL: PackedScene = preload("res://art/environment/throne/scenes/th
 const GroveCaptureVisuals = preload("res://game/grove_capture_visuals.gd")
 const GroveTerrain = preload("res://game/grove_terrain.gd")
 const GroveBatches = preload("res://game/grove_batches.gd")
+const GroveWaylights = preload("res://game/grove_waylights.gd")
 const ThroneCourt = preload("res://game/throne_court.gd")
 const GroveTrees = preload("res://game/grove_trees.gd")
 const ROOT_BARREL: PackedScene = preload("res://art/environment/grove/roots/barrel-body.glb")
@@ -131,6 +132,7 @@ func build(arena_center: Vector2, arena_radius: float, safe_radius: float, pilla
 		_build_procedural_grove()
 		_setup_capture_visuals(null, null, [])
 	_add_altar_spawn_markers()
+	GroveWaylights.new().dress(grove_3d, greenhouse_floor_height)
 
 	_build_throne(arena_center, arena_radius, safe_radius, pillars, throne_seat)
 

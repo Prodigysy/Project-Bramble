@@ -1,6 +1,7 @@
 extends Node3D
 
 const WaterworksRoute = preload("res://game/waterworks_route.gd")
+const CanalFittings = preload("res://game/canal_fittings.gd")
 const Warden = preload("res://game/waterworks_warden.gd")
 const Foe = preload("res://game/waterworks_foe.gd")
 const WaterworksMap = preload("res://game/waterworks_map.gd")
@@ -135,6 +136,7 @@ func _ready() -> void:
 	_build_foes()
 	_build_walker()
 	_build_interaction_hint()
+	CanalFittings.new().dress(terrain)
 	if embedded:
 		set_physics_process(false)
 		set_process_unhandled_input(false)
