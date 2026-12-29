@@ -2,18 +2,46 @@ extends RefCounted
 
 enum Kind { VOLLEY, MIRROR, SPORES, LEECH, CHAIN, ORBIT, MINE, GALE, SUNDER, FROST, BREAKTHROUGH }
 
-const SLOT_COUNT: int = 2
+const Growth = preload("res://game/run_progression.gd")
+const SLOT_COUNT: int = Growth.MAX_SLOTS
+const AWAKENED_ICON_BASE: int = 16
 const NAMES: Array[String] = [
 	"Шиповой залп", "Зеркальный осколок", "Споровый заряд", "Вампиризм",
 	"Грозовая ветвь", "Колючая орбита", "Корневая ловушка", "Подхват ветра",
 	"Распад щита", "Холодная печать", "Прорыв",
 ]
+const SECOND_RANK: Array[String] = [
+	"Каждый шип пробивает первую цель.",
+	"Отражённый снаряд пробивает первую цель.",
+	"Радиус взрыва увеличивается на 50%.",
+	"Возвращает 5% урона в виде здоровья, до 6 HP/с.",
+	"Молния перескакивает ещё на одного врага.",
+	"Второй шип вращается с противоположной стороны.",
+	"После взрыва корни замедляют врагов в течение 1,6 с.",
+	"Ускорение длится 2,2 с.",
+	"После гибели лозы её подопечные получают на 25% больше урона в течение 3 с.",
+	"Снятие печати замедляет мелких врагов рядом.",
+	"Волна возвращает 40% перезарядки рывка.",
+]
+const AWAKENED: Array[String] = [
+	"Первая атака после рывка выпускает пять шипов. Они сходятся перед героем и пробивают первую цель.",
+	"Раз в 14 с блокирует удар или снаряд и отвечает пробивающим осколком с тройным уроном.",
+	"Убийство даёт одну спору, рывок — две. Накопи шесть, и следующая атака вызовет взрыв на 55 урона в радиусе 108.",
+	"Лечит на 5% урона, до 6 HP/с. При полном здоровье вместо лечения сокращает перезарядку рывка на 0,06 с за 1 HP.",
+	"Раз в 3 с молния бьёт до двух соседей и возвращается к первой цели. Каждый удар наносит 44 урона, даже если цель одна.",
+	"Три шипа вращаются вокруг героя. Их орбита то расширяется, то сужается, задевая врагов на разной дистанции.",
+	"Рывок оставляет ловушку на 105 урона. Корни замедляют врагов и через 1,6 с взрываются повторно на 53 урона.",
+	"Подбери осколок опыта или сделай рывок. На 2,2 с скорость бега вырастет на 15%, а радиус сбора опыта удвоится.",
+	"Обходит половину защиты лоз. После рывка первый удар по элите или боссу на 3 с увеличивает весь урон по цели на 25%.",
+	"Раз в 6 с метит элиту. Следующий удар сильнее на 25%. Взрыв печати наносит 36 урона всем рядом и замедляет мелких врагов.",
+	"Задень рывком двух врагов или одного элитного противника. Волна нанесёт 75 урона и вернёт 40% отката рывка.",
+]
 const MIRROR_COOLDOWN: float = 14.0
 const SPORE_KILLS: int = 6
 const SPORE_DAMAGE: float = 55.0
-const SPORE_RADIUS: Array[float] = [0.0, 72.0, 108.0]
-const LEECH_RATES: Array[float] = [0.0, 0.03, 0.05]
-const LEECH_LIMITS: Array[float] = [0.0, 4.0, 6.0]
+const SPORE_RADIUS: Array[float] = [0.0, 72.0, 108.0, 108.0]
+const LEECH_RATES: Array[float] = [0.0, 0.03, 0.05, 0.05]
+const LEECH_LIMITS: Array[float] = [0.0, 4.0, 6.0, 6.0]
 const LEECH_CHANCE: float = 0.15
 const CHAIN_COOLDOWN: float = 3.0
 const CHAIN_DAMAGE: float = 44.0
@@ -25,7 +53,7 @@ const MINE_RADIUS: float = 84.0
 const MINE_DAMAGE: float = 105.0
 const MINE_ARM: float = 0.6
 const GALE_BONUS: float = 0.15
-const GALE_TIMES: Array[float] = [0.0, 1.2, 2.2]
+const GALE_TIMES: Array[float] = [0.0, 1.2, 2.2, 2.2]
 const SUNDER_BONUS: float = 0.50
 const FROST_COOLDOWN: float = 6.0
 const BREAKTHROUGH_TARGETS: int = 3
@@ -33,6 +61,8 @@ const BREAKTHROUGH_RADIUS: float = 96.0
 const BREAKTHROUGH_DAMAGE: float = 75.0
 const BREAKTHROUGH_REFUND: float = 0.4
 
+var capacity: int = Growth.slots(1)
+var rank_limit: int = Growth.rank_limit(1)
 var slots: Array[Kind] = []
 var ranks: Array[int] = []
 var mirror_left: float = 0.0
@@ -48,11 +78,16 @@ func _init() -> void:
 	ranks.fill(0)
 
 
+func set_level(level: int) -> void:
+	capacity = Growth.slots(level)
+	rank_limit = Growth.rank_limit(level)
+
+
 func candidates(rng: RandomNumberGenerator, count: int = 3, excluded: Array[Kind] = [], previous: Array[Kind] = []) -> Array[Kind]:
 	var pool: Array[Kind] = []
 	var reserve: Array[Kind] = []
 	for kind: Kind in Kind.values():
-		if kind == Kind.LEECH or ranks[kind] >= 2 or kind in excluded:
+		if kind == Kind.LEECH or ranks[kind] >= rank_limit or kind in excluded:
 			continue
 		if kind in previous:
 			reserve.append(kind)
@@ -65,17 +100,42 @@ func candidates(rng: RandomNumberGenerator, count: int = 3, excluded: Array[Kind
 		var pick: int = rng.randi_range(0, pool.size() - 1)
 		result.append(pool[pick])
 		pool.remove_at(pick)
-	if not result.is_empty() and ranks[Kind.LEECH] < 2 and Kind.LEECH not in excluded and Kind.LEECH not in previous and rng.randf() < LEECH_CHANCE:
+	if not result.is_empty() and ranks[Kind.LEECH] < rank_limit and Kind.LEECH not in excluded and Kind.LEECH not in previous and rng.randf() < LEECH_CHANCE:
 		result[rng.randi_range(0, result.size() - 1)] = Kind.LEECH
+	if count > 1 and not result.is_empty() and (slots.size() >= capacity or rank_limit == Growth.MAX_RANK):
+		_include_upgrade(result, rng, excluded, previous)
 	return result
 
 
+func _include_upgrade(offers: Array[Kind], rng: RandomNumberGenerator, excluded: Array[Kind], previous: Array[Kind]) -> void:
+	for offered: Kind in offers:
+		if ranks[offered] > 0:
+			return
+	var upgrades: Array[Kind] = []
+	for kind: Kind in slots:
+		if kind != Kind.LEECH and ranks[kind] < rank_limit and kind not in excluded and kind not in previous:
+			upgrades.append(kind)
+	if upgrades.is_empty():
+		return
+	var index: int = rng.randi_range(0, offers.size() - 1)
+	if offers[index] == Kind.LEECH:
+		index = (index + 1) % offers.size()
+	offers[index] = upgrades[rng.randi_range(0, upgrades.size() - 1)]
+
+
+func only_replacements(offers: Array[Kind]) -> bool:
+	for kind: Kind in offers:
+		if not needs_replacement(kind):
+			return false
+	return true
+
+
 func needs_replacement(kind: Kind) -> bool:
-	return ranks[kind] == 0 and slots.size() >= SLOT_COUNT
+	return ranks[kind] == 0 and slots.size() >= capacity
 
 
 func select(kind: Kind, replacement_slot: int = -1) -> bool:
-	if ranks[kind] >= 2:
+	if ranks[kind] >= rank_limit:
 		return false
 	if needs_replacement(kind):
 		if replacement_slot < 0 or replacement_slot >= slots.size():
@@ -103,11 +163,13 @@ func _reset_skill(kind: Kind) -> void:
 func equipped_text() -> String:
 	var equipped: PackedStringArray = []
 	for kind: Kind in slots:
-		equipped.append("%s %d/2" % [NAMES[kind], ranks[kind]])
+		equipped.append("%s %d/%d" % [NAMES[kind], ranks[kind], Growth.MAX_RANK])
 	return " · ".join(equipped)
 
 
 static func description(kind: Kind, rank: int) -> String:
+	if rank == Growth.MAX_RANK:
+		return AWAKENED[kind]
 	var text: String
 	match kind:
 		Kind.VOLLEY:
@@ -127,9 +189,9 @@ static func description(kind: Kind, rank: int) -> String:
 				roundi(LEECH_RATES[rank] * 100.0), int(LEECH_LIMITS[rank]),
 			]
 		Kind.CHAIN:
-			text = "Раз в 3 с удар посылает молнию на %d соседние цели. Урон разряда: 44." % rank
-			if rank == 1:
-				text = "Раз в 3 с удар посылает молнию на соседа. Урон разряда: 44."
+			text = "Раз в 3 с молния бьёт соседнего врага на 44 урона."
+			if rank == 2:
+				text = "Раз в 3 с молния наносит по 44 урона двум соседним врагам."
 		Kind.ORBIT:
 			text = "Вокруг героя вращается шип, ранящий врагов при контакте."
 			if rank == 2:
@@ -145,7 +207,7 @@ static func description(kind: Kind, rank: int) -> String:
 			if rank == 2:
 				text += " Потерявшие защиту враги получают +25% урона на 3 с."
 		Kind.FROST:
-			text = "Раз в 6 с удар по элите ставит печать: следующий удар +25% урона. Замедляет элиту."
+			text = "Раз в 6 с удар замедляет элиту и ставит печать. Следующий удар сильнее на 25%."
 			if rank == 2:
 				text += " Снятие печати замедляет мелких врагов рядом."
 		Kind.BREAKTHROUGH:
@@ -157,14 +219,16 @@ static func description(kind: Kind, rank: int) -> String:
 	return text
 
 
-static func icon_index(kind: Kind) -> int:
-	return int(Kind.GALE) if kind == Kind.BREAKTHROUGH else int(kind)
+static func icon_index(kind: Kind, rank: int = 1) -> int:
+	if rank == Growth.MAX_RANK:
+		return AWAKENED_ICON_BASE + int(kind)
+	return AWAKENED_ICON_BASE + NAMES.size() if kind == Kind.BREAKTHROUGH else int(kind)
 
 
 func card(kind: Kind) -> String:
 	var rank: int = ranks[kind] + 1
 	var tag: String = "  ·  На замену" if needs_replacement(kind) else ""
-	return "%s · %d/2%s\n%s" % [NAMES[kind], rank, tag, description(kind, rank)]
+	return "%s · %d/%d%s\n%s" % [NAMES[kind], rank, Growth.MAX_RANK, tag, description(kind, rank)]
 
 
 func tick(delta: float) -> void:

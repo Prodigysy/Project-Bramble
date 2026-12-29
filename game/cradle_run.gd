@@ -58,6 +58,7 @@ func announce(text: String) -> void:
 func interact(game: Combat) -> void:
 	if not map.revealed and game.player.distance_to(Map.REAGENT) <= INTERACTION:
 		map.revealed = true
+		game._gain_experience(24)
 		game._heal_with_feedback(game.max_hp * 0.47)
 		announce("Реактив Миры проявил нить. Она тянется от амулета к Шадоу.")
 		_spawn(game, Kind.BITER, Vector2(1445,2484))
@@ -191,8 +192,10 @@ func reward(game: Combat, target: Combat.Enemy) -> void:
 	match unit.kind:
 		Kind.KNOT:
 			roots_left[unit.wing] -= 1
+			game._gain_experience(18)
 		Kind.CYST:
 			map.freed[unit.wing] = true
+			game._gain_experience(32)
 			game.root_run.reward("cradle_wing_%d" % unit.wing, 7, 1)
 			game._add_gem(target.pos, 36, 11.0)
 			announce("Северные врата открыты. Иди к Мосту жил." if map.unlocked() else "Лаборатория ожила. У северных врат доступен настой.")

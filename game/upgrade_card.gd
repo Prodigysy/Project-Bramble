@@ -36,7 +36,7 @@ func setup(source: Button, index: int, width: float, height: float, tint: Color,
 
 func common(kind: Skills.Kind, tier: int, icon: Texture2D) -> void:
 	rank = tier
-	maximum = 2
+	maximum = Skills.Growth.MAX_RANK
 	var image: TextureRect = TextureRect.new()
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	image.texture = icon

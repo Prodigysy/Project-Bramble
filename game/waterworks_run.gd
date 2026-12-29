@@ -97,8 +97,20 @@ func warden_state() -> String:
 	return "Под защитой"
 
 
+func _route_experience() -> int:
+	var route: Route = level.route
+	var amount: int = 22 if route.training_open else 0
+	if route.chosen_route != Route.Route.UNDECIDED:
+		amount += 20
+	if route.bells_complete or route.eel_progress == 3:
+		amount += 30
+	return amount + route.ferry_hooks * 24
+
+
 func interact(game: Combat) -> void:
+	var before: int = _route_experience()
 	level._interact()
+	game._gain_experience(maxi(0, _route_experience() - before))
 	level.update_map()
 	for target: Combat.Enemy in targets:
 		if targets[target].state == Foe.State.DEAD and target.hp > 0.0:
@@ -142,6 +154,7 @@ func push(target: Combat.Enemy, motion: Vector2) -> void:
 func reward(game: Combat, target: Combat.Enemy) -> void:
 	if target == warden_target:
 		game.root_run.reward("warden", 16, 2)
+		game._gain_experience(60)
 		return
 	var foe: Foe = targets.get(target)
 	if foe == null:

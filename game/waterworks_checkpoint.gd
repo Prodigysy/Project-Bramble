@@ -35,15 +35,18 @@ func read() -> bool:
 	var hp: Variant = snapshot.get("hp")
 	var maximum: Variant = snapshot.get("max_hp")
 	var level: Variant = snapshot.get("level")
+	var limit: Variant = snapshot.get("level_cap", Combat.Growth.GROVE_LIMIT)
 	var checkpoint_id: Variant = snapshot.get("id")
-	if not hero_id is int or hero_id not in Heroes.Kind.values() or not level is int or level < 1:
+	if not hero_id is int or hero_id not in Heroes.Kind.values() or not level is int or level < 1 or level > Combat.LEVEL_CAP:
+		return false
+	if not limit is int or limit < level or limit > Combat.LEVEL_CAP or not snapshot.get("xp", 0) is int:
 		return false
 	if not hp is float or not maximum is float or not is_finite(hp) or not is_finite(maximum) or hp <= 0.0 or maximum < hp:
 		return false
 	if not checkpoint_id is String or checkpoint_id.is_empty():
 		return false
 	build = _read_build(hero_id, snapshot.get("branches"), snapshot.get("branch_ranks"))
-	skills = _read_skills(snapshot.get("skills"), snapshot.get("skill_ranks"), snapshot.get("skill_timers"), snapshot.get("spore_kills"))
+	skills = _read_skills(snapshot.get("skills"), snapshot.get("skill_ranks"), snapshot.get("skill_timers"), snapshot.get("spore_kills"), level)
 	if build == null or skills == null:
 		return false
 	data = snapshot
@@ -81,6 +84,7 @@ func save(game: Combat, chapter: String = "waterworks") -> String:
 		"max_hp": game.max_hp,
 		"level": game.level,
 		"xp": game.xp,
+		"level_cap": Combat.LEVEL_CAP,
 		"drill_rank": game.drill_rank,
 		"seal": game.mutated,
 		"altar_blessing": game.altar_blessing,
@@ -124,7 +128,8 @@ func restore(game: Combat) -> String:
 	game.hp = float(data["hp"])
 	game.max_hp = float(data["max_hp"])
 	game.level = int(data["level"])
-	game.xp = maxi(0, int(data.get("xp", 0)))
+	var former_limit: int = int(data.get("level_cap", Combat.Growth.GROVE_LIMIT))
+	game.xp = maxi(0, int(data.get("xp", 0))) if game.level < former_limit else 0
 	game.drill_rank = maxi(0, int(data.get("drill_rank", 0)))
 	game.mutated = bool(data.get("seal", false))
 	game.altar_blessing = bool(data.get("altar_blessing", false))
@@ -173,17 +178,18 @@ func _read_build(hero_id: int, branches: Variant, ranks: Variant) -> ClassBuild:
 	return reconstructed
 
 
-func _read_skills(slots: Variant, ranks: Variant, timers: Variant, kills: Variant) -> RunSkills:
-	if not slots is PackedInt32Array or not ranks is PackedInt32Array or slots.size() != ranks.size() or slots.size() > RunSkills.SLOT_COUNT:
+func _read_skills(slots: Variant, ranks: Variant, timers: Variant, kills: Variant, level: int) -> RunSkills:
+	var reconstructed: RunSkills = RunSkills.new()
+	reconstructed.set_level(level)
+	if not slots is PackedInt32Array or not ranks is PackedInt32Array or slots.size() != ranks.size() or slots.size() > reconstructed.capacity:
 		return null
 	if not timers is PackedFloat64Array or timers.size() != 5 or not kills is int:
 		return null
 	for timer: float in timers:
 		if not is_finite(timer) or timer < 0.0:
 			return null
-	var reconstructed: RunSkills = RunSkills.new()
 	for index: int in slots.size():
-		if slots[index] not in RunSkills.Kind.values() or slots.find(slots[index]) != index or ranks[index] < 1 or ranks[index] > 2:
+		if slots[index] not in RunSkills.Kind.values() or slots.find(slots[index]) != index or ranks[index] < 1 or ranks[index] > reconstructed.rank_limit:
 			return null
 		for rank: int in ranks[index]:
 			if not reconstructed.select(slots[index] as RunSkills.Kind):

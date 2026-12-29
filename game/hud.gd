@@ -18,6 +18,7 @@ const RunSkills = preload("res://game/run_skills.gd")
 const RunHistory = preload("res://game/run_history.gd")
 const RefugeView = preload("res://game/refuge_view.gd")
 const SKILL_ATLAS: Texture2D = preload("res://art/skill-icons-atlas.png")
+const AWAKENED_ATLAS: Texture2D = preload("res://art/ui/awakened-skills.png")
 const HOME_ART: String = "res://art/ui/main-menu/throne-hall-with-vines.png"
 const HOME_CANDLELIGHT: Shader = preload("res://game/throne_candlelight.gdshader")
 const HOME_BANNER_ART: String = "res://art/ui/main-menu/throne-banners.png"
@@ -268,7 +269,14 @@ func update_player(data: Heroes.Profile, health: float, max_health: float, level
 	crest.set_state(level, low, dash_cooldown, cooldown)
 	health_text.text = "%d / %d HP" % [ceili(health), ceili(max_health)]
 	health_bar.set_fill(health / max_health, snap)
-	xp_text.text = "Максимум" if xp_goal == 0 else "%d / %d XP" % [mini(xp, xp_goal), xp_goal]
+	if xp_goal > 0:
+		xp_text.text = "%d / %d XP" % [mini(xp, xp_goal), xp_goal]
+	elif level == RunSkills.Growth.GROVE_LIMIT:
+		xp_text.text = "До Водоводов"
+	elif level == RunSkills.Growth.WATERWORKS_LIMIT:
+		xp_text.text = "До Колыбели"
+	else:
+		xp_text.text = "Максимум"
 	xp_bar.set_fill(1.0 if xp_goal == 0 else float(xp) / xp_goal, snap or level != last_level)
 	last_level = level
 	var skill_status: String = "готово" if dash_cooldown <= 0.0 else ("%.1f с" % maxf(0.1, dash_cooldown)).replace(".", ",")
@@ -661,6 +669,19 @@ func _add_detail_card(entry: Glossary.Entry, hero_action: int) -> Button:
 	var body: Label = Thorns.label(labels, description, 18, Color("#f1dfd0"))
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_constant_override("line_spacing", 1)
+	if entry.awakened_icon >= 0:
+		var upgrade: HBoxContainer = Thorns.row(labels, 12)
+		var art: TextureRect = TextureRect.new()
+		art.texture = _skill_icon(entry.awakened_icon)
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		art.custom_minimum_size = Vector2(50, 50)
+		upgrade.add_child(art)
+		var next: VBoxContainer = Thorns.column(upgrade, 1)
+		next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		Thorns.label(next, "III   Пробуждение с 13-го уровня", 17, Thorns.GOLD, true)
+		var effect: Label = Thorns.label(next, entry.awakening, 17, Thorns.IVORY)
+		effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return open
 
 
@@ -890,10 +911,15 @@ func _branch_medallion(button: Button, id: ClassBuild.Branch, tint: Color) -> Co
 
 
 func show_draft(level: int, hero: Heroes.Profile, branches: Array[ClassBuild.Branch], build: ClassBuild, common: Array[RunSkills.Kind], skills: RunSkills, drill_bonus: float) -> void:
-	var count: int = branches.size() + common.size()
-	var hint: String = "Выбери общий навык   ·   Занято слотов %d из %d" % [skills.slots.size(), RunSkills.SLOT_COUNT]
-	if count == 0:
-		hint = "Все навыки изучены"
+	var allow_drill: bool = branches.is_empty() and skills.only_replacements(common)
+	var count: int = branches.size() + common.size() + int(allow_drill)
+	var hint: String = "Выбери общий навык   ·   Занято %d из %d слотов" % [skills.slots.size(), skills.capacity]
+	if allow_drill:
+		hint = "Сохрани билд с боевой выучкой или замени один навык" if not common.is_empty() else "Усиль весь билд"
+	elif level == RunSkills.Growth.GROVE_LIMIT + 1:
+		hint = "Открыт третий слот. Теперь общие навыки можно пробудить, повысив их до III ранга."
+	elif level == RunSkills.Growth.WATERWORKS_LIMIT + 1:
+		hint = "Открыт четвёртый слот. Выбери новый навык или усиль свой билд."
 	elif not branches.is_empty():
 		if not common.is_empty():
 			hint = "Выбери ветку героя или один из двух общих навыков"
@@ -915,10 +941,14 @@ func show_draft(level: int, hero: Heroes.Profile, branches: Array[ClassBuild.Bra
 	for kind: RunSkills.Kind in common:
 		var swap: bool = skills.needs_replacement(kind)
 		var tag: String = "На замену" if swap else ("Улучшение" if skills.ranks[kind] > 0 else "Общий навык")
-		var card: UpgradeCard = _offer(cards, count, Thorns.ROSE if swap else Thorns.JADE, tag)
-		card.common(kind, skills.ranks[kind] + 1, _skill_icon(RunSkills.icon_index(kind)))
-	if count == 0:
-		var card: UpgradeCard = _offer(cards, 1, GOLD, "Усиление")
+		var tint: Color = Thorns.ROSE if swap else Thorns.JADE
+		if skills.ranks[kind] + 1 == RunSkills.Growth.MAX_RANK:
+			tag = "Пробуждение"
+			tint = GOLD
+		var card: UpgradeCard = _offer(cards, count, tint, tag)
+		card.common(kind, skills.ranks[kind] + 1, _skill_icon(RunSkills.icon_index(kind, skills.ranks[kind] + 1)))
+	if allow_drill:
+		var card: UpgradeCard = _offer(cards, count, GOLD, "Оставить билд")
 		card.reward("Боевая выучка", "+%d%% ко всему урону" % roundi(drill_bonus * 100.0), UpgradeCard.Profile.NodeKind.EDGE)
 	_open_options()
 
@@ -927,7 +957,7 @@ func show_replacement(skills: RunSkills, pending: RunSkills.Kind) -> void:
 	var cards: HBoxContainer = _draft("Замена навыка", "Выбери, какой навык уступит место карте «%s»" % RunSkills.NAMES[pending])
 	for kind: RunSkills.Kind in skills.slots:
 		var card: UpgradeCard = _offer(cards, skills.slots.size(), Thorns.ROSE, "Заменить")
-		card.common(kind, skills.ranks[kind], _skill_icon(RunSkills.icon_index(kind)))
+		card.common(kind, skills.ranks[kind], _skill_icon(RunSkills.icon_index(kind, skills.ranks[kind])))
 	_action(sheet, skills.slots.size(), "Назад к выбору", 236)
 	_open_options()
 
@@ -1047,10 +1077,13 @@ func _on_audio_slider_changed(value: float, channel: int, amount: Label) -> void
 
 
 func _skill_icon(index: int) -> AtlasTexture:
-	var tile: Vector2i = SKILL_ATLAS.get_size() / 4
+	var awakened: bool = index >= RunSkills.AWAKENED_ICON_BASE
+	var atlas: Texture2D = AWAKENED_ATLAS if awakened else SKILL_ATLAS
+	var slot: int = index - RunSkills.AWAKENED_ICON_BASE if awakened else index
+	var tile: Vector2 = atlas.get_size() / Vector2(4, 3 if awakened else 4)
 	var icon: AtlasTexture = AtlasTexture.new()
-	icon.atlas = SKILL_ATLAS
-	icon.region = Rect2(Vector2i(index % 4, floori(index / 4.0)) * tile, tile)
+	icon.atlas = atlas
+	icon.region = Rect2(Vector2(slot % 4, floori(slot / 4.0)) * tile, tile)
 	icon.filter_clip = true
 	return icon
 

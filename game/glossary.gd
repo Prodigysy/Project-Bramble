@@ -14,6 +14,8 @@ class Entry:
 	var title: String
 	var description: String
 	var icon: int
+	var awakened_icon: int = -1
+	var awakening: String = ""
 	var group: String
 	var portrait: Heroes.Profile
 	var foe_portrait: FoePortrait = FoePortrait.NONE
@@ -76,15 +78,16 @@ static func _heroes() -> Array[Entry]:
 static func _skills() -> Array[Entry]:
 	var result: Array[Entry] = []
 	for kind: RunSkills.Kind in RunSkills.Kind.values():
-		var description: String = "Ранг 1. %s\nРанг 2. %s" % [
-			RunSkills.description(kind, 1), RunSkills.description(kind, 2),
-		]
+		var description: String = "I    %s\nII   %s" % [RunSkills.description(kind, 1), RunSkills.SECOND_RANK[kind]]
 		if kind == RunSkills.Kind.LEECH:
-			description += "\nШанс появления среди общих карт: %d%%." % roundi(RunSkills.LEECH_CHANCE * 100.0)
-		result.append(Entry.new(RunSkills.NAMES[kind], description, RunSkills.icon_index(kind), "Общие навыки"))
+			description += "\nШанс появления среди общих карт — %d%%." % roundi(RunSkills.LEECH_CHANCE * 100.0)
+		var entry: Entry = Entry.new(RunSkills.NAMES[kind], description, RunSkills.icon_index(kind), "Общие навыки")
+		entry.awakening = RunSkills.description(kind, RunSkills.Growth.MAX_RANK)
+		entry.awakened_icon = RunSkills.icon_index(kind, RunSkills.Growth.MAX_RANK)
+		result.append(entry)
 	for kind: Heroes.Kind in Heroes.Kind.values():
 		var profile: Heroes.Profile = Heroes.profile(kind)
 		result.append(Entry.new(profile.attack, profile.attack_description, -1, profile.name))
 		result.append(Entry.new(profile.skill, profile.skill_description, -1, profile.name))
-	result.append(Entry.new("Боевая выучка", "Увеличивает наносимый урон. Появляется, если нет доступных общих навыков.", -1, "Бонус за прокачку"))
+	result.append(Entry.new("Боевая выучка", "Если все карты требуют замены, оставь свой билд и получи +3% ко всему урону до конца забега.", -1, "Бонус за прокачку"))
 	return result
