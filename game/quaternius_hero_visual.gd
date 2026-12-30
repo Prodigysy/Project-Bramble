@@ -1,5 +1,6 @@
 extends Node3D
 
+const Regalia = preload("res://game/vesper_regalia.gd")
 const Motion = preload("res://game/hero_motion.gd")
 const FittedModel = preload("res://game/fitted_model.gd")
 const Heroes = preload("res://game/heroes.gd")
@@ -24,6 +25,8 @@ func load_model(path: String, clip_names: Dictionary[String, String] = {}, model
 	clips.clear()
 	var model: Node3D
 	var scene: PackedScene = model_scenes.get(path)
+	if scene == null and path.ends_with("/vesper.glb") and ResourceLoader.exists(path, "PackedScene"):
+		scene = load(path) as PackedScene
 	if scene == null:
 		scene = FittedModel.scene_for(path, path.get_basename() + ".scn")
 	if scene != null:
@@ -63,6 +66,8 @@ func load_model(path: String, clip_names: Dictionary[String, String] = {}, model
 		motion = Motion.new()
 		var kind: Heroes.Kind = Heroes.Kind.MIRA if path.ends_with("mira.glb") else Heroes.Kind.VESPER
 		motion.bind(model, animator, kind, clips[RUN], clips[CAST], clips[DASH])
+		if path.ends_with("/vesper.glb"):
+			Regalia.new().fit(motion)
 	_play(IDLE)
 	return true
 

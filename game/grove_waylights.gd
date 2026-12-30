@@ -10,6 +10,30 @@ func _init() -> void:
 	super(763121)
 
 
+static func light_archer(grove: Node3D, archer: Node3D) -> void:
+	const ARCHER_LAYER: int = 1 << 17
+	for child: Node in archer.find_children("*", "MeshInstance3D", true, false):
+		(child as MeshInstance3D).layers |= ARCHER_LAYER
+	var lights: Node3D = Node3D.new()
+	grove.add_child(lights)
+	lights.visible = archer.is_visible_in_tree()
+	archer.visibility_changed.connect(func() -> void: lights.visible = archer.is_visible_in_tree())
+	var rim: DirectionalLight3D = DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-9.0, 132.0, 0.0)
+	rim.light_color = Color("#ffd095")
+	rim.light_energy = 1.34
+	rim.light_specular = 0.95
+	rim.light_cull_mask = ARCHER_LAYER
+	lights.add_child(rim)
+	var fill: DirectionalLight3D = DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-19.0, -117.0, 0.0)
+	fill.light_color = Color("#83ecff")
+	fill.light_energy = 0.92
+	fill.light_specular = 0.76
+	fill.light_cull_mask = ARCHER_LAYER
+	lights.add_child(fill)
+
+
 func dress(parent: Node3D, glass_floor: float) -> void:
 	for crossing: Rect2 in Grove.BRIDGES:
 		_bridge(_ground(crossing.get_center()))
@@ -52,14 +76,13 @@ func _reeds(at: Vector3, side: int) -> void:
 
 
 func _crossroads(center: Vector3) -> void:
-	for i: int in 24:
-		var ray: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, (float(i) + 0.5) * TAU / 24.0)
-		var foot: Vector3 = center + ray * 1.74
-		var twig: Vector3 = ray.cross(Vector3.UP) * 0.061
-		var base: Vector3 = foot + Vector3.UP * 0.083
-		form.blade(base, base + ray * 0.21, base + ray * 0.37, twig, Color("#ce9651"))
-		if i % 3 == 0:
-			glow_at(base, 0.41, FIRE, 0.232)
+	for i: int in 26:
+		var ray: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, (float(i) + 0.5) * TAU / 26.0)
+		var base: Vector3 = center + ray * 1.61 + Vector3.UP * 0.038
+		var twig: Vector3 = ray.cross(Vector3.UP) * 0.039
+		form.blade(base, base + ray * 0.14 + Vector3.UP * 0.016, base + ray * 0.31, twig, COPPER)
+		if i % 2 == 0:
+			glow_at(base, 0.34, FIRE, 0.146)
 	glade(center, Vector2(1.6, 1.6), FIRE, 21)
 	for spot: Vector2 in [Vector2(1137, 829), Vector2(1277, 687), Vector2(1363, 826), Vector2(1572, 737),
 			Vector2(1678, 663), Vector2(1812, 839), Vector2(1859, 690), Vector2(1011, 556)]:

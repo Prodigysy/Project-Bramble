@@ -161,6 +161,8 @@ func bind_shadow(path: String, clips: Dictionary[String, String], fit: float) ->
 	for child: Node in shade.find_children("*", "MeshInstance3D", true, false):
 		var part: MeshInstance3D = child as MeshInstance3D
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for surface: int in part.get_surface_override_material_count():
+			part.set_surface_override_material(surface, null)
 		part.material_override = shade_material
 	add_child(shade)
 	shade.visible = false

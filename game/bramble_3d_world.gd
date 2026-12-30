@@ -325,6 +325,19 @@ func _setup_grove_landmarks(map_model: Node3D) -> void:
 	for pattern: String in ["Wet braided root*", "Split heartwood*", "Wet wood*"]:
 		for item: Node in map_model.find_children(pattern, "MeshInstance3D", true, false):
 			(item as MeshInstance3D).material_override = wood
+	if bowl != null:
+		var bronze: MeshInstance3D = bowl.find_child("Bronze bowl*", true, false) as MeshInstance3D
+		if bronze != null:
+			var metal: ShaderMaterial = ShaderMaterial.new()
+			metal.shader = preload("res://game/harvest_bronze.gdshader")
+			metal.set_shader_parameter(&"flecks", preload("res://art/environment/refuge/canal-bank-schist.png"))
+			bronze.material_override = metal
+			var rim: MeshInstance3D = MeshInstance3D.new()
+			rim.mesh = preload("res://art/environment/grove/altar/harvest-rim.res")
+			var trim: ShaderMaterial = ShaderMaterial.new()
+			trim.shader = preload("res://game/burnished_trim.gdshader")
+			rim.material_override = trim
+			bowl.add_child(rim)
 	if ring != null:
 		var slate: ShaderMaterial = paving.duplicate() as ShaderMaterial
 		slate.set_shader_parameter("tint", Color("#484037"))

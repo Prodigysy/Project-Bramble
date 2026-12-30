@@ -134,7 +134,7 @@ func sync(altar_progress: float, altar_active: bool, garden_progress: float, gar
 	if altar_state == last_altar:
 		return
 	last_altar = altar_state
-	_set_lights(altar_lights, altar_progress, 0.08 if altar_active else 0.0, 1.65)
+	_set_lights(altar_lights, altar_progress, 0.065 if altar_active else 0.0, 1.04)
 	if liquid == null:
 		return
 	liquid.visible = altar_progress > 0.002

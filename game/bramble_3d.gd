@@ -1044,6 +1044,8 @@ func _female_visual(kind: Heroes.Kind) -> QuaterniusHeroVisual:
 		loaded = visual.load_model(fallback_path)
 	if loaded:
 		female_actors[kind] = visual
+		if kind == Heroes.Kind.VESPER:
+			PrototypeWorld.GroveWaylights.light_archer(world.grove_3d, visual)
 		return visual
 	push_warning("Не удалось загрузить модель героя: " + hero_data.name)
 	actor.remove_child(visual)
