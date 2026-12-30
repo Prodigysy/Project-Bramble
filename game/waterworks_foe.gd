@@ -14,7 +14,6 @@ const CLAW_MODEL: PackedScene = preload("res://art/enemies/waterworks/skrezhetni
 const SPITTER_MODEL: PackedScene = preload("res://art/enemies/waterworks/bryzgun.glb")
 const MATRIARCH_MODEL: PackedScene = preload("res://art/enemies/waterworks/matriarch.glb")
 const SPRAY_SHADER: Shader = preload("res://game/waterworks_spit.gdshader")
-const WARNING_SHADER: Shader = preload("res://game/waterworks_strike_warning.gdshader")
 const SPITTER_IDLE: StringName = &"Idle_InPlace"
 const SPITTER_CAST: StringName = &"VocalCast_Planted"
 const SPITTER_CONTACT: float = 0.65
@@ -33,8 +32,6 @@ var exposure: float = 0.0
 var heading: Vector3 = Vector3.BACK
 var home: Vector3
 var visual: Node3D = Node3D.new()
-var warning: MeshInstance3D
-var warning_tone: ShaderMaterial = ShaderMaterial.new()
 var crawler: EnemyVisual
 var figure: Node3D
 var spitter_animator: AnimationPlayer
@@ -125,21 +122,12 @@ func setup(species: Kind, spawn_point: Vector3) -> void:
 				crawler.queue_free()
 				crawler = null
 				_cube(visual, Vector3(0, 0.32, 0), Vector3(0.62, 0.58, 0.79), Color("#625b48"))
-	var footprint: PlaneMesh = PlaneMesh.new()
-	footprint.size = Vector2(WIDTH[kind] * 2.0, REACH[kind])
-	warning = MeshInstance3D.new()
-	warning.mesh = footprint
-	warning.position = Vector3(0.0, 0.038, REACH[kind] * 0.5)
-	warning.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	warning_tone.shader = WARNING_SHADER
-	warning_tone.set_shader_parameter("footprint", footprint.size)
-	warning.material_override = warning_tone
-	visual.add_child(warning)
-	warning.hide()
 
 
 func advance(delta: float, player: Vector3, shoal: Vector3 = Vector3.INF, pace: float = 1.0) -> void:
 	if state == State.DEAD:
+		return
+	if state == State.READY and exposure <= 0.0 and strike_left <= 0.0 and position.distance_squared_to(player) > 225.0 and not shoal.is_finite():
 		return
 	exposure = maxf(0.0, exposure - delta)
 	timer = maxf(0.0, timer - delta)
@@ -152,13 +140,11 @@ func advance(delta: float, player: Vector3, shoal: Vector3 = Vector3.INF, pace: 
 	var track: Vector3 = target - position
 	match state:
 		State.READY:
-			if track.length() <= REACH[kind] and track.length_squared() > 0.001:
+			if track.length() <= REACH[kind] and track.length_squared() > 0.001 and (target == shoal or _clear_strike(player)):
 				heading = track.normalized()
 				visual.rotation.y = atan2(heading.x, heading.z)
 				timer = WINDUP[kind]
 				state = State.WINDUP
-				warning_tone.set_shader_parameter("progress", 0.0)
-				warning.show()
 			elif kind in [Kind.CLAW, Kind.CRAWLER] and distance < 9.0 and home.distance_squared_to(player) < 14.0 * 14.0:
 				visual.rotation.y = atan2(offset.x, offset.z)
 				var speed: float = 3.65 if kind == Kind.CRAWLER else 2.75
@@ -166,17 +152,14 @@ func advance(delta: float, player: Vector3, shoal: Vector3 = Vector3.INF, pace: 
 				move_and_slide()
 				moved = get_position_delta().length_squared() > 0.000004
 		State.WINDUP:
-			var progress: float = 1.0 - timer / WINDUP[kind]
-			warning_tone.set_shader_parameter("progress", progress)
 			if timer <= 0.0:
-				if _in_strike(player):
+				if _in_strike(player) and _clear_strike(player):
 					damage_requested.emit(DAMAGE[kind], false)
 				if shoal.is_finite() and _in_strike(shoal):
 					shoal_hit.emit()
 				timer = RECOVERY_TIME
 				strike_left = 0.18
 				state = State.RECOVERY
-				warning.hide()
 		State.RECOVERY:
 			if timer <= 0.0:
 				state = State.READY
@@ -256,6 +239,12 @@ func _sync_spitter_pose(windup: float) -> void:
 	if spitter_animator.current_animation != clip:
 		spitter_animator.play(clip)
 	spitter_animator.seek(frame, true)
+
+
+func _clear_strike(target: Vector3) -> bool:
+	var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(position + Vector3.UP * 0.6, target + Vector3.UP * 0.6)
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(ray)
+	return hit.is_empty() or hit["collider"] is CharacterBody3D
 
 
 func _in_strike(point: Vector3) -> bool:

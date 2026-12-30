@@ -101,7 +101,8 @@ func _setup_warrior_animation(warrior: Node3D) -> bool:
 		var rig: Skeleton3D = skeletons[0] as Skeleton3D
 		var stance: Animation = player.get_animation(idle)
 		library.add_animation(&"Glaive", _combat_clip(stance, rig, 0.38, {
-			"Hips": [Vector3(1, -8, 0), Vector3(3, 11, -3), Vector3(0, 5, -1)],
+			"Head": [Vector3(2, 14, -2), Vector3(-6, -23, 5), Vector3(-2, -11, 3)],
+			"Hips": [Vector3(1, -4, 0), Vector3(2, 6, -2), Vector3(0, 3, -1)],
 			"Spine01": [Vector3(-3, -19, 3), Vector3(9, 29, -7), Vector3(3, 13, -4)],
 			"RightArm": [Vector3(-34, -18, 19), Vector3(23, 35, -24), Vector3(12, 14, -10)],
 			"LeftArm": [Vector3(-24, -23, -10), Vector3(21, 20, 15), Vector3(10, 12, 6)],
@@ -145,7 +146,7 @@ func _combat_clip(stance: Animation, rig: Skeleton3D, length: float, poses: Dict
 		var base: Quaternion = neutral
 		var frames: Array = poses[name]
 		action.track_set_interpolation_type(track, Animation.INTERPOLATION_CUBIC)
-		var fractions: PackedFloat32Array = [0.10, 0.34, 0.61]
+		var fractions: PackedFloat32Array = [0.105, 0.31, 0.58] if length > 0.3 else [0.17, 0.45, 0.76]
 		for index: int in frames.size():
 			var tilt: Vector3 = frames[index]
 			var motion: Quaternion = Quaternion.from_euler(tilt * (PI / 180.0))

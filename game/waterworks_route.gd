@@ -8,7 +8,7 @@ signal shoal_lost
 signal crossings_changed
 
 enum Route { UNDECIDED, UPPER, LOWER }
-enum Action { TRAINING, UPPER, LOWER, CARGO, FRUIT, BELL_HINT, BELL_LOW, BELL_HIGH, BELL_MID, EEL_FIRST, EEL_SECOND, EEL_THIRD, HIVE, FERRY_FIRST, FERRY_SECOND, EXIT }
+enum Action { TRAINING, UPPER, LOWER, CARGO, FRUIT, BELL_HINT, BELL_LOW, BELL_HIGH, BELL_MID, EEL_FIRST, EEL_SECOND, EEL_THIRD, HIVE, FERRY_FIRST, FERRY_SECOND, EXIT, DRAIN }
 
 const CELL_SCALE: float = 2.0
 const FittedModel = preload("res://game/fitted_model.gd")
@@ -35,6 +35,8 @@ class Station:
 		caption = label
 		point = at
 
+var pressure_low: bool = false
+var drain_wheel: Node3D
 var training_open: bool = false
 var chosen_route: Route = Route.UNDECIDED
 var bell_progress: int = 0
@@ -50,6 +52,10 @@ var resin: bool = false
 var fruit_taken: bool = false
 var hive_cooldown: float = 0.0
 var hive_cleared: bool = false
+var guards_left: int = 0
+var guard_cell: Vector2
+var branch_cell: Vector2 = Vector2(8.7, 18.4)
+var heard_signal: bool = false
 var pump_secure: bool = false
 var stations: Array[Station] = []
 var training_gate: StaticBody3D
@@ -66,6 +72,7 @@ var cargo: Node3D
 var fruit_cluster: Node3D
 var training_wheel: Node3D
 var branch_wheel: Node3D
+var lower_wheel: Node3D
 var training_cell: Vector2 = Vector2(5.28, 21.3)
 var fence_wood: Array[ShaderMaterial] = []
 var materials: Dictionary[Color, StandardMaterial3D] = {}
@@ -111,9 +118,9 @@ func _ready() -> void:
 	if training_wheel != null:
 		var approach: Vector3 = training_wheel.global_position + Vector3.BACK * 0.38
 		training_cell = Vector2(approach.x, approach.z) / CELL_SCALE
-	_station(Action.TRAINING, "Повернуть ворот учебного затвора", training_cell)
-	_station(Action.UPPER, "Поднять настил к грузовым дворам", Vector2(8.7, 18.4))
-	_station(Action.LOWER, "Осушить нижний путь", Vector2(8.7, 21.25))
+	_station(Action.TRAINING, "Открыть затвор", training_cell)
+	_station(Action.UPPER, "Север · дворы и звонница", Vector2(8.7, 18.4))
+	_station(Action.LOWER, "Юг · плоды и оберег", Vector2(8.7, 21.25))
 	_station(Action.CARGO, "Сбросить груз и забрать Смолу", Vector2(21.3, 13.65))
 	_station(Action.FRUIT, "Собрать лечебные плоды", Vector2(24.6, 32.0))
 	_station(Action.BELL_HINT, "Послушать сигнал мерщиков", Vector2(21.3, 6.85))
@@ -123,10 +130,11 @@ func _ready() -> void:
 	_station(Action.EEL_FIRST, "Расчистить первый плёс", Vector2(33.1, 28.5))
 	_station(Action.EEL_SECOND, "Расчистить второй плёс", Vector2(37.25, 28.5))
 	_station(Action.EEL_THIRD, "Расчистить последний плёс", Vector2(41.3, 28.5))
-	_station(Action.HIVE, "Пустить воду в соты", Vector2(41.2, 10.1))
+	_station(Action.HIVE, "Открыть панцирь на 3,8 с", Vector2(41.2, 10.1))
 	_station(Action.FERRY_FIRST, "Освободить первую скобу", Vector2(44.6, 21.4))
 	_station(Action.FERRY_SECOND, "Освободить вторую скобу", Vector2(48.06, 21.4))
 	_station(Action.EXIT, "Забрать реактив Миры", Vector2(56, 8.15))
+	_station(Action.DRAIN, "Снизить урон волн вдвое", Vector2(37, 36.55))
 	add_child(eels)
 	eels.position = Vector3(65, -0.31, 62)
 	for index: int in 3:
@@ -182,8 +190,9 @@ func hint_anchor(station: Station) -> Vector3:
 			if training_wheel != null:
 				return training_wheel.global_position + Vector3.UP * 0.50
 		Action.UPPER, Action.LOWER:
-			if branch_wheel != null:
-				return branch_wheel.global_position + Vector3.UP * 0.50
+			var wheel: Node3D = branch_wheel if station.action == Action.UPPER else lower_wheel
+			if wheel != null:
+				return wheel.global_position + Vector3.UP * 0.50
 		Action.FRUIT:
 			if fruit_cluster != null:
 				return fruit_cluster.global_position + Vector3.UP * 2.72
@@ -208,21 +217,22 @@ func interact(station: Station) -> String:
 			return "Поток смыл корни. Выбери, куда пустить воду на развилке."
 		Action.UPPER, Action.LOWER:
 			chosen_route = Route.UPPER if action == Action.UPPER else Route.LOWER
-			_turn_winch(branch_wheel, -TAU * 0.66 if chosen_route == Route.UPPER else TAU * 0.66)
+			_turn_winch(branch_wheel if chosen_route == Route.UPPER else lower_wheel, -TAU * 0.66 if chosen_route == Route.UPPER else TAU * 0.66)
 			_open_gate(upper_gate if chosen_route == Route.UPPER else lower_gate)
 			return "Настил к грузовым дворам поднят." if chosen_route == Route.UPPER else "Вода ушла. Пойма открыта."
 		Action.CARGO:
 			resin = true
 			create_tween().tween_property(cargo, "position:y", 0.40, 0.30)
 			cargo_dropped.emit(Vector3(cargo.position.x, 0, cargo.position.z))
-			return "Груз сброшен. Смола усиливает атаку до конца прохода."
+			return "Груз сброшен. Смола даёт +15% урона до выхода."
 		Action.FRUIT:
 			fruit_taken = true
 			if fruit_cluster != null:
 				fruit_cluster.hide()
 			healing_requested.emit(45.0)
-			return "Лечебные плоды восстанавливают здоровье."
+			return "Плоды восстанавливают до 45 здоровья."
 		Action.BELL_HINT:
+			heard_signal = true
 			var chime: Tween = create_tween()
 			for note: Action in BELL_ORDER:
 				chime.tween_callback(_ring_bell.bind(note))
@@ -232,7 +242,7 @@ func interact(station: Station) -> String:
 			_ring_bell(action)
 			if action != BELL_ORDER[bell_progress]:
 				bell_progress = 0
-				return "Сигнал сбился. Последовательность можно посмотреть у стойки."
+				return "Сигнал сбился. Начни с низкого колокола в центре."
 			bell_progress += 1
 			if bell_progress == BELL_ORDER.size():
 				bells_complete = true
@@ -258,6 +268,10 @@ func interact(station: Station) -> String:
 			_open_gate(ferry_east)
 			create_tween().tween_property(ferry_deck, "rotation:y", 0.0, 0.30)
 			return "Паром лёг поперёк канала. Арена открыта."
+		Action.DRAIN:
+			pressure_low = true
+			_turn_winch(drain_wheel, -TAU * 1.5)
+			return "Обводной канал открыт. Волны Смотрителя наносят вдвое меньше урона."
 		Action.EXIT:
 			completed = true
 			return "Реактив Миры найден. Проход в Колыбель открыт."
@@ -287,29 +301,35 @@ func damage_shoal() -> void:
 		shoal_lost.emit()
 
 
+func incoming(amount: float, flood: bool) -> float:
+	return amount * 0.5 if flood and pressure_low else amount
+
+
 func objective() -> String:
+	if completed:
+		return "Водоводы пройдены. Путь в Колыбель открыт."
 	if not training_open:
-		return "Открой учебный затвор."
+		return "Подойди к вороту у решётки и нажми E"
 	if chosen_route == Route.UNDECIDED:
-		return "На развилке выбери грузовые дворы или сухую пойму."
+		return "Выбери путь [E] · север — дворы, юг — пойма"
 	if not pump_secure:
-		return "Доберись до двора насосной и разберись с дозором."
+		return "Убей дозорных у насосной (осталось %d) или звони в колокола" % guards_left
 	if ferry_hooks == 0:
-		return "Доберись до двора насосной и освободи паром."
+		return "Освободи скобу у западного причала [E] · 0/2"
 	if ferry_hooks == 1:
-		return "Перейди на паром и освободи вторую скобу."
+		return "Перейди на паром и сними вторую скобу [E] · 1/2"
 	if not warden_down:
-		return "Победи Смотрителя шлюзов."
-	return "Водоводы пройдены." if completed else "Забери реактив Миры за затвором."
+		return "Сойди с парома на восток к Смотрителю"
+	return "Иди на север за затвор и забери реактив Миры [E]"
 
 
 func waypoint() -> Vector2:
 	if not training_open:
 		return training_cell
 	if chosen_route == Route.UNDECIDED:
-		return Vector2(8.7, 20.0)
+		return branch_cell
 	if not pump_secure:
-		return Vector2(39.2, 20.0)
+		return guard_cell
 	if ferry_hooks == 0:
 		return Vector2(44.6, 21.4)
 	if ferry_hooks == 1:
@@ -346,6 +366,8 @@ func _available(action: Action) -> bool:
 			return chosen_route != Route.UNDECIDED and pump_secure and ferry_hooks == 0
 		Action.FERRY_SECOND:
 			return ferry_hooks == 1
+		Action.DRAIN:
+			return not pressure_low and not warden_down
 		Action.EXIT:
 			return warden_down and not completed
 	return false
@@ -397,7 +419,7 @@ func _gate_panels(gate: StaticBody3D, at: Vector3, size: Vector3, timber: bool) 
 	tip_mesh.top_radius = 0.012
 	tip_mesh.bottom_radius = 0.083
 	tip_mesh.height = 0.18
-	tip_mesh.radial_segments = 5
+	tip_mesh.radial_segments = 10
 	for index: int in count:
 		var offset: float = ((float(index) + 0.5) * width) - span * 0.5
 		var center: Vector3 = Vector3(offset, 0.0, 0.0)
@@ -411,7 +433,7 @@ func _gate_panels(gate: StaticBody3D, at: Vector3, size: Vector3, timber: bool) 
 				_block(frame, Vector3(x, top * 0.5, 0), Vector3(0.071, top, 0.081), iron)
 				_gate_detail(frame, tip_mesh, Vector3(x, top + 0.04, 0.0), trim.darkened(0.20))
 			for strip: float in [0.26, 1.07]:
-				_block(frame, center + Vector3.UP * strip, Vector3(width + 0.01, 0.075, 0.16), iron.lightened(0.10))
+				_block(frame, center + Vector3.UP * strip, Vector3(width - 0.006, 0.075, 0.16), iron.lightened(0.10))
 			var previous: Vector3 = center + Vector3(-width * 0.38, 0.58, 0.105)
 			for segment: int in range(1, 9):
 				var ratio: float = float(segment) / 8.0
@@ -428,6 +450,8 @@ func _gate_panels(gate: StaticBody3D, at: Vector3, size: Vector3, timber: bool) 
 		var x: float = span * -0.5 + float(index) * width
 		_block(frame, Vector3(x, 0.16, 0), Vector3(0.28, 0.32, 0.30), Color("#555749"))
 		_block(frame, Vector3(x, 0.82, 0), Vector3(0.15, 1.22, 0.19), iron.darkened(0.21))
+		for y: float in [0.35, 1.30, 1.405]:
+			_block(frame, Vector3(x, y, 0), Vector3(0.205, 0.048, 0.235), trim.darkened(0.15))
 		_gate_detail(frame, tip_mesh, Vector3(x, 1.49, 0), trim)
 	_batch_fence(frame)
 
@@ -479,6 +503,12 @@ func _batch_fence(frame: Node3D) -> void:
 	for material: Material in batches:
 		var piece: MeshInstance3D = MeshInstance3D.new()
 		piece.mesh = batches[material].commit()
+		if material is StandardMaterial3D:
+			var metal: ShaderMaterial = ShaderMaterial.new()
+			metal.shader = MASONRY
+			metal.set_shader_parameter("tint", material.albedo_color)
+			metal.set_shader_parameter("metal", true)
+			piece.material_override = metal
 		frame.add_child(piece)
 
 

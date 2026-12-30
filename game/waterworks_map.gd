@@ -31,6 +31,7 @@ const DISTRICTS: Dictionary[String, Rect2] = {
 	"Спуск в Колыбель": Rect2(53, 7, 6, 3),
 }
 
+var options: Dictionary[Vector2, String] = {}
 var grid_size: Vector2i
 var player_cell: Vector2
 var objective_cell: Vector2 = Vector2(-1, -1)
@@ -141,6 +142,16 @@ func _draw() -> void:
 			if DISTRICTS[district].has_point(player_cell):
 				MinimapCaption.draw(self, chart_rect.position - Vector2(0.0, 4.0), chart_rect.size.x, district)
 				break
+	for cell: Vector2 in options:
+		var spot: Vector2 = origin + cell * zoom
+		var r: float = 4.0 if expanded else 2.1
+		draw_circle(spot, r + 1.5, INK, true, -1.0, true)
+		draw_arc(spot, r, 0, TAU, 16, PLAYER, 1.7, true)
+		if expanded:
+			var note: String = options[cell]
+			var pos: Vector2 = spot + Vector2(-font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x * 0.5, 21)
+			draw_string_outline(font, pos, note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, INK)
+			draw_string(font, pos, note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, PLAYER)
 	var marker_radius: float = 6.0 if expanded else 3.4
 	var marker: Vector2 = origin + player_cell * zoom
 	if objective_cell.x >= 0.0:

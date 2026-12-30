@@ -27,8 +27,11 @@ var fruit_glow: StandardMaterial3D = StandardMaterial3D.new()
 var crown_material: StandardMaterial3D = StandardMaterial3D.new()
 var stone_collisions: StaticBody3D = StaticBody3D.new()
 var fruit_cluster: Node3D
+var reagent: Node3D = Node3D.new()
+var drain_wheel: Node3D
 var training_wheel: Node3D
 var branch_wheel: Node3D
+var lower_wheel: Node3D
 
 
 func _ready() -> void:
@@ -41,7 +44,7 @@ func _ready() -> void:
 	fruit_glow.albedo_color = Color("#e9a23c")
 	fruit_glow.emission_enabled = true
 	fruit_glow.emission = Color("#e6a233")
-	fruit_glow.emission_energy_multiplier = 0.42
+	fruit_glow.emission_energy_multiplier = 0.23
 	fruit_glow.roughness = 0.58
 	crown_material.vertex_color_use_as_albedo = true
 	crown_material.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -56,6 +59,9 @@ func _ready() -> void:
 	_warden_headgate()
 	_arena_border()
 	_shores()
+	_old_aqueduct()
+	_moorings()
+	_chapter_relics()
 	_merge_static_architecture()
 
 
@@ -67,11 +73,12 @@ func _entrance() -> void:
 	_wall(Vector3(13.45, 0.0, 35.8), 3.0, 2.35)
 	for x: float in [4.1, 13.75]:
 		_pillar(Vector3(x, 0.0, 35.81), 3.32)
-		FittedModel.add(self, STANDARD, Vector3(x, 0.63, 36.12), Vector3(0.61, 1.68, 0.16))
+		FittedModel.add(self, STANDARD, Vector3(x, 0.66, 36.32), Vector3(0.61, 1.68, 0.16))
 	_lantern(Vector3(6.6, 2.4, 36.3))
 	_lantern(Vector3(11.25, 2.4, 36.3))
 	training_wheel = _winch(Vector3(9.55, 0.0, 41.65))
-	branch_wheel = _winch(Vector3(18.9, 0.0, 38.8))
+	branch_wheel = _winch(Vector3(17.4, 0.0, 35.95))
+	lower_wheel = _winch(Vector3(17.4, 0.0, 41.65))
 
 
 func _freight() -> void:
@@ -109,8 +116,38 @@ func _belfry() -> void:
 	for x: float in [37.45, 46.0]:
 		FittedModel.add(self, STANDARD, Vector3(x, 0.69, 10.30), Vector3(0.83, 1.55, 0.19))
 	for x: float in [33.2, 41.7, 50.2]:
+		_bell_frame(Vector3(x, 0.0, 11.30))
 		_bronze_ring(Vector3(x, 0.016, 12.02), 1.38)
 		_bronze_ring(Vector3(x, 0.017, 12.02), 1.18)
+
+
+func _bell_frame(center: Vector3) -> void:
+	var crown: Vector3 = center + Vector3.UP * 3.58
+	_block(crown, Vector3(3.96, 0.37, 0.43), WOOD).material_override = _wood_material(WOOD)
+	_block(crown + Vector3.UP * 0.205, Vector3(4.09, 0.07, 0.52), WOOD).material_override = _wood_material(Color("#745338"))
+	for side: float in [-1.0, 1.0]:
+		var across: Vector3 = Vector3.RIGHT * side
+		var foot: Vector3 = center + across * 1.61
+		_stone(foot + Vector3.UP * 0.12, Vector3(0.61, 0.24, 0.70), DARK_STONE)
+		_stone(foot + Vector3.UP * 0.39, Vector3(0.48, 0.32, 0.54), STONE)
+		_stone(foot + Vector3.UP * 0.59, Vector3(0.55, 0.10, 0.61), TRIM)
+		_beam(foot + Vector3.UP * 0.62, foot + Vector3.UP * 3.45, 0.33, WOOD)
+		_beam(foot + Vector3.UP * 2.45, crown - Vector3.UP * 0.12 + across * 0.68, 0.19, WOOD)
+		_beam(foot + Vector3.UP * 2.88, crown - Vector3.UP * 0.14 + across * 1.08, 0.12, WOOD)
+		for height: float in [0.76, 2.41, 3.29]:
+			var joint: Vector3 = foot + Vector3.UP * height
+			_block(joint, Vector3(0.40, 0.20, 0.40), VERDIGRIS)
+			for edge: float in [-0.10, 0.10]:
+				_block(joint + Vector3.UP * edge, Vector3(0.42, 0.032, 0.42), COPPER)
+			_shaft(joint + Vector3.BACK * 0.19, joint + Vector3.BACK * 0.24, 0.068, 0.044, TRIM)
+		for offset: float in [0.22, 1.61, 1.91]:
+			var strap: Vector3 = crown + across * offset
+			_block(strap, Vector3(0.13, 0.48, 0.55), VERDIGRIS)
+			for height: float in [-0.12, 0.12]:
+				var pin: Vector3 = strap + Vector3.UP * height + Vector3.BACK * 0.26
+				_shaft(pin, pin + Vector3.BACK * 0.05, 0.05, 0.035, COPPER)
+		_block(crown + across * 0.22 - Vector3.UP * 0.29, Vector3(0.11, 0.20, 0.14), COPPER)
+	_shaft(crown - Vector3.UP * 0.37 - Vector3.RIGHT * 0.33, crown - Vector3.UP * 0.37 + Vector3.RIGHT * 0.33, 0.085, 0.085, VERDIGRIS)
 
 
 func _pumping_station() -> void:
@@ -161,21 +198,22 @@ func _floodplain() -> void:
 			var axis: Vector3 = Vector3(cos(angle), 0.0, sin(angle))
 			var end: Vector3 = tip + axis * (0.26 + twig * 0.15) - Vector3.UP * 0.07
 			_wood_curve(bark, base + elbow.lerp(tip, 0.32 + twig * 0.2), base + tip.lerp(end, 0.45) - Vector3.UP * 0.10, base + end, 0.022, 0.065)
-			for i: int in 7:
-				var leaf_axis: Vector3 = axis.rotated(Vector3.UP, float(i - 3) * 0.44)
-				var at: Vector3 = base + tip.lerp(end, 0.17 + float(i % 4) * 0.22) + leaf_axis * 0.05
+			for i: int in 17:
+				var leaf_axis: Vector3 = axis.rotated(Vector3.UP, float(i - 8) * 0.47)
+				var at: Vector3 = base + tip.lerp(end, 0.17 + float(i % 6) * 0.155) + leaf_axis * 0.05
 				at.y += cos(float(i * 3 + twig)) * 0.13
-				_fruit_leaf(leaves, at, leaf_axis, 0.15 + float(i % 4) * 0.036, Color("#405434").lerp(Color("#9b874b"), float((i + twig) % 7) * 0.11))
+				_fruit_leaf(leaves, at, leaf_axis, 0.19 + float(i % 5) * 0.039, Color("#405434").lerp(Color("#9b874b"), float((i + twig) % 7) * 0.11))
 		if index != 2:
+			_wood_curve(bark, base + tip, base + tip + Vector3(0, -0.053, 0.085), base + tip + Vector3(0.035, -0.155, 0.105), 0.014, 0.53)
 			var fruit: SphereMesh = SphereMesh.new()
-			fruit.radius = 0.109
-			fruit.height = 0.25
-			fruit.radial_segments = 14
+			fruit.radius = 0.132
+			fruit.height = 0.29
+			fruit.radial_segments = 24
 			fruit.rings = 7
 			var amber: MeshInstance3D = MeshInstance3D.new()
 			amber.mesh = fruit
 			amber.material_override = fruit_glow
-			amber.position = tip + Vector3(0.035, -0.15, 0.048)
+			amber.position = tip + Vector3(0.035, -0.235, 0.105)
 			fruit_cluster.add_child(amber)
 	bark.generate_normals()
 	_mesh(bark.commit(), Vector3.ZERO, WOOD).material_override = null
@@ -637,6 +675,12 @@ func _block(at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 
 
 func _mesh(mesh: Mesh, at: Vector3, color: Color) -> MeshInstance3D:
+	if not palette.has(color) and color in [COPPER, VERDIGRIS, COPPER.darkened(0.24), COPPER.darkened(0.34)]:
+		var metal: ShaderMaterial = ShaderMaterial.new()
+		metal.shader = MASONRY
+		metal.set_shader_parameter("tint", color)
+		metal.set_shader_parameter("metal", true)
+		palette[color] = metal
 	if not palette.has(color):
 		var material: StandardMaterial3D = StandardMaterial3D.new()
 		material.albedo_color = color
@@ -648,3 +692,84 @@ func _mesh(mesh: Mesh, at: Vector3, color: Color) -> MeshInstance3D:
 	item.position = at
 	add_child(item)
 	return item
+
+func _old_aqueduct() -> void:
+	for center: Vector3 in [Vector3(28, 0, 37), Vector3(53, 0, 36), Vector3(68, 0, 71.8), Vector3(81, 0, 71.8)]:
+		var high: bool = center.z < 50.0
+		var radius: float = 2.45 if high else 2.08
+		var rise: float = 1.45 if high else 0.87
+		_arch(center, radius, rise)
+		for side: float in [-1.0, 1.0]:
+			var foot: Vector3 = center + Vector3.RIGHT * radius * side
+			_stone(foot - Vector3.UP * 0.59, Vector3(1.05, 1.25, 1.08), DARK_STONE)
+			_stone(foot + Vector3.UP * 0.17, Vector3(1.22, 0.39, 1.14), STONE)
+			_lantern(foot + Vector3(0, rise, 0.57))
+		var top: Vector3 = center + Vector3.UP * (rise + radius * 1.24 + 0.38)
+		_stone(top, Vector3(radius * 2.0 + 0.65, 0.34, 0.92), DARK_STONE)
+		for side: float in [-1.0, 1.0]:
+			_stone(top + Vector3(0, 0.26, side * 0.4), Vector3(radius * 2.0 + 0.80, 0.26, 0.16), TRIM)
+			_beam(center + Vector3(side * radius, rise, 0), top + Vector3(side * radius * 0.38, 0, 0), 0.23, WOOD)
+		if high:
+			var end: Vector3 = top + Vector3.RIGHT * (radius + 0.61)
+			_pipe(top + Vector3.LEFT * (radius + 0.54), end, 0.29)
+			for i: int in range(-3, 4):
+				var joint: Vector3 = top + Vector3.RIGHT * float(i) * 0.91
+				_shaft(joint, joint + Vector3.RIGHT * 0.11, 0.35, 0.35, COPPER)
+		else:
+			FittedModel.add(self, STANDARD, top + Vector3(0.0, -1.72, 0.53), Vector3(0.71, 1.87, 0.16))
+
+
+func _moorings() -> void:
+	for post: Vector3 in [Vector3(25.6, 0, 28.7), Vector3(34.4, 0, 37.7), Vector3(48.7, 0, 35.6), Vector3(58.1, 0, 34.9), Vector3(56.7, 0, 67.4), Vector3(63.1, 0, 54.2), Vector3(88.8, 0, 55.8)]:
+		_post_light(post + Vector3.UP * 1.68)
+		_solid(post + Vector3.UP * 0.55, Vector3(0.43, 1.1, 0.43))
+	for base: Vector3 in [Vector3(26.0, 0, 24.9), Vector3(46.7, 0, 33.65), Vector3(64.3, 0, 22.25), Vector3(86.7, 0, 47.8)]:
+		for shift: Vector3 in [Vector3.ZERO, Vector3(0.78, 0, 0.12), Vector3(0.43, 0, 0.77)]:
+			var barrel: Vector3 = base + shift
+			FittedModel.add(self, BARREL, barrel, Vector3(0.73, 0.91, 0.73))
+			FittedModel.add(self, BARREL_LID, barrel + Vector3.UP * 0.87, Vector3(0.66, 0.095, 0.66))
+		_solid(base + Vector3(0.39, 0.42, 0.35), Vector3(1.41, 0.91, 1.35))
+	for x: float in [89.2, 96.12]:
+		var pin: Vector3 = Vector3(x, 0, 42.12)
+		_shaft(pin, pin + Vector3.UP * 0.72, 0.21, 0.15, VERDIGRIS)
+		for h: float in [0.09, 0.6]:
+			_shaft(pin + Vector3.UP * h, pin + Vector3.UP * (h + 0.09), 0.26, 0.26, COPPER)
+		var loop: TorusMesh = TorusMesh.new()
+		loop.inner_radius = 0.14
+		loop.outer_radius = 0.23
+		_mesh(loop, pin + Vector3.UP * 0.85, COPPER).rotation.x = PI * 0.5
+
+
+func _chapter_relics() -> void:
+	drain_wheel = _winch(Vector3(74.0, 0, 71.9))
+	for side: float in [-1.0, 1.0]:
+		var pillar: Vector3 = Vector3(74.0 + side * 1.67, 0, 71.58)
+		_pillar(pillar, 2.45)
+		_lantern(pillar + Vector3(0, 1.96, 0.48))
+		_pipe(pillar + Vector3.UP, Vector3(74.0, 1, 71.58), 0.16)
+	var plinth: Vector3 = Vector3(112, 0, 15.58)
+	_shaft(plinth, plinth + Vector3.UP * 0.85, 0.39, 0.25, VERDIGRIS)
+	for h: float in [0.11, 0.74, 0.84]:
+		_shaft(plinth + Vector3.UP * h, plinth + Vector3.UP * (h + 0.08), 0.43, 0.42, COPPER)
+	add_child(reagent)
+	reagent.position = plinth + Vector3.UP * 1.41
+	var flask: SphereMesh = SphereMesh.new()
+	flask.radius = 0.21
+	flask.height = 0.47
+	var glass: MeshInstance3D = _mesh(flask, reagent.position, VERDIGRIS)
+	var glow: StandardMaterial3D = StandardMaterial3D.new()
+	glow.albedo_color = Color("#38ae9d")
+	glow.emission_enabled = true
+	glow.emission = Color("#74ffe1")
+	glow.emission_energy_multiplier = 1.8
+	glass.material_override = glow
+	glass.reparent(reagent)
+	_shaft(reagent.position + Vector3.UP * 0.16, reagent.position + Vector3.UP * 0.33, 0.072, 0.088, COPPER).reparent(reagent)
+	for side: float in [-1, 1]:
+		var hoop: TorusMesh = TorusMesh.new()
+		hoop.inner_radius = 0.36
+		hoop.outer_radius = 0.39
+		var orbit: MeshInstance3D = _mesh(hoop, reagent.position, COPPER)
+		orbit.rotation.x = side * 0.84
+		orbit.reparent(reagent)
+	reagent.hide()

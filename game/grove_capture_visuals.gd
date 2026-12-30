@@ -26,6 +26,10 @@ func setup(ring: Node3D, bowl: Node3D, caps: Array[MeshInstance3D], garden_cente
 			inserts.append(node as MeshInstance3D)
 		altar_lights = _make_lights(inserts, ring.global_position, Color("#6a4e30"), ALTAR_COLOR)
 	if bowl != null:
+		var circlet: MeshInstance3D = MeshInstance3D.new()
+		circlet.mesh = preload("res://art/environment/grove/altar/harvest-circlet.res")
+		circlet.position.y = 0.14
+		bowl.add_child(circlet)
 		liquid = MeshInstance3D.new()
 		var pool: CylinderMesh = CylinderMesh.new()
 		pool.height = 0.012

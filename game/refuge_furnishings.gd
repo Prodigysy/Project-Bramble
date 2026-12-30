@@ -277,8 +277,7 @@ func _dance_hall() -> void:
 func _gramophone(at: Vector3) -> void:
 	_desk(at, 1.16, 0.76, 0.87)
 	world.collision(Rect2(Vector2(at.x - 0.59, at.z - 0.38), Vector2(1.18, 0.76)))
-	world.box(at + Vector3.UP * 0.98, Vector3(0.85, 0.15, 0.66), world.oak)
-	world.box(at + Vector3(0, 1.056, 0), Vector3(0.85, 0.024, 0.65), world.bronze)
+	world.mesh(preload("res://art/environment/refuge/gramophone.res"), at + Vector3.UP * 0.889, null)
 	var disk: CylinderMesh = CylinderMesh.new()
 	disk.top_radius = 0.264
 	disk.bottom_radius = 0.264
@@ -289,56 +288,6 @@ func _gramophone(at: Vector3) -> void:
 	groove.scale = Vector3(0.475, 0.023, 0.475)
 	world.box(Vector3(0, 0.015, 0), Vector3(0.138, 0.013, 0.129), cloth, record)
 	world.box(Vector3(-0.042, 0.023, 0.012), Vector3(0.050, 0.009, 0.018), world.gilding, record)
-	world.beam(at + Vector3(0.24, 1.10, 0.18), at + Vector3(0.24, 1.165, -0.02), 0.027, world.bronze)
-	world.beam(at + Vector3(0.24, 1.165, -0.02), at + Vector3(0.085, 1.11, 0.12), 0.022, world.gilding)
-	var base: Vector3 = at + Vector3(0.18, 1.060, -0.20)
-	world.beam(base, base + Vector3.UP * 0.25, 0.066, hammered_copper)
-	var horn: SurfaceTool = SurfaceTool.new()
-	horn.begin(Mesh.PRIMITIVE_TRIANGLES)
-	horn.set_smooth_group(0)
-	var lining: SurfaceTool = SurfaceTool.new()
-	lining.begin(Mesh.PRIMITIVE_TRIANGLES)
-	lining.set_smooth_group(0)
-	var rings: PackedVector3Array = PackedVector3Array()
-	var inner_rings: PackedVector3Array = PackedVector3Array()
-	var aim: Vector3 = Vector3(-0.31, 0.37, 0.89).normalized()
-	var side: Vector3 = aim.cross(Vector3.UP).normalized()
-	var up: Vector3 = side.cross(aim).normalized()
-	var origin: Vector3 = base + Vector3.UP * 0.23
-	for row: int in 10:
-		var phase: float = float(row) / 9.0
-		for index: int in 24:
-			var angle: float = float(index) * TAU / 24.0
-			var rim: float = (0.055 + pow(phase, 2.55) * 0.33) * (1.0 + cos(angle * 6.0) * phase * 0.062)
-			var radial: Vector3 = side * cos(angle) + up * sin(angle)
-			var center: Vector3 = origin + aim * (phase * 0.79)
-			rings.append(center + radial * rim)
-			inner_rings.append(center + radial * (rim - 0.016))
-	for row: int in 9:
-		for angle: int in 24:
-			var a: int = row * 24 + angle
-			var b: int = row * 24 + (angle + 1) % 24
-			for index: int in [a, b, a + 24, b, b + 24, a + 24]:
-				horn.add_vertex(rings[index])
-			for index: int in [a, a + 24, b, b, a + 24, b + 24]:
-				lining.add_vertex(inner_rings[index])
-	for index: int in 24:
-		var a: int = 216 + index
-		var b: int = 216 + (index + 1) % 24
-		for vertex: Vector3 in [rings[a], rings[b], inner_rings[a], rings[b], inner_rings[b], inner_rings[a]]:
-			horn.add_vertex(vertex)
-	horn.generate_normals()
-	horn.index()
-	lining.generate_normals()
-	lining.index()
-	var brass: StandardMaterial3D = hammered_copper.duplicate() as StandardMaterial3D
-	brass.cull_mode = BaseMaterial3D.CULL_DISABLED
-	brass.albedo_color = Color("#c18b50")
-	world.mesh(horn.commit(), Vector3.ZERO, brass)
-	var inner_brass: StandardMaterial3D = brass.duplicate() as StandardMaterial3D
-	inner_brass.albedo_color = Color("#704126")
-	inner_brass.roughness = 0.67
-	world.mesh(lining.commit(), Vector3.ZERO, inner_brass)
 	world.glow(at + Vector3(-0.1, 1.50, -0.12), Color("#f0b879"), 0.24, 2.38)
 
 
@@ -346,11 +295,9 @@ func _weapon_stand(at: Vector3) -> void:
 	_desk(at, 1.29, 0.61, 0.88)
 	world.collision(Rect2(Vector2(at.x - 0.67, at.z - 0.33), Vector2(1.34, 0.66)))
 	world.box(at + Vector3(-0.28, 0.98, 0.02), Vector3(0.28, 0.07, 0.26), world.edge_stone)
-	var grip: Vector3 = at + Vector3(-0.53, 1.01, 0.24)
-	var tip: Vector3 = at + Vector3(0.51, 1.04, -0.18)
-	world.beam(grip, tip, 0.036, world.bronze)
-	var blade: MeshInstance3D = world.box(tip + Vector3(-0.07, 0.001, -0.053), Vector3(0.27, 0.038, 0.126), drawer_iron)
-	blade.rotation.y = 0.38
+	var display: MeshInstance3D = world.mesh(preload("res://art/heroes/garruk/crescent.res"), at + Vector3(-0.57, 1.05, 0.22), null)
+	display.basis = Basis(Vector3.UP, 0.37) * Basis(Vector3.BACK, -PI * 0.5) * Basis(Vector3.UP, PI * 0.5)
+	display.scale = Vector3.ONE * 0.645
 
 
 func _drape(at: Vector3, side: float, velvet: Material) -> void:
@@ -476,6 +423,10 @@ func _planter(at: Vector3, width: float) -> void:
 
 
 func _bottle(at: Vector3, height: float, glass: Material) -> void:
+	if glass == glass_green:
+		var elixir: MeshInstance3D = world.mesh(preload("res://art/heroes/mira/elixir.res"), at + Vector3.UP * height * 0.5, null)
+		elixir.scale = Vector3.ONE * height
+		return
 	var base: MeshInstance3D = world.mesh(sphere, at + Vector3.UP * height * 0.34, glass)
 	base.scale = Vector3(height * 0.60, height * 0.69, height * 0.60)
 	world.beam(at + Vector3.UP * height * 0.5, at + Vector3.UP * height * 0.95, height * 0.11, glass)
@@ -522,11 +473,10 @@ func set_evidence(found: bool, traced: bool) -> void:
 func _asset(filename: String, position: Vector3, size: Vector3, parent: Node3D = null, keep_proportions: bool = false) -> Node3D:
 	var path: String = DIR + filename
 	var model: Node3D
-	if ResourceLoader.exists(path, "PackedScene"):
-		var packaged: PackedScene = load(path) as PackedScene
-		if packaged != null:
-			model = packaged.instantiate() as Node3D
-	elif FileAccess.file_exists(path):
+	var packaged: PackedScene = FittedModel.scene_for(path, DIR + "fittings/" + filename.get_basename() + ".scn")
+	if packaged != null:
+		model = packaged.instantiate() as Node3D
+	if model == null and FileAccess.file_exists(path):
 		var gltf: GLTFDocument = GLTFDocument.new()
 		var state: GLTFState = GLTFState.new()
 		if gltf.append_from_file(path, state) == OK:

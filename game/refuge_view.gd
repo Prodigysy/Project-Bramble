@@ -15,20 +15,19 @@ const SERIF: Font = preload("res://art/ui/glossary/Alegreya.ttf")
 const PAPER: Color = Color("#f3e8d5")
 const GOLD: Color = Color("#ddba80")
 const INK: Color = Color("#171a1eea")
-const FRAME_ASPECT: Vector2i = Vector2i(16, 9)
-const MAX_RENDER_SIZE: Vector2i = Vector2i(2560, 1440)
+const RENDER_SIZE: Vector2i = Vector2i(1920, 1080)
 const DANCER_LINES: Array[String] = [
 	"Перед выходом я считаю удары сердца. В Роще считай шаги до моста. Когда станет тесно, будешь знать, куда отступить.",
 	"Слышишь, как меняется звук у воды? Когда пойдёшь к Алтарю Жатвы, оставь себе свободную тропу для отхода.",
 	"Я устала от тишины после забегов. Заведи пластинку. Если соберёшься в Рощу, проверь карту у двери.",
 ]
 const RESIDENT_LINES: Dictionary[Heroes.Kind, String] = {
-	Heroes.Kind.VESPER: "На карте я отмечаю места, где можно обойти толпу. Дротики работают лучше, когда между тобой и врагом есть место.",
-	Heroes.Kind.GARRUK: "Дай поправить лезвие. В бою береги таран, пока враг не подойдёт достаточно близко для первого удара.",
-	Heroes.Kind.MIRA: "Здесь я сверяю состав колб. Если враги сбились в кучу, сначала разлей кислоту, а потом подрывай лужи рывком.",
 	Heroes.Kind.LON: "Рысь учуяла след у канала. Та же горечь, что стояла в зале. Пока она рядом, можешь положиться на её защиту. Пошлёшь по следу — береги спину.",
 	Heroes.Kind.SWORDSMAN: "Помню, как держал дверь, пока выходили люди. Доски трещали. Теперь считаю удары до пяти. На пятом делаю шаг вперёд и даю ярости волю.",
 	Heroes.Kind.ASSASSIN: "Этот узел на сорванной пломбе… Его вяжут левой рукой. Я тоже так умею. В бою следи за одной целью. Третий удар найдёт слабое место.",
+	Heroes.Kind.VESPER: "На карте я отмечаю места, где можно обойти толпу. Дротики работают лучше, когда между тобой и врагом есть место.",
+	Heroes.Kind.GARRUK: "Дай поправить лезвие. В бою береги таран, пока враг не подойдёт достаточно близко для первого удара.",
+	Heroes.Kind.MIRA: "Здесь я сверяю состав колб. Если враги сбились в кучу, сначала разлей кислоту, а потом подрывай лужи рывком.",
 }
 
 var canvas: Control = Control.new()
@@ -129,7 +128,6 @@ func _ready() -> void:
 	actions.add_child(back)
 	_place(back, Rect2(0.809, 0.918, 0.158, 0.056))
 	_build_details()
-	get_window().size_changed.connect(_sync_render_size)
 	visibility_changed.connect(_sync_room_visibility)
 	_sync_room_visibility()
 
@@ -160,12 +158,7 @@ func _restore_main_view() -> void:
 
 
 func _sync_render_size() -> void:
-	var window_size: Vector2i = get_window().size
-	var available: Vector2 = Vector2(window_size.min(MAX_RENDER_SIZE))
-	var scale: int = maxi(20, floori(minf(available.x / FRAME_ASPECT.x, available.y / FRAME_ASPECT.y)))
-	var target: Vector2i = FRAME_ASPECT * scale
-	if render_room.size != target:
-		render_room.size = target
+	render_room.size = RENDER_SIZE
 
 
 func open_room(hero: Heroes.Kind, found: bool, traced: bool, arriving: bool, available: Array[Heroes.Kind] = RefugeProgress.STARTING_ROSTER) -> void:

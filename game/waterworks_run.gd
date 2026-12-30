@@ -169,7 +169,7 @@ func reward(game: Combat, target: Combat.Enemy) -> void:
 
 
 func notice() -> String:
-	return level.notice if level.notice_left > 0.0 else ""
+	return level.tip()
 
 
 func _hurt(amount: float, flood: bool, game: Combat) -> void:
@@ -179,7 +179,7 @@ func _hurt(amount: float, flood: bool, game: Combat) -> void:
 		level.route.ward = false
 		level._announce("Речной оберег поглотил волну.")
 		return
-	game._hurt(amount, "Сброс Смотрителя" if flood else "Удар в Водоводах")
+	game._hurt(level.route.incoming(amount, flood), "Сброс Смотрителя" if flood else "Удар в Водоводах")
 
 
 func _drop_cargo(at: Vector3, game: Combat) -> void:

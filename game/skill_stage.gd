@@ -116,7 +116,7 @@ func _prepare_shaders() -> void:
 	for shader: Shader in [
 		INK, FEATHER, SPECTER, preload("res://game/mira_acid.gdshader"),
 		preload("res://game/sylvaria_thorn.gdshader"), preload("res://game/waterworks_flood.gdshader"),
-		preload("res://game/waterworks_sweep.gdshader"),
+		preload("res://game/waterworks_sweep.gdshader"), preload("res://game/waterworks_vent.gdshader"),
 	]:
 		var surface: MeshInstance3D = MeshInstance3D.new()
 		var ink: ShaderMaterial = ShaderMaterial.new()

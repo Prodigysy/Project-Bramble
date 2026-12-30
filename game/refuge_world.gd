@@ -12,6 +12,7 @@ const Stonework = preload("res://game/refuge_stonework.gd")
 const FOLIAGE: Shader = preload("res://game/refuge_foliage.gdshader")
 const CANAL: Shader = preload("res://game/refuge_canal.gdshader")
 const LANTERN: PackedScene = preload("res://art/environment/waterworks/iron-lantern.glb")
+const ELIXIR: Mesh = preload("res://art/heroes/mira/elixir.res")
 const MAPLES: Array[Mesh] = [
 	preload("res://art/environment/refuge/canal-maple-0.res"),
 	preload("res://art/environment/refuge/canal-maple-1.res"),
@@ -73,12 +74,12 @@ func _ready() -> void:
 	stone = _masonry(Color("#6d5e51"))
 	foundation = _masonry(Color("#4b5350"))
 	edge_stone = _masonry(Color("#827361"))
-	slate = _paving(Color("#846e61"))
-	boards = _paving(Color("#513126"), true)
+	var rough_stone: Texture2D = surface_texture(STONE_DETAIL)
+	slate = _paving(Color("#846e61"), rough_stone)
+	boards = _paving(Color("#513126"), surface_texture(WOOD_DETAIL), true)
 	oak = _masonry(Color("#59402b"), true)
 	var schist: Texture2D = surface_texture(SCHIST_DETAIL)
 	wet_rock = _bank_material(FALLBACK_DETAIL if schist == null else schist, Color("#d5d4cb"), false)
-	var rough_stone: Texture2D = surface_texture(STONE_DETAIL)
 	bank_masonry = _bank_material(FALLBACK_DETAIL if rough_stone == null else rough_stone, Color("#c6c3b9"), true)
 	dressed_stone = _bank_material(FALLBACK_DETAIL if schist == null else schist, Color("#dcd3c6"), true)
 	dressed_stone.set_shader_parameter("dressed", true)
@@ -122,12 +123,11 @@ func _masonry(tint: Color, timber: bool = false) -> ShaderMaterial:
 	return surface
 
 
-func _paving(tint: Color, timber: bool = false) -> ShaderMaterial:
+func _paving(tint: Color, detail: Texture2D, timber: bool = false) -> ShaderMaterial:
 	var surface: ShaderMaterial = ShaderMaterial.new()
 	surface.shader = PAVING
 	surface.set_shader_parameter("tone", tint)
 	surface.set_shader_parameter("timber", timber)
-	var detail: Texture2D = surface_texture(WOOD_DETAIL if timber else STONE_DETAIL)
 	surface.set_shader_parameter("textured_timber", timber and detail != null)
 	surface.set_shader_parameter("surface_detail", FALLBACK_DETAIL if detail == null else detail)
 	return surface
@@ -185,7 +185,7 @@ func _lighting() -> void:
 	glow(Vector3(24.2, 3.15, 5.45), Color("#ffb467"), 1.82, 8.6, true)
 	glow(Vector3(27.7, 2.35, 12.35), Color("#ffbb74"), 1.83, 5.6)
 	glow(Vector3(15.0, 2.6, 13.0), Color("#ffd5a1"), 0.86, 8.1)
-	glow(Vector3(25.47, 3.42, 9.14), Color("#ffddb0"), 2.44, 5.35)
+	glow(Vector3(24.78, 3.42, 10.97), Color("#ffe1c1"), 3.85, 6.05)
 	glow(Vector3(18.89, 2.07, 6.17), Color("#ffbe75"), 0.88, 3.50)
 	glow(Vector3(4.44, 2.45, 11.13), Color("#ffc183"), 1.23, 5.21)
 
@@ -882,7 +882,7 @@ func _batch_props(parent: Node3D) -> void:
 		var prop: MeshInstance3D = child as MeshInstance3D
 		if prop == null or not prop.visible or prop.get_child_count() != 0:
 			continue
-		if prop.mesh != box_mesh and prop.mesh != shaft_mesh and not prop.mesh is SphereMesh and not prop.mesh is CylinderMesh:
+		if prop.mesh != box_mesh and prop.mesh != shaft_mesh and not prop.mesh is SphereMesh and not prop.mesh is CylinderMesh and prop.mesh != ELIXIR:
 			continue
 		var surface: Material = prop.get_active_material(0)
 		if surface == null:

@@ -185,9 +185,20 @@ func sync_pet(at: Vector3, direction: Vector2, speed: float, bite: float, delta:
 	if bite > previous_bite:
 		_play(&"Bite", 0.05, true)
 		animator.speed_scale = 1.14
-	elif current != &"Bite" or not animator.is_playing() or speed > 145.0:
-		_play(&"Run" if speed > 126.0 else (&"Walk" if speed > 4.0 else &"Idle"), 0.11)
-		animator.speed_scale = clampf(speed / 248.0, 0.85, 1.72) if current == &"Run" else 1.0
+	elif current != &"Bite" or not animator.is_playing() or (speed > 145.0 and animator.current_animation_position >= animator.current_animation_length * 0.62):
+		var sprint: bool = speed > (112.0 if current == &"Run" else 131.0)
+		var next: StringName = &"Run" if sprint else (&"Walk" if speed > 4.0 else &"Idle")
+		var changing_gait: bool = current != next and current in [&"Walk", &"Run"] and next in [&"Walk", &"Run"]
+		var cycle: float = animator.current_animation_position / animator.current_animation_length if changing_gait else 0.0
+		_play(next, 0.11)
+		if changing_gait:
+			animator.seek(cycle * animator.current_animation_length, true)
+		var rate: float = 1.0
+		if sprint:
+			rate = clampf(speed / 248.0, 0.85, 1.72)
+		elif current == &"Walk":
+			rate = clampf(speed / 92.0, 0.54, 1.38)
+		animator.speed_scale = move_toward(animator.speed_scale, rate, delta * 5.0)
 	previous_bite = bite
 
 

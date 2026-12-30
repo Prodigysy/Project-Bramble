@@ -1,9 +1,15 @@
 extends Node3D
 
+const FittedModel = preload("res://game/fitted_model.gd")
 const MODELS: Array[String] = [
 	"res://art/concepts/refuge-dancer/poppy-blockout-v5.glb",
 	"res://art/concepts/refuge-dancer/amber-fan-fitting-v3.glb",
 	"res://art/concepts/refuge-dancer/moon-bells-fitting-v3.glb",
+]
+const STAGE_MODELS: Array[String] = [
+	"res://art/environment/refuge/cast/poppy.scn",
+	"res://art/environment/refuge/cast/amber.scn",
+	"res://art/environment/refuge/cast/moon.scn",
 ]
 const TITLES: Array[String] = ["Алый мак", "Янтарный веер", "Серебряные колокольчики"]
 const REST_SPOTS: Array[Vector3] = [Vector3(1.47, 0.0, -5.51), Vector3(2.94, 0.0, 0.25)]
@@ -13,6 +19,11 @@ const DANCE: StringName = &"Dance_Turn"
 var models: Dictionary[int, Node3D] = {}
 var rigs: Dictionary[int, Skeleton3D] = {}
 var resting: Array[int] = []
+var performers: Dictionary[int, AnimationPlayer] = {}
+var seat_bones: Dictionary[int, PackedInt32Array] = {}
+var seat_axes: Dictionary[int, Array] = {}
+var seated: Dictionary[int, Array] = {}
+var rest_clock: float = 0.0
 var dancer_index: int = -1
 var animator: AnimationPlayer
 var source: Skeleton3D
@@ -33,6 +44,9 @@ func select_dancer(index: int) -> bool:
 		return false
 	if index == dancer_index:
 		return true
+	if performers.has(dancer_index):
+		animator.stop()
+		animator.active = false
 	dancer_index = index
 	resting.clear()
 	for variant: int in MODELS.size():
@@ -42,7 +56,15 @@ func select_dancer(index: int) -> bool:
 		if variant == index:
 			model.position = Vector3.ZERO
 			model.rotation.y = -0.15
-			_retarget_to(rigs[variant])
+			if performers.has(variant):
+				target = rigs[variant]
+				target.reset_bone_poses()
+				animator = performers[variant]
+				animator.active = true
+				animator.play(&"Recital")
+				animator.advance(0.0)
+			else:
+				_retarget_to(rigs[variant])
 		else:
 			_seat(variant, resting.size())
 			resting.append(variant)
@@ -56,20 +78,6 @@ func _prepare_cast() -> bool:
 	var lead: Node3D = _load_model(0)
 	if lead == null:
 		return false
-	var driver: Node3D = lead.duplicate() as Node3D
-	add_child(driver)
-	driver.hide()
-	animator = driver.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	source = _rig(driver)
-	if animator == null or source == null or not animator.has_animation(DANCE):
-		driver.queue_free()
-		animator = null
-		source = null
-		return false
-	animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	animator.get_animation(DANCE).loop_mode = Animation.LOOP_LINEAR
-	animator.play(DANCE)
-	animator.advance(0.0)
 	for index: int in MODELS.size():
 		var model: Node3D = lead if index == 0 else _load_model(index)
 		if model == null:
@@ -82,6 +90,26 @@ func _prepare_cast() -> bool:
 		if player != null:
 			player.stop()
 			player.active = false
+			if player.has_animation(&"Recital"):
+				player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+				performers[index] = player
+	if performers.size() != MODELS.size():
+		performers.clear()
+		var driver: Node3D = lead.duplicate() as Node3D
+		add_child(driver)
+		driver.hide()
+		animator = driver.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		source = _rig(driver)
+		if animator == null or source == null or not animator.has_animation(DANCE):
+			driver.queue_free()
+			animator = null
+			source = null
+			return false
+		animator.active = true
+		animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		animator.get_animation(DANCE).loop_mode = Animation.LOOP_LINEAR
+		animator.play(DANCE)
+		animator.advance(0.0)
 	return rigs.has(0)
 
 
@@ -118,7 +146,55 @@ func _seat(index: int, slot: int) -> void:
 		_aim(rig, side + "LowerLeg", side + "Foot", -Vector3.UP + forward * 0.18)
 		_aim(rig, side + "Foot", side + "Toes", forward - Vector3.UP * 0.16)
 		_aim(rig, side + "UpperArm", side + "LowerArm", -Vector3.UP + outward * 0.26 + forward * 0.11)
-		_aim(rig, side + "LowerArm", side + "Hand", forward * 0.66 - Vector3.UP * 0.71 - outward * 0.19)
+		_aim(rig, side + "LowerArm", side + "Hand", forward * 0.79 - Vector3.UP * 0.45 - outward * 0.23)
+	var fan: int = rig.find_bone("Fan_Root")
+	if fan >= 0:
+		_aim(rig, "RightLowerArm", "RightHand", forward * 0.83 + Vector3.UP * 0.18 + left * 0.32)
+		var parent_basis: Basis = rig.get_bone_global_pose(rig.get_bone_parent(fan)).basis.orthonormalized()
+		var opened: Basis = Basis.looking_at(Vector3(-0.90, -0.39, 0.19), Vector3(-0.42, 0.89, -0.18))
+		var resting_fan: Basis = Basis.looking_at(Vector3(0.61, 0.68, 0.42), Vector3(0.71, -0.72, 0.0))
+		var pose: Basis = resting_fan * opened.inverse() * rig.get_bone_global_rest(fan).basis.orthonormalized()
+		rig.set_bone_pose_rotation(fan, (parent_basis.inverse() * pose).get_rotation_quaternion())
+	var base: Array[Quaternion] = []
+	var joints: PackedInt32Array = []
+	var axes: Array[Quaternion] = []
+	for key: String in ["Chest", "Head", "LeftLowerArm", "RightLowerArm", "Neck", "RightHand", "LeftHand"]:
+		var joint: int = rig.find_bone(key)
+		joints.append(joint)
+		axes.append(rig.get_bone_global_rest(joint).basis.orthonormalized().get_rotation_quaternion())
+		base.append(rig.get_bone_pose_rotation(joint))
+	seat_bones[index] = joints
+	seat_axes[index] = axes
+	seated[index] = base
+
+
+func _rest(index: int) -> void:
+	var rig: Skeleton3D = rigs[index]
+	var base: Array = seated[index]
+	var phase: float = rest_clock * (1.35 + index * 0.091) + index * 2.19
+	var glance: float = smoothstep(0.35, 0.94, sin(phase * 0.58))
+	var breath: float = sin(phase + 0.2 * sin(phase * 0.46))
+	var tilt: float = 1.0 if resting[0] == index else -1.0
+	var lean: float = smoothstep(0.42, 0.97, cos(phase * 0.71 - 0.9))
+	var follow: float = sin(phase * 1.78 + index) * lean
+	var nod: float = cos(phase * 4.1) * smoothstep(0.64, 0.93, sin(phase * 0.81))
+	var fan: float = sin(phase * 4.8) * glance if index == 1 else 0.0
+	var joints: PackedInt32Array = seat_bones[index]
+	var offsets: Array[Vector3] = [
+		Vector3(0.042 + breath * 0.026 + 0.068 * lean, tilt * 0.05 * glance, 0.035 * cos(phase * 0.53)),
+		Vector3(0.026 - 0.095 * glance + 0.041 * nod, -0.12 + tilt * 0.26 * glance + 0.09 * follow, -0.048 * breath),
+		Vector3(-0.027 * breath - 0.035 * lean, -0.026 * glance, 0.018 * breath),
+		Vector3(0.024 * breath - 0.038 * lean, 0.038 * glance, -0.032 * glance - 0.061 * fan),
+		Vector3(0.026 - 0.054 * lean, -0.042 + 0.072 * follow, -0.035 * lean * tilt),
+		Vector3(0.21 * fan, 0.034 * follow, -0.054 * fan),
+		Vector3(-0.046 * lean, 0.05 * glance, 0.033 * nod),
+	]
+	for i: int in joints.size():
+		var bone: int = joints[i]
+		var rest: Quaternion = seat_axes[index][i]
+		var delta: Quaternion = rest.inverse() * Quaternion.from_euler(offsets[i]) * rest
+		var initial: Quaternion = base[i]
+		rig.set_bone_pose_rotation(bone, (initial * delta).normalized())
 
 
 func _aim(rig: Skeleton3D, name: String, end_name: String, direction: Vector3) -> void:
@@ -138,7 +214,10 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree() or animator == null:
 		return
 	animator.advance(delta)
-	if target == null:
+	rest_clock += delta
+	for index: int in resting:
+		_rest(index)
+	if target == null or source == null:
 		return
 	for index: int in source_bones.size():
 		var from: int = source_bones[index]
@@ -176,10 +255,9 @@ func _retarget_to(skeleton: Skeleton3D) -> void:
 func _load_model(index: int) -> Node3D:
 	var path: String = MODELS[index]
 	var model: Node3D
-	if ResourceLoader.exists(path, "PackedScene"):
-		var scene: PackedScene = load(path) as PackedScene
-		if scene != null:
-			model = scene.instantiate() as Node3D
+	var scene: PackedScene = FittedModel.scene_for(path, STAGE_MODELS[index])
+	if scene != null:
+		model = scene.instantiate() as Node3D
 	if model == null:
 		var document: GLTFDocument = GLTFDocument.new()
 		var state: GLTFState = GLTFState.new()

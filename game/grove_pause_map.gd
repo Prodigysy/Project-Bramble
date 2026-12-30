@@ -23,6 +23,9 @@ var altar_progress: float = 0.0
 var portal_open: bool = false
 var compact: bool = false
 var terrain: TextureRect = TextureRect.new()
+var cursor: Node2D = Node2D.new()
+var location_title: String = ""
+var location_detail: String = ""
 
 
 func _init() -> void:
@@ -41,6 +44,8 @@ func _ready() -> void:
 	terrain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	terrain.show_behind_parent = true
 	add_child(terrain)
+	add_child(cursor)
+	cursor.draw.connect(_draw_cursor)
 	resized.connect(_layout)
 	visibility_changed.connect(_layout)
 	_layout()
@@ -53,19 +58,46 @@ func _layout() -> void:
 	terrain.position = (size - terrain.size) * 0.5
 	if not compact and player_in_grove:
 		terrain.position = size * 0.5 - (player_position - GroveMap.BOUNDS.position) * fit
+	cursor.position = _point(player_position, terrain.get_rect(), fit)
 
 
 func update_state(location: Vector2, in_grove: bool, remaining: Array[int], altar: Altar, progress: float, portal: bool) -> void:
 	terrain.visible = in_grove
+	if not in_grove:
+		cursor.hide()
+		player_in_grove = false
+		player_position = location
+		if visible:
+			queue_redraw()
+		return
+	var moved: bool = location != player_position
+	var changed: bool = in_grove != player_in_grove or remaining != district_remaining or altar != altar_state or progress != altar_progress or portal != portal_open
+	if not moved and not changed:
+		return
 	player_position = location
 	player_in_grove = in_grove
-	district_remaining = remaining
+	if remaining != district_remaining:
+		district_remaining.assign(remaining)
 	altar_state = altar
 	altar_progress = progress
 	portal_open = portal
-	if visible:
+	cursor.visible = in_grove
+	if compact:
+		var chart: Rect2 = terrain.get_rect()
+		cursor.position = _point(player_position, chart, chart.size.x / GroveMap.BOUNDS.size.x)
+		_update_location()
+		if changed:
+			queue_redraw()
+	elif visible:
 		_layout()
 		queue_redraw()
+
+
+func _draw_cursor() -> void:
+	var radius: float = 3.5 if compact else 6.0
+	cursor.draw_circle(Vector2.ZERO, radius + 2.0, Color("#10151e"), true, -1.0, true)
+	cursor.draw_circle(Vector2.ZERO, radius, Color("#b6efe2"), true, -1.0, true)
+	cursor.draw_circle(Vector2.ZERO, radius * 0.46, Color("#385454"), true, -1.0, true)
 
 
 func _draw() -> void:
@@ -116,14 +148,8 @@ func _draw() -> void:
 		var track_radius: float = 9.0 if compact else 15.0
 		draw_arc(altar_point, track_radius, -PI / 2.0, -PI / 2.0 + TAU * altar_progress, 32, GOLD, 2.0, true)
 	_marker(_point(GroveMap.PORTAL, chart, scale_factor), "П", PORTAL if portal_open else MUTED, "Портал · открыт" if portal_open else "Портал · закрыт")
-	if player_in_grove:
-		var player_dot: Vector2 = _point(player_position, chart, scale_factor)
-		var radius: float = 3.5 if compact else 6.0
-		draw_circle(player_dot, radius + 2.0, Color("#10151e"), true, -1.0, true)
-		draw_circle(player_dot, radius, Color("#b6efe2"), true, -1.0, true)
-		draw_circle(player_dot, radius * 0.46, Color("#385454"), true, -1.0, true)
-		if compact:
-			_draw_location()
+	if compact and player_in_grove:
+		MinimapCaption.draw(self, Vector2.ZERO, size.x, location_title, location_detail)
 
 
 func _draw_landmarks(chart: Rect2, zoom: float) -> void:
@@ -146,7 +172,7 @@ func _draw_landmarks(chart: Rect2, zoom: float) -> void:
 		draw_arc(shrine, ring * zoom, 0.0, TAU, 48, Color("#f1c887a1"), 1.2, true)
 
 
-func _draw_location() -> void:
+func _update_location() -> void:
 	var title: String = ""
 	var detail: String = ""
 	if player_position.distance_squared_to(GroveMap.PORTAL) <= 144.0 * 144.0:
@@ -169,7 +195,10 @@ func _draw_location() -> void:
 				if roots_active:
 					detail = "Узлы %d / %d" % [GroveEncounters.ROOT_NODES.size() - district_remaining[index], GroveEncounters.ROOT_NODES.size()]
 				break
-	MinimapCaption.draw(self, Vector2.ZERO, size.x, title, detail)
+	if title != location_title or detail != location_detail:
+		location_title = title
+		location_detail = detail
+		queue_redraw()
 
 
 static func district_color(remaining: int) -> Color:

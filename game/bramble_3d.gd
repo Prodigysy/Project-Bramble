@@ -643,7 +643,7 @@ func _enter_waterworks(save_checkpoint: bool = true) -> void:
 	if save_checkpoint:
 		checkpoint_id = checkpoint.save(self)
 		var saved: String = " Забег сохранён." if not checkpoint_id.is_empty() else " Сохранение не удалось."
-		waterworks.level._announce("Ты вошёл в Корневые водоводы. Открой учебный затвор." + saved)
+		waterworks.level._announce("Ты вошёл в Корневые водоводы. Открой затвор." + saved)
 	elif not checkpoint_id.is_empty():
 		waterworks.level._announce("Забег продолжен. Открой затвор.")
 	else:
@@ -785,7 +785,7 @@ func _refresh_hud(snap: bool = false) -> void:
 		hud.update_run(int(time + throne_time), cradle.objective(), cradle.notice(), aim_mode)
 	if waterworks != null and stage == Stage.WATERWORKS:
 		var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
-		hud.update_run(int(time + throne_time), waterworks.level.route.objective(), waterworks.notice(), aim_mode)
+		hud.update_run(int(time + throne_time), waterworks.level.objective(), waterworks.notice(), aim_mode)
 
 
 func _spawn_stress_wave() -> void:
@@ -867,6 +867,7 @@ func _fire_darts() -> void:
 	skill_stage.volley_offset = Vector3.ZERO
 	if model == null or model.motion == null or model.motion.accessory == null:
 		return
+	model.motion.release_bolt()
 	skill_stage.volley_offset = model.motion.cast_point() - skill_stage.surface_point(player, 0.37)
 	for i: int in range(first, shots.size()):
 		var shot: Shot = shots[i]
@@ -997,6 +998,8 @@ func _sync_actor(delta: float) -> void:
 			female_model.motion.technique = class_build.active_rank(Branch.FEATHER) > 0 if hero == Heroes.Kind.VESPER else class_build.active_rank(Branch.RETORT) > 0
 			female_model.motion.accent = primary_serial % 2 == 1
 		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST, pace)
+		if hero == Heroes.Kind.VESPER and female_model.motion != null:
+			female_model.motion.sync_trigger(primary_windup > 0.0)
 	elif not using_witness:
 		actor_body.material_override = world.material_for(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
 	var target_yaw: float = atan2(-facing.x, -facing.y)
@@ -1351,7 +1354,15 @@ func _draw_projected_combat() -> void:
 	if stage == Stage.WATERWORKS and waterworks.warden_target != null and waterworks.warden_target.hp > 0.0:
 		var target: Enemy = waterworks.warden_target
 		if not waterworks.level.navigation.expanded:
-			var vulnerable: bool = waterworks.level.warden.state == WaterworksRun.Warden.State.RECOVERY
+			var chief: WaterworksRun.Warden = waterworks.level.warden
+			if chief.vent_left > WaterworksRun.Warden.VENT_BURST:
+				var alert: Vector2 = Vector2(chief.vent.global_position.x, chief.vent.global_position.z) / WORLD_SCALE
+				var radius: float = WaterworksRun.Warden.VENT_RADIUS / WORLD_SCALE
+				var pulse: float = (chief.vent_left - WaterworksRun.Warden.VENT_BURST) / WaterworksRun.Warden.VENT_WARNING
+				_ring(alert, radius, Color("#281217"), 5.0)
+				_ring(alert, radius, Color("#ff9256"), 2.7)
+				_ring(alert, radius * pulse, Color("#ffe4ac"), 2.1)
+			var vulnerable: bool = chief.state == WaterworksRun.Warden.State.RECOVERY
 			EncounterMeter.draw(screen_effects, "Смотритель шлюзов", target.hp / target.max_hp, [0.70, 0.35], waterworks.warden_state(), vulnerable)
 			EncounterMeter.bearing(screen_effects, _project_position(target.pos) + Vector2.UP * 52.0, GOLD)
 	for enemy: Enemy in enemies:

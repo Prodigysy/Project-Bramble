@@ -24,6 +24,9 @@ func dress(hall: Node3D, mounts: Array[Node3D]) -> void:
 	flame.albedo_color = Color("#fff1ac")
 	_ornament(self, WICKS).material_override = flame
 	for side: float in [-1.0, 1.0]:
+		var votive: MeshInstance3D = _ornament(self, preload("res://art/environment/throne/decoration/votive.res"))
+		votive.position = Vector3(side * 2.64, 0.0, -7.52)
+		_aura(votive.position + Vector3.UP * 1.0, Vector2(1.05, 1.03), Color("#ff9d40"))
 		_aura(Vector3(side * 1.73, 1.61, -8.84), Vector2(1.64, 1.45), Color("#ff8c35"))
 		_aura(Vector3(side * 3.98, 1.32, -9.12), Vector2(1.45, 1.36), Color("#ff9138"))
 	for mount: Node3D in mounts:

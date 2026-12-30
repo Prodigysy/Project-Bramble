@@ -1,7 +1,7 @@
 extends Node3D
 
 const BANK_SHADER: Shader = preload("res://game/waterworks_bank.gdshader")
-const BRACKEN: Mesh = preload("res://art/environment/waterworks/bracken.res")
+static var bracken: ArrayMesh
 const TREES: Array[Mesh] = [preload("res://art/environment/waterworks/canopy-0.res"), preload("res://art/environment/waterworks/canopy-1.res")]
 const ARCADE: Mesh = preload("res://art/environment/waterworks/canal-arcade.res")
 const WATER: int = 0
@@ -88,13 +88,17 @@ func build(grid: PackedByteArray, size: Vector2i, cell_scale: float, silt: Textu
 		bank_material.shader = BANK_SHADER
 		bank_material.set_shader_parameter("silt", silt)
 		bank_material.set_shader_parameter("slate", slate)
+	var shoreline: ShaderMaterial = bank_material.duplicate() as ShaderMaterial
+	shoreline.shader = preload("res://game/waterworks_shore.gdshader")
+	shoreline.set_shader_parameter("silt", silt)
+	shoreline.set_shader_parameter("slate", slate)
 	var stems: StandardMaterial3D = StandardMaterial3D.new()
 	stems.vertex_color_use_as_albedo = true
 	stems.cull_mode = BaseMaterial3D.CULL_DISABLED
 	stems.roughness = 0.94
 	for top: int in range(0, size.y, 8):
 		for left: int in range(0, size.x, 8):
-			var bank: SurfaceTool = _surface(bank_material)
+			var bank: SurfaceTool = _surface(shoreline)
 			var reeds: SurfaceTool = _surface(stems, false)
 			for y: int in range(top, mini(top + 8, size.y)):
 				for x: int in range(left, mini(left + 8, size.x)):
@@ -120,6 +124,8 @@ func _riverside(grid: PackedByteArray, size: Vector2i, cell_scale: float) -> voi
 	var batches: Dictionary[Vector2i, Dictionary] = {}
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 71751
+	if bracken == null:
+		bracken = _fern()
 	if rock_meshes.is_empty():
 		for variant: int in 4:
 			rock_meshes.append(_make_rock(float(variant) * 1.73))
@@ -152,7 +158,7 @@ func _riverside(grid: PackedByteArray, size: Vector2i, cell_scale: float) -> voi
 					var rock: Vector3 = root + outward * rng.randf_range(0.43, 0.93) - Vector3.UP * 0.75
 					_place(batches, rock_meshes[rng.randi_range(0, 3)], rock, Vector3(width, tall, width * 0.93), rng.randf() * TAU)
 					if rng.randf() < 0.71:
-						_place(batches, BRACKEN, root - outward * 0.11, Vector3.ONE * rng.randf_range(0.43, 0.94), rng.randf() * TAU)
+						_place(batches, bracken, root - outward * 0.11, Vector3.ONE * rng.randf_range(0.43, 0.94), rng.randf() * TAU)
 				if pool or not open_bank or not outer:
 					continue
 				var ridge: Vector3 = edge + outward * rng.randf_range(2.65, 3.25)
@@ -167,13 +173,13 @@ func _riverside(grid: PackedByteArray, size: Vector2i, cell_scale: float) -> voi
 				if (x + z) % 2 == 0:
 					var spread: float = rng.randf_range(0.83, 1.37)
 					if step.y > 0:
-						spread *= 0.6
+						spread *= 0.48
 					_place(batches, TREES[rng.randi_range(0, 1)], ridge + Vector3.UP * (height - 1.36), Vector3.ONE * spread, rng.randf() * TAU)
-					_place(batches, BRACKEN, ridge + Vector3.UP * (height - 1.13), Vector3.ONE * 1.45, rng.randf() * TAU)
+					_place(batches, bracken, ridge + Vector3.UP * (height - 1.13), Vector3.ONE * 1.45, rng.randf() * TAU)
 				if (x + z) % 3 == 0 and _at(grid, size, cell + step * 4) == WATER and _at(grid, size, cell + step * 5) == WATER:
 					var far: Vector3 = ridge + outward * 4.1 + along * rng.randf_range(-1.3, 1.3)
 					_place(batches, rock_meshes[2], far - Vector3.UP * 1.4, Vector3(8.5, 2.3, 7.8), rng.randf() * TAU)
-					_place(batches, TREES[0], far + Vector3.UP * 0.6, Vector3.ONE * rng.randf_range(1.38, 1.81), rng.randf() * TAU)
+					_place(batches, TREES[0], far + Vector3.UP * 0.6, Vector3.ONE * rng.randf_range(1.38, 1.81) * (0.65 if step.y > 0 else 1.0), rng.randf() * TAU)
 	var galleries: Array[Vector4] = [
 		Vector4(24, 5.85, 12, 0), Vector4(74, 11.84, 2, 0), Vector4(86, 11.84, 2, 0),
 		Vector4(98, 19.83, 2, 0), Vector4(120, 19.83, 2, 0), Vector4(126.31, 20, 14, 1),
@@ -199,8 +205,10 @@ func _riverside(grid: PackedByteArray, size: Vector2i, cell_scale: float) -> voi
 		for i: int in 13:
 			var offset: Vector2 = Vector2.from_angle(2.4 * i) * rng.randf_range(0.65, 1.0)
 			offset *= Vector2(3.35, 1.63) if focus.x < 45 else Vector2(1.63, 0.98)
+			if is_equal_approx(focus.x, 34.7):
+				offset = Vector2(1.26, -0.75) + offset * 0.54 if i < 9 else Vector2(-1.74, -0.8) + offset * 0.32
 			var pos: Vector3 = Vector3(focus.x + offset.x, 0, focus.y + offset.y)
-			_place(batches, BRACKEN, pos, Vector3.ONE * rng.randf_range(0.38, 0.84), rng.randf() * TAU)
+			_place(batches, bracken, pos, Vector3.ONE * rng.randf_range(0.38, 0.84), rng.randf() * TAU)
 			_place(batches, rock_meshes[i % 4], pos - Vector3.UP * 0.15, Vector3(0.56, 0.23, 0.42), rng.randf() * TAU)
 	var cliff: ShaderMaterial = bank_material.duplicate() as ShaderMaterial
 	cliff.set_shader_parameter("slate", preload("res://art/environment/refuge/canal-bank-schist.png"))
@@ -248,8 +256,8 @@ func _bank_offset(grid: PackedByteArray, size: Vector2i, corner: Vector2i, outwa
 
 
 func _edge(surface: SurfaceTool, reeds: SurfaceTool, start: Vector2, finish: Vector2, first: Vector2, last: Vector2, outward: Vector2, is_mud: bool) -> void:
-	var widths: Array[float] = [-0.68, -0.22, 0.22, 0.52, 0.88, 1.30]
-	var heights: Array[float] = [-0.033, 0.012, 0.032, -0.12, -0.38, -0.69]
+	var widths: Array[float] = [-1.10, -0.39, 0.22, 0.52, 0.88, 1.30]
+	var heights: Array[float] = [0.006, 0.022, 0.032, -0.12, -0.38, -0.69]
 	var previous: PackedVector3Array = PackedVector3Array()
 	for column: int in 7:
 		var fraction: float = float(column) / 6.0
@@ -260,12 +268,16 @@ func _edge(surface: SurfaceTool, reeds: SurfaceTool, start: Vector2, finish: Vec
 		var profile: PackedVector3Array = PackedVector3Array()
 		for row: int in widths.size():
 			var position: Vector2 = along + bank * widths[row]
-			var height: float = heights[row] + inset * swell * (0.10 if row < 3 else 0.20)
+			var height: float = heights[row] + (0.0 if row == 0 else inset * swell * (0.07 if row < 3 else 0.20))
 			profile.append(_point(position, height))
 		if not previous.is_empty():
 			for row: int in range(widths.size() - 1):
 				var cover: float = lerpf(0.92 if is_mud else 0.63, 0.19, float(row) / float(widths.size() - 2))
-				_quad(surface, previous[row], profile[row], profile[row + 1], previous[row + 1], Color(cover, 0.96, 1.0))
+				var points: Array[Vector3] = [previous[row], profile[row], profile[row + 1], previous[row + 1]]
+				for index: int in [0, 1, 2, 0, 2, 3]:
+					var across: int = row + (1 if index >= 2 else 0)
+					surface.set_color(Color(cover, 0.96, minf(1.0, float(across) * 0.5)))
+					surface.add_vertex(points[index])
 		previous = profile
 		if column in [2, 4] and random.randf() > (0.49 if is_mud else 0.83):
 			_tuft(reeds, profile[3].lerp(profile[4], random.randf_range(0.02, 0.32)), outward, is_mud)
@@ -317,3 +329,41 @@ func _finish(surface: SurfaceTool) -> void:
 	chunk.mesh = geometry
 	chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(chunk)
+
+func _fern() -> ArrayMesh:
+	var foliage: StandardMaterial3D = StandardMaterial3D.new()
+	foliage.vertex_color_use_as_albedo = true
+	foliage.cull_mode = BaseMaterial3D.CULL_DISABLED
+	foliage.roughness = 0.79
+	var mesh: SurfaceTool = SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.set_material(foliage)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 679
+	for index: int in 15:
+		var axis: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, index * 2.4)
+		var side: Vector3 = axis.cross(Vector3.UP)
+		var reach: float = rng.randf_range(0.65, 0.94) - index * 0.029
+		var height: float = rng.randf_range(0.41, 0.68) + index * 0.025
+		var tone: Color = Color("#405134").lerp(Color("#94a05b"), rng.randf())
+		if index in [2, 6, 11]:
+			tone = Color("#ae733b")
+		var base: Vector3 = Vector3.DOWN * 0.03
+		for j: int in range(1, 10):
+			var t: float = j / 9.0
+			var tip: Vector3 = axis * reach * t + Vector3.UP * (height * t + sin(t * PI) * 0.32 - reach * t * t * 0.49)
+			var stem: Vector3 = side * (0.012 - t * 0.007)
+			var tint: Color = tone.darkened(0.46 * (1.0 - t))
+			_quad(mesh, base - stem, base + stem, tip + stem, tip - stem, tint.lightened(0.09))
+			if j > 1:
+				for sign_dir: float in [-1.0, 1.0]:
+					var length: float = (0.08 + 0.165 * sin(PI * t)) * rng.randf_range(0.78, 1.12)
+					var point: Vector3 = base + (side * sign_dir + axis * (0.25 + t) + Vector3.UP * (0.51 - t)) * length
+					var breadth: Vector3 = (tip - base).normalized() * (0.017 + length * 0.10)
+					var ridge: Vector3 = base.lerp(point, 0.43) + Vector3.UP * 0.024
+					var mid: Vector3 = base.lerp(point, 0.37)
+					_quad(mesh, base, mid - breadth, point, ridge, tint.darkened(0.16))
+					_quad(mesh, base, ridge, point, mid + breadth, tint)
+			base = tip
+	mesh.generate_normals()
+	return mesh.commit()

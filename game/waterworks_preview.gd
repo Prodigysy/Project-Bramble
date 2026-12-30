@@ -11,11 +11,10 @@ const WaterworksWater = preload("res://game/waterworks_water.gd")
 const GarrukVisual = preload("res://game/garruk_3d_visual.gd")
 const FittedModel = preload("res://game/fitted_model.gd")
 const PUMP_WHEEL: PackedScene = preload("res://art/environment/waterworks/pump-wheel.glb")
-const BELL_MODEL: PackedScene = preload("res://art/environment/waterworks/bell.glb")
+const Bell = preload("res://game/waterworks_bell.gd")
 const SURFACE_SHADER: Shader = preload("res://game/waterworks_surface.gdshader")
 const FLOODPLAIN_SILT: String = "res://art/environment/waterworks/materials/floodplain-silt.png"
 const FLOODPLAIN_STONE: String = "res://art/environment/waterworks/materials/floodplain-stone.png"
-const MASONRY_SHADER: Shader = preload("res://game/waterworks_masonry.gdshader")
 
 enum Surface { WATER, STONE, SILT, TIMBER, ARENA }
 
@@ -68,14 +67,21 @@ const GROOVES: Array[Rect2] = [
 ]
 
 var grid: PackedByteArray = PackedByteArray()
+var pointers: Control = Control.new()
+var previous_bias: float
+var previous_lod: float
+var previous_msaa: Viewport.MSAA
 var embedded: bool = false
 var terrain: Node3D = Node3D.new()
+var architecture: WaterworksArchitecture = WaterworksArchitecture.new()
 var barriers: StaticBody3D = StaticBody3D.new()
 var walker: CharacterBody3D = CharacterBody3D.new()
 var walker_visual: GarrukVisual
 var camera: Camera3D
 var materials: Dictionary[Color, StandardMaterial3D] = {}
-var rafters_material: ShaderMaterial = ShaderMaterial.new()
+var paving: ShaderMaterial
+var last_step: Vector2 = Vector2.ZERO
+var step_age: float = 2.0
 var canal_material: ShaderMaterial
 static var ground_textures: Dictionary[String, Texture2D] = {}
 var pump_wheels: Array[Node3D] = []
@@ -86,6 +92,7 @@ var foes: Array[Foe] = []
 var pump_guards: Array[Foe] = []
 var matriarch: Foe
 var shoal_guard: Foe
+var hit_cooldown: float = 0.0
 var player_hp: float = PLAYER_HEALTH
 var attack_left: float = 0.0
 var attack_trail: MeshInstance3D
@@ -99,8 +106,9 @@ var notice: String = ""
 var notice_left: float = 0.0
 var status: Label
 var hint: Label
-var health: ProgressBar
-var boss_health: ProgressBar
+const Meter = preload("res://game/run_meter.gd")
+var health: Meter
+var boss_health: Meter
 var retry: Button
 var navigation: WaterworksMap
 var interaction_hint: PanelContainer
@@ -115,20 +123,22 @@ func _ready() -> void:
 	terrain.add_child(barriers)
 	var water: MeshInstance3D = _build_terrain()
 	_build_landmarks()
-	var architecture: WaterworksArchitecture = WaterworksArchitecture.new()
 	terrain.add_child(architecture)
 	var rocks: Array[Node] = get_tree().get_nodes_in_group(WaterworksShore.ROCK_GROUP).filter(terrain.is_ancestor_of)
 	canal_material = WaterworksWater.canal(grid, GRID_SIZE, CELL_SCALE, rocks)
 	water.material_override = canal_material
 	route.fruit_cluster = architecture.fruit_cluster
+	route.drain_wheel = architecture.drain_wheel
 	route.training_wheel = architecture.training_wheel
 	route.branch_wheel = architecture.branch_wheel
+	route.lower_wheel = architecture.lower_wheel
 	add_child(route)
 	_update_water_motion()
 	route.healing_requested.connect(_heal)
 	route.cargo_dropped.connect(_on_cargo_dropped)
 	route.hive_flushed.connect(_on_hive_flushed)
 	route.ward_found.connect(func() -> void: _announce("Угри открыли тайник. Оберег поглотит один сброс."))
+	route.shoal_lost.connect(_refresh_options)
 	route.shoal_lost.connect(func() -> void: _announce("Угри погибли. Тайник остался закрыт."))
 	add_child(warden)
 	warden.damage_requested.connect(_hurt)
@@ -136,6 +146,7 @@ func _ready() -> void:
 	_build_foes()
 	_build_walker()
 	_build_interaction_hint()
+	_refine_surfaces()
 	CanalFittings.new().dress(terrain)
 	if embedded:
 		set_physics_process(false)
@@ -160,7 +171,7 @@ func _ready() -> void:
 
 func apply_lighting(light: DirectionalLight3D, environment: Environment) -> void:
 	light.rotation_degrees = Vector3(-49.0, -35.0, 0.0)
-	light.light_color = Color("#ffddaa")
+	light.light_color = Color("#ffdfb6")
 	light.light_energy = 0.77
 	light.shadow_enabled = true
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -168,7 +179,7 @@ func apply_lighting(light: DirectionalLight3D, environment: Environment) -> void
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color("#151e21")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#a1aabc")
+	environment.ambient_light_color = Color("#92b6c4")
 	environment.ambient_light_energy = 0.51
 
 
@@ -176,6 +187,7 @@ func _physics_process(delta: float) -> void:
 	advance_landmarks(delta)
 	if player_hp <= 0.0 or route.completed:
 		return
+	hit_cooldown = maxf(0.0, hit_cooldown - delta)
 	attack_left = maxf(0.0, attack_left - delta)
 	attack_trail.visible = attack_left > 0.25
 	dash_left = maxf(0.0, dash_left - delta)
@@ -191,6 +203,7 @@ func _physics_process(delta: float) -> void:
 		dash_direction = facing
 	walker.velocity = dash_direction * 14.0 if dash_left > 0.0 else motion * WALK_SPEED
 	walker.move_and_slide()
+	walker_visual.position.y = route.deck_lift(walker.position)
 	if route.ferry_hooks == 2 and walker.position.x >= 99.0:
 		warden.start()
 	warden.advance(delta, walker.position)
@@ -207,13 +220,24 @@ func _physics_process(delta: float) -> void:
 
 func advance_landmarks(delta: float) -> void:
 	route.advance(delta)
+	var feet: Vector2 = Vector2(walker.position.x, walker.position.z)
+	if step_age >= 0.24 and feet.distance_squared_to(last_step) > 0.46:
+		last_step = feet
+		step_age = 0.0
+		paving.set_shader_parameter("footstep", feet)
+	if step_age < 1.0:
+		step_age += delta
+		paving.set_shader_parameter("step_age", step_age)
+	if route.warden_down:
+		architecture.reagent.visible = not route.completed
+		architecture.reagent.rotate_y(delta * 1.32)
 	_update_water_motion()
 	for wheel: Node3D in pump_wheels:
 		wheel.rotate_z(-0.19 * delta)
 	for index: int in lever_handles.size():
 		var handle: Node3D = lever_handles[index]
 		var angle: float = -0.75 if warden.used_levers[index] else 0.30
-		handle.rotation.x = move_toward(handle.rotation.x, angle, delta * 4.8)
+		handle.rotation.z = move_toward(handle.rotation.z, angle, delta * 4.8)
 
 
 func _update_water_motion() -> void:
@@ -256,6 +280,7 @@ func _interact() -> void:
 			for guard: Foe in pump_guards:
 				guard.dismiss()
 			route.pump_secure = true
+		_refresh_options()
 		if not embedded:
 			_sync_interface()
 
@@ -296,7 +321,7 @@ func _attack(cursor: Vector2) -> void:
 	attack_trail.scale.z = maxf(0.02, reach / ATTACK_REACH)
 	attack_trail.position = walker.position + facing * reach * 0.5 + Vector3.UP * 0.54
 	attack_trail.rotation.y = atan2(facing.x, facing.z)
-	attack_trail.material_override = materials[Color("#f0c882")] if hit else materials[Color("#fff1cc")]
+	attack_trail.material_override = _material(Color("#f0c882") if hit else Color("#fff1cc"))
 	attack_trail.show()
 
 
@@ -308,13 +333,14 @@ func _near_lever() -> int:
 
 
 func _hurt(amount: float, flood: bool) -> void:
-	if embedded or dash_left > 0.0 or player_hp <= 0.0:
+	if embedded or hit_cooldown > 0.0 or dash_left > 0.0 or player_hp <= 0.0:
 		return
 	if flood and route.ward:
 		route.ward = false
 		_announce("Речной оберег поглотил волну.")
 		return
-	player_hp = maxf(0.0, player_hp - amount)
+	player_hp = maxf(0.0, player_hp - route.incoming(amount, flood))
+	hit_cooldown = 0.35
 	if player_hp <= 0.0:
 		attack_trail.hide()
 		retry.show()
@@ -322,6 +348,7 @@ func _hurt(amount: float, flood: bool) -> void:
 
 func _on_warden_defeated() -> void:
 	route.open_descent()
+	architecture.reagent.show()
 	_announce("Смотритель повержен. Вода уходит из русел.")
 
 
@@ -345,24 +372,35 @@ func _on_hive_flushed() -> void:
 func _on_foe_defeated(kind: Foe.Kind) -> void:
 	if kind == Foe.Kind.MATRIARCH:
 		route.hive_cleared = true
+		_refresh_options()
 		_announce("Матриарх повержен. Печать усиливает атаку.")
 	for foe: Foe in pump_guards:
 		if foe.state != Foe.State.DEAD:
 			return
-	route.pump_secure = true
+	if not route.pump_secure:
+		route.pump_secure = true
+		_refresh_options()
+		_announce("Дозор разбит. Освободи паром на восточном причале.")
 
 
 func _build_foes() -> void:
-	_spawn_foe(Foe.Kind.CLAW, Vector2(23.4, 14.8))
-	_spawn_foe(Foe.Kind.SPITTER, Vector2(28.3, 12.0))
-	_spawn_foe(Foe.Kind.CLAW, Vector2(20.3, 29.0))
-	_spawn_foe(Foe.Kind.CRAWLER, Vector2(13.0, 27.1))
-	_spawn_foe(Foe.Kind.CRAWLER, Vector2(16.0, 24.7))
-	_spawn_foe(Foe.Kind.CRAWLER, Vector2(35.6, 25.3))
-	shoal_guard = _spawn_foe(Foe.Kind.SPITTER, Vector2(39.8, 27.6))
+	for cell: Vector2 in [Vector2(22.7, 14.3), Vector2(15.8, 15.6), Vector2(29.8, 15.3),
+			Vector2(20.3, 29.0), Vector2(28.3, 25.7), Vector2(34.0, 36.3), Vector2(40.0, 12.6)]:
+		_spawn_foe(Foe.Kind.CLAW, cell)
+	for cell: Vector2 in [Vector2(26.3, 12.0), Vector2(18.6, 6.7), Vector2(33.1, 13.5),
+			Vector2(22.0, 26.2), Vector2(29.5, 31.7), Vector2(45.1, 31.1)]:
+		_spawn_foe(Foe.Kind.SPITTER, cell)
+	for cell: Vector2 in [Vector2(13.2, 17.8), Vector2(16.0, 11.6), Vector2(24.4, 16.7),
+			Vector2(27.5, 6.3), Vector2(30.8, 12.1), Vector2(13.0, 27.1), Vector2(15.6, 24.7),
+			Vector2(16.0, 31.2), Vector2(23.1, 30.0), Vector2(26.4, 24.1), Vector2(31.5, 26.1),
+			Vector2(35.6, 27.6), Vector2(42.9, 36.85), Vector2(38.9, 8.6)]:
+		_spawn_foe(Foe.Kind.CRAWLER, cell)
+	shoal_guard = _spawn_foe(Foe.Kind.SPITTER, Vector2(39.8, 28.1))
 	shoal_guard.shoal_hit.connect(route.damage_shoal)
 	pump_guards.append(_spawn_foe(Foe.Kind.CLAW, Vector2(37.8, 20.25)))
 	pump_guards.append(_spawn_foe(Foe.Kind.SPITTER, Vector2(42.4, 19.0)))
+	pump_guards.append(_spawn_foe(Foe.Kind.CRAWLER, Vector2(36.2, 22.8)))
+	pump_guards.append(_spawn_foe(Foe.Kind.CLAW, Vector2(41.6, 23.2)))
 	matriarch = _spawn_foe(Foe.Kind.MATRIARCH, Vector2(42.9, 8.0))
 
 
@@ -387,8 +425,11 @@ func _return_to_menu() -> void:
 
 
 func _update_camera() -> void:
-	camera.position = walker.position + CAMERA_OFFSET
-	camera.look_at(walker.position)
+	var focus: Vector3 = walker.position
+	if warden.state not in [Warden.State.DORMANT, Warden.State.DEFEATED]:
+		focus.z -= clampf((focus.z - warden.position.z) * 0.26, 0.0, 2.4)
+	camera.position = focus + CAMERA_OFFSET
+	camera.look_at(focus)
 
 
 func _build_terrain() -> MeshInstance3D:
@@ -398,7 +439,7 @@ func _build_terrain() -> MeshInstance3D:
 	for area: Rect2i in SILT_AREAS:
 		_paint(area, Surface.SILT)
 	_paint(FERRY, Surface.TIMBER)
-	var paving: ShaderMaterial = _floor_material(Surface.STONE, SURFACE_COLORS[Surface.STONE])
+	paving = _floor_material(Surface.STONE, SURFACE_COLORS[Surface.STONE])
 	paving.set_shader_parameter("ground_mask", _ground_mask())
 	paving.set_shader_parameter("map_size", Vector2(GRID_SIZE) * CELL_SCALE)
 	var silt: Texture2D = _ground_texture(FLOODPLAIN_SILT)
@@ -473,14 +514,15 @@ static func _ground_texture(path: String) -> Texture2D:
 
 
 func _build_landmarks() -> void:
-	rafters_material.shader = MASONRY_SHADER
-	rafters_material.set_shader_parameter("tint", Color("#574532"))
-	rafters_material.set_shader_parameter("timber", true)
 	_add_barrier(Rect2(18.5, 13.0, 2.25, 1.4))
-	_add_barrier(Rect2(16.0, 27.0, 3.2, 2.0))
-	var fallen_bell: Node3D = FittedModel.add(terrain, BELL_MODEL, Vector3(32.55, 1.51, 56.0), Vector3(2.52, 5.52, 3.05))
-	fallen_bell.rotation.z = -1.59
-	fallen_bell.rotate_y(0.29)
+	_add_barrier(Rect2(16.1, 27.65, 1.12, 1.36))
+	_add_barrier(Rect2(17.2, 27.37, 0.77, 0.94))
+	var fallen_bell: Bell = Bell.new()
+	terrain.add_child(fallen_bell)
+	fallen_bell.position = Vector3(33.05, 1.28, 56.76)
+	fallen_bell.scale = Vector3.ONE * 1.53
+	fallen_bell.rotation.z = -1.87
+	fallen_bell.rotate_y(0.46)
 	_bell(WaterworksRoute.Action.BELL_HIGH, Vector2(16.6, 5.65), 0.63)
 	_bell(WaterworksRoute.Action.BELL_LOW, Vector2(20.85, 5.65), 1.05)
 	_bell(WaterworksRoute.Action.BELL_MID, Vector2(25.1, 5.65), 0.79)
@@ -510,6 +552,7 @@ func _build_landmarks() -> void:
 			_box(terrain, Rect2(x, groove.position.y, 0.055, groove.size.y), 0.07, 0.09, Color("#57544a"))
 	for lever: Vector3 in LEVERS:
 		_build_lever(lever)
+		_add_barrier(Rect2((Vector2(lever.x, lever.z) - Vector2(0.54, 0.35)) / CELL_SCALE, Vector2(1.08, 0.84) / CELL_SCALE))
 	_arena_buttress_collisions()
 
 
@@ -525,24 +568,14 @@ func _bell(note: WaterworksRoute.Action, cell: Vector2, width: float) -> void:
 	var hanger: Node3D = Node3D.new()
 	hanger.position = _point(cell, 3.40)
 	terrain.add_child(hanger)
-	var drop: float = width * 2.07
-	FittedModel.add(hanger, BELL_MODEL, Vector3(0, -drop, 0), Vector3(width * 2.17, drop, width * 2.17))
-	var clapper: MeshInstance3D = MeshInstance3D.new()
-	var tip: SphereMesh = SphereMesh.new()
-	tip.radius = width * 0.14
-	tip.height = width * 0.42
-	clapper.mesh = tip
-	clapper.material_override = _material(Color("#624938"))
-	clapper.position.y = -drop + width * 0.09
-	hanger.add_child(clapper)
+	var bell: Bell = Bell.new()
+	bell.scale = Vector3.ONE * width
+	bell.position.y = -1.72 * width
+	hanger.add_child(bell)
 	route.bell_visuals[note] = hanger
-	var rafters: Rect2 = Rect2(cell - Vector2(0.88, 0.17), Vector2(1.76, 0.32))
-	_box(terrain, rafters, 3.65, 0.28, Color("#574532")).material_override = rafters_material
 	for side: float in [-0.88, 0.73]:
 		var post: Rect2 = Rect2(cell + Vector2(side, -0.17), Vector2(0.15, 0.32))
-		_box(terrain, post, 3.44, 3.44, Color("#574532")).material_override = rafters_material
 		_add_barrier(post)
-		_box(terrain, post.grow(0.03), 3.32, 0.16, Color("#635947"))
 
 
 func _pump_wheel(cell: Vector2) -> void:
@@ -551,32 +584,27 @@ func _pump_wheel(cell: Vector2) -> void:
 	terrain.add_child(axle)
 	FittedModel.add(axle, PUMP_WHEEL, Vector3(0.0, -2.05, 0.0), Vector3(4.10, 4.10, 1.60))
 	pump_wheels.append(axle)
-	_obstacle(Rect2(cell - Vector2(0.71, 0.30), Vector2(1.42, 0.60)), 0.67, Color("#6a6d61"))
+	_add_barrier(Rect2(cell - Vector2(0.71, 0.30), Vector2(1.42, 0.60)))
 
 
 func _build_lever(at: Vector3) -> void:
 	var footing: Node3D = Node3D.new()
 	terrain.add_child(footing)
 	footing.position = at
-	_box(footing, Rect2(-0.25, -0.22, 0.50, 0.44), 0.20, 0.20, Color("#585247"))
-	_box(footing, Rect2(-0.14, -0.11, 0.28, 0.22), 0.58, 0.43, Color("#474b45"))
-	var handle: Node3D = Node3D.new()
-	handle.position.y = 0.51
-	handle.rotation.x = 0.30
+	var pedestal: MeshInstance3D = MeshInstance3D.new()
+	pedestal.mesh = preload("res://art/environment/waterworks/sluice-pedestal.res")
+	footing.add_child(pedestal)
+	var handle: MeshInstance3D = MeshInstance3D.new()
+	handle.mesh = preload("res://art/environment/waterworks/sluice-handle.res")
+	handle.position = Vector3(-0.17, 0.436, 0.475)
+	handle.rotation.z = 0.30
 	footing.add_child(handle)
-	_box(handle, Rect2(-0.035, -0.035, 0.07, 0.07), 0.58, 0.64, Color("#886846"))
-	_box(handle, Rect2(-0.12, -0.043, 0.24, 0.086), 0.61, 0.14, Color("#c18b51"))
 	lever_handles.append(handle)
 
 
 func _arena_buttress_collisions() -> void:
 	for x: float in [52.7, 58.95]:
 		_add_barrier(Rect2(x, 9.63, 0.31, 1.03))
-
-
-func _obstacle(area: Rect2, height: float, color: Color) -> void:
-	_box(terrain, area, height, height, color)
-	_add_barrier(area)
 
 
 func _add_barrier(area: Rect2) -> void:
@@ -643,31 +671,41 @@ func _build_interface() -> void:
 	attach_map(layer)
 	var panel: PanelContainer = PanelContainer.new()
 	panel.position = Vector2(20, 20)
+	panel.add_theme_stylebox_override("panel", _hint_plate(Color("#101b20dc"), Color("#807050"), 14, 12))
 	layer.add_child(panel)
 	var content: VBoxContainer = VBoxContainer.new()
 	panel.add_child(content)
 	var title: Label = Label.new()
 	title.text = "Корневые водоводы"
+	title.add_theme_font_override("font", WaterworksMap.TITLE_FONT)
+	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", Color("#f3ddae"))
 	content.add_child(title)
-	health = ProgressBar.new()
-	health.max_value = PLAYER_HEALTH
-	health.custom_minimum_size = Vector2(340, 16)
-	content.add_child(health)
-	boss_health = ProgressBar.new()
-	boss_health.max_value = Warden.HEALTH
-	boss_health.custom_minimum_size = Vector2(340, 16)
-	content.add_child(boss_health)
+	health = Meter.new()
+	boss_health = Meter.new()
+	boss_health.tint = Color("#dc713d")
+	for bar: Meter in [health, boss_health]:
+		bar.custom_minimum_size = Vector2(308, 28)
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.add_child(bar)
+	health.set_fill(1.0, true)
+	boss_health.set_fill(1.0, true)
 	status = Label.new()
-	status.custom_minimum_size.x = 340
+	status.custom_minimum_size.x = 308
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.add_theme_color_override("font_color", Color("#f6dcad"))
 	content.add_child(status)
 	hint = Label.new()
-	hint.custom_minimum_size.x = 340
+	hint.custom_minimum_size.x = 308
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 14)
+	hint.add_theme_color_override("font_color", Color("#b5d2c9"))
 	content.add_child(hint)
 	var back: Button = Button.new()
 	back.text = "Главное меню [Esc]"
+	back.flat = true
+	back.add_theme_font_size_override("font_size", 13)
+	back.add_theme_color_override("font_color", Color("#c4b898"))
 	back.pressed.connect(_return_to_menu)
 	content.add_child(back)
 	retry = Button.new()
@@ -679,19 +717,50 @@ func _build_interface() -> void:
 
 func _sync_interface() -> void:
 	update_map()
-	health.value = player_hp
+	health.caption = "%d / %d" % [ceili(player_hp), int(PLAYER_HEALTH)]
+	health.set_fill(player_hp / PLAYER_HEALTH)
 	boss_health.visible = warden.state not in [Warden.State.DORMANT, Warden.State.DEFEATED]
-	boss_health.value = warden.hp
-	status.text = route.objective() if player_hp > 0.0 else "Герой пал."
-	if route.ward:
-		status.text += "\nРечной оберег готов."
-	var prompt: String = "WASD — движение · ЛКМ — атака · Пробел — рывок"
-	hint.text = notice + "\n" + prompt if notice_left > 0.0 else prompt
+	boss_health.caption = "Смотритель · %d / %d" % [ceili(warden.hp), int(warden.max_hp)]
+	boss_health.set_fill(warden.hp / warden.max_hp)
+	status.text = objective() if player_hp > 0.0 else "Герой пал."
+	var prompt: String = "ЛКМ · атака    Пробел · рывок    E · действие"
+	var secondary: String = tip()
+	hint.text = secondary if not secondary.is_empty() else prompt
+
+
+func tip() -> String:
+	if notice_left > 0.0:
+		return notice
+	if route.completed:
+		return ""
+	if route.ferry_hooks == 2:
+		var effects: PackedStringArray = []
+		if route.ward:
+			effects.append("Оберег · 1 волна")
+		if route.resin:
+			effects.append("Смола · +15% урона")
+		if route.pressure_low:
+			effects.append("Сброс · −50% урона волн")
+		return "    ".join(effects)
+	if navigation.expanded:
+		return "Золото — основной путь. Бирюза — дополнительные цели."
+	var at: Vector3 = walker.position
+	if at.x > 26 and at.x < 59:
+		if at.z > 43 and not route.fruit_taken:
+			return "На юге растут плоды, которые восстанавливают здоровье."
+		if at.z < 38 and at.z > 18 and not route.resin:
+			return "Сбрось груз крана [E], чтобы придавить врага и забрать Смолу."
+	if at.x > 62 and at.x < 88 and at.z > 48 and not route.pressure_low:
+		return "Обойди заводь по берегу. Южный ворот ослабит волны босса."
+	return ""
 
 
 func _build_interaction_hint() -> void:
 	var overlay: CanvasLayer = CanvasLayer.new()
 	overlay.layer = 2
+	pointers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(pointers)
+	pointers.draw.connect(_draw_pointers)
 	add_child(overlay)
 	interaction_hint = PanelContainer.new()
 	interaction_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -730,7 +799,34 @@ func _hint_plate(fill: Color, edge: Color, padding_x: float, padding_y: float) -
 	return plate
 
 
+func _draw_pointers() -> void:
+	var view: Camera3D = get_viewport().get_camera_3d()
+	if view == null or navigation == null or navigation.expanded or not navigation.visible or player_hp <= 0.0 or route.completed:
+		return
+	var near: WaterworksRoute.Station = route.nearby(walker.position)
+	for station: WaterworksRoute.Station in route.stations:
+		if station == near or station.point.distance_squared_to(walker.position) > 110.0 or not route._available(station.action):
+			continue
+		var cell: Vector2 = Vector2(station.point.x, station.point.z) / CELL_SCALE
+		var primary: bool = cell.is_equal_approx(route.waypoint())
+		if not primary and not navigation.options.has(cell) and not (station.action in [WaterworksRoute.Action.UPPER, WaterworksRoute.Action.LOWER]):
+			continue
+		var anchor: Vector3 = route.hint_anchor(station)
+		if view.is_position_behind(anchor):
+			continue
+		var pos: Vector2 = view.unproject_position(anchor)
+		pos.y -= 9.0 + 2.0 * sin(Time.get_ticks_msec() * 0.003)
+		var ink: Color = Color("#17181dec")
+		var tone: Color = Color("#ffcd75") if primary else Color("#81dec9")
+		var pin: PackedVector2Array = PackedVector2Array([pos + Vector2.UP * 8, pos + Vector2.RIGHT * 5, pos + Vector2.DOWN * 8, pos + Vector2.LEFT * 5, pos + Vector2.UP * 8])
+		pointers.draw_colored_polygon(pin.slice(0, 4), ink)
+		pointers.draw_polyline(pin, ink, 4.0, true)
+		pointers.draw_polyline(pin, tone, 1.5, true)
+		pointers.draw_circle(pos, 1.8, tone, true, -1.0, true)
+
+
 func _process(_delta: float) -> void:
+	pointers.queue_redraw()
 	if navigation == null or not navigation.visible or navigation.expanded or player_hp <= 0.0 or route.completed:
 		interaction_hint.hide()
 		return
@@ -786,7 +882,78 @@ func attach_map(parent: Node) -> void:
 
 func update_map() -> void:
 	var at: Vector3 = walker.position / CELL_SCALE
-	navigation.track(Vector2(at.x, at.z), route.waypoint())
+	var player: Vector2 = Vector2(at.x, at.z)
+	route.branch_cell = Vector2(8.7, 18.4) if player.y < 19.82 else Vector2(8.7, 21.25)
+	var nearest: float = INF
+	route.guards_left = 0
+	for guard: Foe in pump_guards:
+		if guard.state == Foe.State.DEAD:
+			continue
+		route.guards_left += 1
+		var cell: Vector2 = Vector2(guard.position.x, guard.position.z) / CELL_SCALE
+		var gap: float = cell.distance_squared_to(player)
+		if gap < nearest:
+			nearest = gap
+			route.guard_cell = cell
+	var goal: Vector2 = route.waypoint()
+	if warden.state not in [Warden.State.DORMANT, Warden.State.DEFEATED]:
+		goal = Vector2(warden.position.x, warden.position.z) / CELL_SCALE
+	navigation.track(player, goal)
+
+
+func _refresh_options() -> void:
+	if navigation == null:
+		return
+	var pins: Dictionary[Vector2, String] = navigation.options
+	pins.clear()
+	if route.training_open and route.chosen_route == WaterworksRoute.Route.UNDECIDED:
+		pins[Vector2(8.7, 18.4)] = "К звоннице"
+		pins[Vector2(8.7, 21.25)] = "К плодам"
+	elif route.chosen_route != WaterworksRoute.Route.UNDECIDED and route.ferry_hooks < 2:
+		if not route.pump_secure:
+			pins[Vector2(21.3, 6.85)] = "Отозвать дозор"
+		if not route.resin:
+			pins[Vector2(21.3, 13.65)] = "Смола · +15% урона"
+		if not route.fruit_taken:
+			pins[Vector2(24.6, 32)] = "Плоды · +45 здоровья"
+		if not route.pressure_low:
+			pins[Vector2(37, 36.55)] = "Сброс давления"
+		if not route.hive_cleared:
+			pins[Vector2(41.2, 10.1)] = "Печать Матриарха"
+		if route.eel_progress < 3 and route.eel_survivors > 0:
+			pins[Vector2([33.1, 37.25, 41.3][route.eel_progress], 28.5)] = "Оберег · %d/3" % route.eel_progress
+	navigation.queue_redraw()
+
+
+func objective() -> String:
+	var p: Vector3 = walker.position
+	if route.training_open and route.chosen_route != WaterworksRoute.Route.UNDECIDED:
+		if p.z < 17.0 and p.x < 60.0 and not route.pump_secure:
+			if route.heard_signal or route.bell_progress > 0:
+				return "Сигнал %d/3 · низкий → высокий → средний [E]" % route.bell_progress
+			return "Послушай сигнал у среднего пролёта [E] и повтори его"
+		if p.z < 26.0 and p.x > 74.0 and p.x < 92.0 and not route.hive_cleared:
+			if matriarch.exposure > 0.0:
+				return "Панцирь открыт · атакуй Матриарха ещё %.1f с" % matriarch.exposure
+			return "Пусти воду в соты [E], чтобы пробить панцирь"
+		if p.z > 68.5 and p.x > 59.0 and not route.pressure_low:
+			return "Поверни южный ворот [E] · вдвое слабее волны босса"
+		if p.z > 52.0 and p.x > 62.0 and p.x < 90.0 and route.eel_survivors > 0 and not route.shoal_arrived and route.eel_progress < 3:
+			return "Расчисти плёсы [E] · %d/3   Защити угрей · осталось %d" % [route.eel_progress, route.eel_survivors]
+	if warden.vent_left > Warden.VENT_BURST:
+		return "Прорыв трубы · выйди из водоворота!"
+	match warden.state:
+		Warden.State.WARNING, Warden.State.FLOOD:
+			return "Сброс воды · уйди в сторону с подсвеченной полосы"
+		Warden.State.SWEEP, Warden.State.SWEEP_WARNING:
+			return "Струя под давлением · шагни в сторону" if warden.jet else "Взмах Смотрителя · выйди из сектора удара"
+		Warden.State.RECOVERY:
+			if warden.used_levers[0] and warden.used_levers[1]:
+				return "Смотритель уязвим · бей в спину!"
+			return "Бей в спину! Рычаг у стены продлит передышку [E]"
+		Warden.State.REST, Warden.State.MOVE:
+			return "Победи Смотрителя · после сброса он уязвим"
+	return route.objective()
 
 
 func _update_map_barriers() -> void:
@@ -795,3 +962,48 @@ func _update_map_barriers() -> void:
 
 func _point(cell: Vector2, height: float) -> Vector3:
 	return Vector3(cell.x * CELL_SCALE, height, cell.y * CELL_SCALE)
+
+func _refine_surfaces() -> void:
+	var viewport: Viewport = get_viewport()
+	previous_bias = viewport.texture_mipmap_bias
+	previous_lod = viewport.mesh_lod_threshold
+	previous_msaa = viewport.msaa_3d
+	viewport.texture_mipmap_bias = minf(previous_bias, -0.38)
+	viewport.mesh_lod_threshold = minf(previous_lod, 0.65)
+	if previous_msaa == Viewport.MSAA_DISABLED:
+		viewport.msaa_3d = Viewport.MSAA_2X
+	var finishes: Dictionary[BaseMaterial3D, BaseMaterial3D] = {}
+	for item: Node in find_children("*", "GeometryInstance3D", true, false):
+		var part: GeometryInstance3D = item as GeometryInstance3D
+		var mesh: Mesh
+		if part is MeshInstance3D:
+			mesh = part.mesh
+		elif part is MultiMeshInstance3D and part.multimesh != null:
+			mesh = part.multimesh.mesh
+		if mesh == null:
+			continue
+		for i: int in mesh.get_surface_count():
+			var material: Material = part.material_override
+			if material == null:
+				material = part.get_active_material(i) if part is MeshInstance3D else mesh.surface_get_material(i)
+			var base: BaseMaterial3D = material as BaseMaterial3D
+			if base == null or base.albedo_texture == null:
+				continue
+			if not finishes.has(base):
+				var detail: BaseMaterial3D = base.duplicate() as BaseMaterial3D
+				detail.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				finishes[base] = detail
+			if part.material_override != null:
+				part.material_override = finishes[base]
+				break
+			if part is MeshInstance3D:
+				part.set_surface_override_material(i, finishes[base])
+			elif part is MultiMeshInstance3D and mesh.get_surface_count() == 1:
+				part.material_override = finishes[base]
+
+
+func _exit_tree() -> void:
+	var viewport: Viewport = get_viewport()
+	viewport.texture_mipmap_bias = previous_bias
+	viewport.mesh_lod_threshold = previous_lod
+	viewport.msaa_3d = previous_msaa

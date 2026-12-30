@@ -23,12 +23,19 @@ const HEAD_Z: float = 23.1
 const END_Z: float = 59.0
 const WAVE_HALF_WIDTH: float = 2.2
 const WAVE_LENGTH: float = 3.6
-const WARNING_TIME: float = 1.4
+const WARNING_TIME: float = 1.09
 const FLOOD_TIME: float = 0.94
 const REACH: float = 3.75
 const SWEEP_HALF_WIDTH: float = REACH * 0.675
 const SWEEP_WARNING_TIME: float = 0.72
 const SWEEP_TIME: float = 0.24
+const JET_LENGTH: float = 15.0
+const JET_HALF_WIDTH: float = 1.45
+const JET_WARNING: float = 0.83
+const VENT_RADIUS: float = 2.08
+const VENT_WARNING: float = 0.86
+const VENT_BURST: float = 0.42
+const JET_TIME: float = 0.48
 
 var hp: float = HEALTH
 var max_hp: float = HEALTH
@@ -39,6 +46,7 @@ var releases: int = 0
 var cycles: int = 0
 var hit_this_attack: bool = false
 var wave_head: float = HEAD_Z
+var jet: bool = false
 var sweep_facing: Vector3 = Vector3.BACK
 var used_levers: Array[bool] = [false, false]
 var body: StaticBody3D = StaticBody3D.new()
@@ -58,6 +66,9 @@ var wave: MeshInstance3D
 var sweep: MeshInstance3D
 var warning_water: ShaderMaterial
 var sweep_material: ShaderMaterial = ShaderMaterial.new()
+var vent: MeshInstance3D = MeshInstance3D.new()
+var vent_material: ShaderMaterial = ShaderMaterial.new()
+var vent_left: float = 0.0
 var animation_clock: float = 0.0
 
 
@@ -108,6 +119,19 @@ func _ready() -> void:
 	sweep_material.set_shader_parameter("footprint", sweep_plane.size)
 	sweep.material_override = sweep_material
 	add_child(sweep)
+	var disk: PlaneMesh = PlaneMesh.new()
+	disk.size = Vector2.ONE * VENT_RADIUS * 2.24
+	disk.subdivide_width = 28
+	disk.subdivide_depth = 28
+	vent.mesh = disk
+	vent_material.shader = preload("res://game/waterworks_vent.gdshader")
+	vent_material.render_priority = 3
+	vent.material_override = vent_material
+	vent.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vent.extra_cull_margin = 1.8
+	vent.top_level = true
+	vent.hide()
+	add_child(vent)
 	_sync_visuals(0.0)
 
 
@@ -119,15 +143,27 @@ func start() -> void:
 func advance(delta: float, player: Vector3) -> void:
 	if state in [State.DORMANT, State.DEFEATED]:
 		return
+	if vent_left > 0.0:
+		_advance_vent(delta, player)
 	remaining = maxf(0.0, remaining - delta)
 	match state:
 		State.REST:
 			if remaining <= 0.0:
 				cycles += 1
 				var offset: Vector3 = player - position
-				if cycles % 2 == 0 and offset.length() <= REACH + 0.8:
+				var dry: bool = true
+				for x: float in LANE_X:
+					if absf(x - player.x) <= WAVE_HALF_WIDTH:
+						dry = false
+				jet = (dry or player.z < HEAD_Z) and offset.length() > REACH and offset.length() <= JET_LENGTH
+				if cycles % 2 == 0 and (jet or offset.length() <= REACH):
 					sweep_facing = offset.normalized() if offset.length_squared() > 0.01 else Vector3.BACK
-					_set_state(State.SWEEP_WARNING, SWEEP_WARNING_TIME)
+					var length: float = JET_LENGTH if jet else REACH
+					var width: float = JET_HALF_WIDTH if jet else SWEEP_HALF_WIDTH
+					sweep.scale = Vector3(width / SWEEP_HALF_WIDTH, 1.0, length / REACH)
+					sweep_material.set_shader_parameter("footprint", Vector2(width * 2.0, length))
+					sweep_material.set_shader_parameter("jet", jet)
+					_set_state(State.SWEEP_WARNING, JET_WARNING if jet else SWEEP_WARNING_TIME)
 				else:
 					releases = 2 if hp <= max_hp * 0.70 else 1
 					_move_to_lane(clampi(roundi((player.x - LANE_X[0]) / (LANE_X[1] - LANE_X[0])), 0, 2))
@@ -137,6 +173,8 @@ func advance(delta: float, player: Vector3) -> void:
 				_set_state(State.WARNING, WARNING_TIME)
 		State.WARNING:
 			if remaining <= 0.0:
+				if absf(player.x - LANE_X[lane]) > WAVE_HALF_WIDTH or player.z < HEAD_Z or player.z > END_Z:
+					_prime_vent(player)
 				wave_head = HEAD_Z
 				_set_state(State.FLOOD, FLOOD_TIME)
 		State.FLOOD:
@@ -149,23 +187,55 @@ func advance(delta: float, player: Vector3) -> void:
 				releases -= 1
 				if releases > 0:
 					var next_lane: int = lane + 1 if lane < 2 else lane - 1
-					if lane == 1 and (hp <= max_hp * 0.35 or player.x < LANE_X[1]):
+					if lane == 1 and player.x < LANE_X[1]:
 						next_lane = 0
 					_move_to_lane(next_lane)
 				else:
-					_set_state(State.RECOVERY, 2.1)
-		State.RECOVERY, State.SWEEP:
+					_set_state(State.RECOVERY, 1.55 if hp <= max_hp * 0.35 else 2.1)
+		State.SWEEP:
+			if jet and not hit_this_attack:
+				var front: float = JET_LENGTH * (1.0 - remaining / JET_TIME)
+				var depth: float = (player - position).dot(sweep_facing)
+				var side: float = absf((player - position).dot(Vector3(sweep_facing.z, 0.0, -sweep_facing.x)))
+				if side <= JET_HALF_WIDTH and depth >= maxf(0.0, front - maxf(1.6, delta * JET_LENGTH / JET_TIME)) and depth <= front:
+					hit_this_attack = true
+					damage_requested.emit(18.0, true)
+			if remaining <= 0.0:
+				_set_state(State.REST, REST_TIME)
+		State.RECOVERY:
 			if remaining <= 0.0:
 				_set_state(State.REST, REST_TIME)
 		State.SWEEP_WARNING:
 			if remaining <= 0.0:
-				_set_state(State.SWEEP, SWEEP_TIME)
+				if hp <= max_hp * 0.35:
+					_prime_vent(player)
+				_set_state(State.SWEEP, JET_TIME if jet else SWEEP_TIME)
 				var offset: Vector3 = player - position
 				var depth: float = offset.dot(sweep_facing)
 				var breadth: float = absf(offset.dot(Vector3(sweep_facing.z, 0.0, -sweep_facing.x)))
-				if depth >= 0.0 and depth <= REACH and breadth <= SWEEP_HALF_WIDTH:
+				if not jet and depth >= 0.0 and depth <= REACH and breadth <= SWEEP_HALF_WIDTH:
 					damage_requested.emit(17.0, false)
 	_sync_visuals(delta)
+
+
+func _prime_vent(player: Vector3) -> void:
+	vent.global_position = Vector3(player.x, 0.057, player.z)
+	vent_left = VENT_WARNING + VENT_BURST
+	vent_material.set_shader_parameter("charge", 0.0)
+	vent_material.set_shader_parameter("burst", 0.0)
+	vent.show()
+
+
+func _advance_vent(delta: float, player: Vector3) -> void:
+	var primed: bool = vent_left > VENT_BURST
+	vent_left = maxf(0.0, vent_left - delta)
+	vent.visible = vent_left > 0.0
+	vent_material.set_shader_parameter("charge", clampf(1.0 - (vent_left - VENT_BURST) / VENT_WARNING, 0.0, 1.0))
+	vent_material.set_shader_parameter("burst", maxf(0.0, 1.0 - vent_left / VENT_BURST))
+	if primed and vent_left <= VENT_BURST:
+		var offset: Vector3 = player - vent.global_position
+		if Vector2(offset.x, offset.z).length_squared() <= VENT_RADIUS * VENT_RADIUS:
+			damage_requested.emit(21.0, true)
 
 
 func attack_from(player: Vector3, direction: Vector3, reach: float, damage: float) -> bool:
@@ -189,6 +259,8 @@ func set_health(value: float) -> void:
 	hp = clampf(value, 0.0, max_hp)
 	if hp <= 0.0 and state != State.DEFEATED:
 		_set_state(State.DEFEATED, 0.0)
+		vent_left = 0.0
+		vent.hide()
 		body.hide()
 		body.collision_layer = 0
 		_sync_visuals(0.0)
@@ -230,13 +302,13 @@ func _sync_visuals(delta: float) -> void:
 		var front: float = minf(END_Z, maxf(HEAD_Z, wave_head))
 		var span: float = minf(front - HEAD_Z, WAVE_LENGTH)
 		WaterworksWater.surge(wave, LANE_X[lane], front, span, WAVE_LENGTH, animation_clock)
-	sweep.position = sweep_facing * REACH * 0.5 + Vector3.UP * 0.034
+	sweep.position = sweep_facing * (JET_LENGTH if jet else REACH) * 0.5 + Vector3.UP * 0.034
 	sweep.rotation.y = atan2(sweep_facing.x, sweep_facing.z)
 	var facing: float = sweep.rotation.y if sweep.visible else 0.0
 	presentation.rotation.y = rotate_toward(presentation.rotation.y, facing, delta * 11.0)
 	if sweep.visible:
 		var striking: bool = state == State.SWEEP
-		var duration: float = SWEEP_TIME if striking else SWEEP_WARNING_TIME
+		var duration: float = (JET_TIME if striking else JET_WARNING) if jet else (SWEEP_TIME if striking else SWEEP_WARNING_TIME)
 		sweep_material.set_shader_parameter("striking", striking)
 		sweep_material.set_shader_parameter("progress", clampf(1.0 - remaining / duration, 0.0, 1.0))
 	_sync_pose()
@@ -280,10 +352,10 @@ func _sync_pose() -> void:
 			frame = lerpf(FLOOD_CONTACT, flood_length, 1.0 - remaining / FLOOD_TIME)
 		State.SWEEP_WARNING:
 			clip = SWEEP_CLIP
-			frame = SWEEP_CONTACT * (1.0 - remaining / SWEEP_WARNING_TIME)
+			frame = SWEEP_CONTACT * (1.0 - remaining / (JET_WARNING if jet else SWEEP_WARNING_TIME))
 		State.SWEEP:
 			clip = SWEEP_CLIP
-			frame = lerpf(SWEEP_CONTACT, SWEEP_FOLLOW_THROUGH, 1.0 - remaining / SWEEP_TIME)
+			frame = lerpf(SWEEP_CONTACT, SWEEP_FOLLOW_THROUGH, 1.0 - remaining / (JET_TIME if jet else SWEEP_TIME))
 		State.REST:
 			if animator.current_animation == SWEEP_CLIP:
 				clip = SWEEP_CLIP
