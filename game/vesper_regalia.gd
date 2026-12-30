@@ -24,21 +24,18 @@ var drive_string: bool = false
 var frame: int = -1
 
 
-func fit(driver: Motion) -> void:
+func fit(driver: Motion) -> bool:
 	var rig: Skeleton3D = driver.get_parent() as Skeleton3D
 	var body: MeshInstance3D = rig.find_child("Vesper", true, false) as MeshInstance3D if rig != null else null
 	if body == null or body.skin == null or body.skin.get_bind_count() != 24:
-		free()
-		return
+		return false
 	head = rig.find_bone(&"Head")
 	var hips: int = rig.find_bone(&"Hips")
 	if head < 0 or hips < 0 or body.skin.get_bind_name(0) != &"Hips" or body.skin.get_bind_name(17) != &"Head":
-		free()
-		return
+		return false
 	var base: StandardMaterial3D = body.get_active_material(0) as StandardMaterial3D
 	if base == null or base.albedo_texture == null or base.normal_texture == null or base.roughness_texture == null:
-		free()
-		return
+		return false
 	motion = driver
 	var skin: Skin = body.skin.duplicate() as Skin
 	var bind: Transform3D = rig.get_bone_global_rest(hips) * skin.get_bind_pose(0)
@@ -70,6 +67,7 @@ func fit(driver: Motion) -> void:
 		driver.accessory.mesh = BOW
 		driver.accessory.material_override = ornaments
 	rig.add_child(self)
+	return true
 
 
 func _process_modification() -> void:
