@@ -11,6 +11,7 @@ const TINT: Array[Color] = [Color("#8fdfe9"), Color("#ffb158"), Color("#c4abff")
 const BOUNDS: Rect2 = Rect2(0, 0, 8820, 7210)
 const SCALE: float = 0.02
 const BODY: float = 16.0
+const PATH_MARGIN: float = BODY + 8.0
 const CELL: float = 51.0
 const GRID: float = 352.0
 
@@ -114,6 +115,7 @@ var bounds: Rect2
 var _blocks: Dictionary[Vector2i, Array] = {}
 var _graph: AStarGrid2D = AStarGrid2D.new()
 var _zones: PackedInt32Array = PackedInt32Array()
+var _interior: PackedInt32Array = PackedInt32Array()
 var _mask: int = -1
 
 
@@ -498,8 +500,15 @@ func walk(origin: Vector2, target: Vector2, margin: float = BODY) -> Vector2:
 
 func clear_path(start: Vector2, end: Vector2, margin: float = BODY) -> bool:
 	var steps: int = ceili(start.distance_to(end) / 20.0)
-	for index: int in range(1,steps):
-		if not available(start.lerp(end, float(index) / steps), margin):
+	var columns: int = _graph.region.size.x
+	var cached: bool = _mask >= 0 and margin <= PATH_MARGIN
+	for index: int in range(1, steps):
+		var point: Vector2 = start.lerp(end, float(index) / steps)
+		if cached:
+			var id: Vector2i = Vector2i((point / CELL).round())
+			if _graph.is_in_boundsv(id) and (_interior[id.y * columns + id.x] & _mask) != 0:
+				continue
+		if not available(point, margin):
 			return false
 	return true
 
@@ -511,18 +520,23 @@ func _create_grid() -> void:
 	_graph.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_graph.update()
 	_zones.resize(side.x * side.y)
+	_interior.resize(_zones.size())
+	_interior.fill(0)
+	var clearance: float = PATH_MARGIN + ceilf(CELL * sqrt(0.5))
 	for row: int in side.y:
 		for col: int in side.x:
 			var id: Vector2i = Vector2i(col, row)
 			var point: Vector2 = _graph.get_point_position(id)
 			var bits: int = 0
-			if _free(point, BODY + 8.0):
-				var location: int = ground(point, BODY + 8.0)
+			if _free(point, PATH_MARGIN):
+				var location: int = ground(point, PATH_MARGIN)
 				if location >= 0:
 					bits = 1 << location
+					if _free(point, clearance) and districts[location].contains(point, clearance):
+						_interior[row * side.x + col] = bits
 				else:
 					for k: int in roads.size():
-						if roads[k].deck_area.contains(point, BODY + 8.0):
+						if roads[k].deck_area.contains(point, PATH_MARGIN):
 							bits |= 1 << (districts.size() + k)
 			_zones[row * side.x + col] = bits
 
@@ -569,7 +583,7 @@ func _node(point: Vector2) -> Vector2i:
 	return best
 
 
-func route(origin: Vector2, target: Vector2) -> PackedVector2Array:
+func route(origin: Vector2, target: Vector2, waypoint_radius: float = 0.0) -> PackedVector2Array:
 	if _mask < 0:
 		rebuild()
 	if clear_path(origin, target, BODY + 3.0) and available(target):
@@ -598,6 +612,8 @@ func route(origin: Vector2, target: Vector2) -> PackedVector2Array:
 		last = points[index]
 		if result.is_empty() or result[-1].distance_squared_to(last) > 1.0:
 			result.append(last)
+			if waypoint_radius > 0.0 and (result.size() == 2 or origin.distance_to(last) >= waypoint_radius):
+				break
 		offset = index + 1
 	return result
 

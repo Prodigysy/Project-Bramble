@@ -24,6 +24,7 @@ const SPAWN: Vector3 = Vector3(3.2, 0.0, 13.55)
 const DOOR: Vector2 = Vector2(3.20, 18.45)
 const TABLE: Vector2 = Vector2(6.26, 16.25)
 const WORKBENCH: Vector2 = Vector2(4.0, 5.55)
+const WORKBENCH_LIGHT: Vector3 = Vector3(3.82, 3.05, 3.8)
 const ALTAR: Vector2 = Vector2(15.15, 6.28)
 const DANCE: Vector2 = Vector2(25.78, 9.02)
 const FOYER: Rect2 = Rect2(0.7, 10.5, 7.7, 8.0)
@@ -179,10 +180,10 @@ func _lighting() -> void:
 	dusk.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	dusk.directional_shadow_max_distance = 63.0
 	add_child(dusk)
-	glow(Vector3(3.82, 3.05, 3.8), Color("#ffc488"), 2.92, 6.8, true)
+	glow(WORKBENCH_LIGHT, Color("#ffc488"), 2.92, 6.8)
 	glow(Vector3(3.35, 2.85, 16.7), Color("#ffb779"), 1.73, 6.4)
 	glow(Vector3(15.1, 2.25, 5.55), Color("#ffb061"), 2.18, 5.42)
-	glow(Vector3(24.2, 3.15, 5.45), Color("#ffb467"), 1.82, 8.6, true)
+	glow(Vector3(24.2, 3.15, 5.45), Color("#ffb467"), 1.82, 8.6)
 	glow(Vector3(27.7, 2.35, 12.35), Color("#ffbb74"), 1.83, 5.6)
 	glow(Vector3(15.0, 2.6, 13.0), Color("#ffd5a1"), 0.86, 8.1)
 	glow(Vector3(24.78, 3.42, 10.97), Color("#ffe1c1"), 3.85, 6.05)
@@ -208,15 +209,13 @@ func _fanlight(at: Vector3) -> void:
 	beam(at + Vector3.LEFT * 3.4, at + Vector3.RIGHT * 3.4, 0.055, gilding)
 
 
-func glow(at: Vector3, tint: Color, energy: float, reach: float, casting: bool = false) -> void:
+func glow(at: Vector3, tint: Color, energy: float, reach: float) -> void:
 	var light: OmniLight3D = OmniLight3D.new()
 	light.position = at
 	light.light_color = tint
 	light.light_energy = energy
 	light.omni_range = reach
 	light.omni_attenuation = 1.12
-	light.shadow_enabled = casting
-	light.shadow_bias = 0.13
 	terrain.add_child(light)
 
 
@@ -854,7 +853,13 @@ func point(at: Vector2, height: float = 0.0) -> Vector3:
 
 func _bake_floor_shade() -> void:
 	var mask: Image = Image.create(512, 384, false, Image.FORMAT_R8)
+	var footprints: Array[Rect2] = walk_obstacles.duplicate()
 	for obstacle: Rect2 in walk_obstacles:
+		if obstacle.has_point(WORKBENCH):
+			var source: Vector2 = Vector2(WORKBENCH_LIGHT.x, WORKBENCH_LIGHT.z)
+			var projection: float = WORKBENCH_LIGHT.y / (WORKBENCH_LIGHT.y - 0.94)
+			footprints.append(Rect2(source + (obstacle.position - source) * projection, obstacle.size * projection))
+	for obstacle: Rect2 in footprints:
 		var area: Rect2 = Rect2(obstacle.position * 16.0, obstacle.size * 16.0)
 		var bounds: Rect2i = Rect2i(area.grow(17.0)).intersection(Rect2i(Vector2i.ZERO, mask.get_size()))
 		for y: int in range(bounds.position.y, bounds.end.y):

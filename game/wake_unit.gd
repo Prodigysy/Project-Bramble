@@ -7,6 +7,7 @@ const Danger = preload("res://game/wake_dangers.gd")
 const Catalog = Actor.Catalog
 const Kind = Catalog.Kind
 const Map = Kit.Map
+const WAYPOINT_RADIUS: float = 30.0
 
 var target: Combat.Enemy
 var model: Actor
@@ -156,11 +157,11 @@ func advance(game: Combat, map: Map, danger: Danger, dt: float) -> void:
 
 
 func _follow(map: Map, point: Vector2) -> Vector2:
-	if route_timer<=0.0 or target.pos.distance_squared_to(waypoint)<30.0*30.0:
+	if route_timer <= 0.0 or target.pos.distance_squared_to(waypoint) < WAYPOINT_RADIUS * WAYPOINT_RADIUS:
 		route_timer = 0.33
-		var path: PackedVector2Array = map.route(target.pos,point)
+		var path: PackedVector2Array = map.route(target.pos, point, WAYPOINT_RADIUS)
 		waypoint = point if path.is_empty() else path[0]
-		if path.size()>1 and target.pos.distance_to(waypoint)<30.0 and map.clear_path(target.pos,path[1],Map.BODY):
+		if path.size() > 1 and target.pos.distance_to(waypoint) < WAYPOINT_RADIUS and map.clear_path(target.pos, path[1], Map.BODY):
 			waypoint = path[1]
 	return target.pos.direction_to(waypoint)
 

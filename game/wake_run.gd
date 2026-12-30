@@ -77,6 +77,7 @@ func enter(game: Combat, light: DirectionalLight3D, environment: Environment, ar
 	_props()
 	world.weather()
 	map.rebuild()
+	world.finish_loading()
 	danger = Danger.new(world)
 	route = Route.new(map,relics)
 	route.wave.connect(_wave.bind(game))
@@ -448,7 +449,7 @@ func _trail(canvas: Node2D, project: Callable) -> void:
 
 
 func draw(canvas: Node2D, project: Callable) -> void:
-	if navigation.expanded:
+	if route == null or navigation.expanded:
 		return
 	var fighting: bool = chief!=null and chief.alive()
 	for unit: Unit in units.values():

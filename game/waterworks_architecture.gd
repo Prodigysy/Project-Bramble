@@ -365,11 +365,10 @@ func _awning(center: Vector3, width: float) -> void:
 				var roof: MeshInstance3D = _block(at, Vector3(panel - 0.014, 0.16, 0.77), tone)
 				roof.material_override = _wood_material(tone)
 				roof.rotation.x = side * 0.47
-	for x: float in [-0.9, 0.12, 0.93]:
-		var barrel: Vector3 = center + Vector3(x, 0, -0.44)
-		FittedModel.add(self, BARREL, barrel, Vector3(0.76, 0.93, 0.76))
-		FittedModel.add(self, BARREL_LID, barrel + Vector3.UP * 0.89, Vector3(0.69, 0.09, 0.69))
-		_solid(barrel + Vector3.UP * 0.40, Vector3(0.67, 0.81, 0.67))
+	var row: Array[Vector3] = [Vector3(-0.9, 0, -0.44), Vector3(0.12, 0, -0.44), Vector3(0.93, 0, -0.44)]
+	_barrels(center, row, true)
+	for shift: Vector3 in row:
+		_solid(center + shift + Vector3.UP * 0.40, Vector3(0.67, 0.81, 0.67))
 	_lantern(center + Vector3(half * 0.63, 1.93, 0.91))
 
 
@@ -719,15 +718,35 @@ func _old_aqueduct() -> void:
 			FittedModel.add(self, STANDARD, top + Vector3(0.0, -1.72, 0.53), Vector3(0.71, 1.87, 0.16))
 
 
+func _barrels(at: Vector3, offsets: Array[Vector3], under_roof: bool) -> void:
+	var size: Vector3 = Vector3(0.76, 0.93, 0.76) if under_roof else Vector3(0.73, 0.91, 0.73)
+	var lid: Vector3 = Vector3(0.69, 0.09, 0.69) if under_roof else Vector3(0.66, 0.095, 0.66)
+	var body: Node3D = FittedModel.add(self, BARREL, Vector3.ZERO, size)
+	var top: Node3D = FittedModel.add(self, BARREL_LID, Vector3.UP * (size.y - 0.04), lid)
+	var inverse: Transform3D = global_transform.affine_inverse()
+	for holder: Node3D in [body, top]:
+		for child: Node in holder.find_children("*", "MeshInstance3D", true, false):
+			var part: MeshInstance3D = child as MeshInstance3D
+			var relative: Transform3D = inverse * part.global_transform
+			var batch: MultiMesh = MultiMesh.new()
+			batch.transform_format = MultiMesh.TRANSFORM_3D
+			batch.mesh = part.mesh
+			batch.instance_count = offsets.size()
+			for i: int in offsets.size():
+				batch.set_instance_transform(i, relative.translated(offsets[i]))
+			var cluster: MultiMeshInstance3D = MultiMeshInstance3D.new()
+			cluster.multimesh = batch
+			cluster.position = at
+			add_child(cluster)
+		holder.free()
+
+
 func _moorings() -> void:
 	for post: Vector3 in [Vector3(25.6, 0, 28.7), Vector3(34.4, 0, 37.7), Vector3(48.7, 0, 35.6), Vector3(58.1, 0, 34.9), Vector3(56.7, 0, 67.4), Vector3(63.1, 0, 54.2), Vector3(88.8, 0, 55.8)]:
 		_post_light(post + Vector3.UP * 1.68)
 		_solid(post + Vector3.UP * 0.55, Vector3(0.43, 1.1, 0.43))
 	for base: Vector3 in [Vector3(26.0, 0, 24.9), Vector3(46.7, 0, 33.65), Vector3(64.3, 0, 22.25), Vector3(86.7, 0, 47.8)]:
-		for shift: Vector3 in [Vector3.ZERO, Vector3(0.78, 0, 0.12), Vector3(0.43, 0, 0.77)]:
-			var barrel: Vector3 = base + shift
-			FittedModel.add(self, BARREL, barrel, Vector3(0.73, 0.91, 0.73))
-			FittedModel.add(self, BARREL_LID, barrel + Vector3.UP * 0.87, Vector3(0.66, 0.095, 0.66))
+		_barrels(base, [Vector3.ZERO, Vector3(0.78, 0, 0.12), Vector3(0.43, 0, 0.77)], false)
 		_solid(base + Vector3(0.39, 0.42, 0.35), Vector3(1.41, 0.91, 1.35))
 	for x: float in [89.2, 96.12]:
 		var pin: Vector3 = Vector3(x, 0, 42.12)

@@ -388,6 +388,7 @@ func _gate(rects: Array[Rect2], timber: bool = false, main_gate: bool = false) -
 		var size: Vector3 = Vector3(rect.size.x * CELL_SCALE, 1.36, rect.size.y * CELL_SCALE)
 		if main_gate:
 			_descent_panels(gate, at, size)
+			_batch_fence(gate, false)
 		else:
 			_gate_panels(gate, at, size, timber)
 		var collider: CollisionShape3D = CollisionShape3D.new()
@@ -488,10 +489,12 @@ func _gate_detail(frame: Node3D, mesh: Mesh, point: Vector3, tone: Color) -> voi
 	frame.add_child(item)
 
 
-func _batch_fence(frame: Node3D) -> void:
+func _batch_fence(frame: Node3D, metal_finish: bool = true) -> void:
 	var batches: Dictionary[Material, SurfaceTool] = {}
 	for child: Node in frame.get_children():
 		var part: MeshInstance3D = child as MeshInstance3D
+		if part == null:
+			continue
 		var material: Material = part.material_override
 		if not batches.has(material):
 			var surface: SurfaceTool = SurfaceTool.new()
@@ -503,7 +506,7 @@ func _batch_fence(frame: Node3D) -> void:
 	for material: Material in batches:
 		var piece: MeshInstance3D = MeshInstance3D.new()
 		piece.mesh = batches[material].commit()
-		if material is StandardMaterial3D:
+		if metal_finish and material is StandardMaterial3D:
 			var metal: ShaderMaterial = ShaderMaterial.new()
 			metal.shader = MASONRY
 			metal.set_shader_parameter("tint", material.albedo_color)

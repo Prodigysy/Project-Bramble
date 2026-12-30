@@ -55,6 +55,7 @@ var skins: Array[ShaderMaterial] = []
 var floors: Array[ShaderMaterial] = []
 var vfx: Array[ShaderMaterial] = []
 var cache: Dictionary[String, PackedScene] = {}
+var _pending: Array[String] = []
 var reflection: SubViewport
 var glass_eye: Camera3D
 var last_eye: Vector3 = Vector3.INF
@@ -67,6 +68,7 @@ var static_rays: Form = Form.new()
 func prepare(layout: Map, light: DirectionalLight3D, environment: Environment) -> void:
 	map = layout
 	region = map.region
+	_request_models()
 	contact.shader = preload("res://game/wake_contact.gdshader")
 	rng.seed = 184096 + region * 17819
 	slab = [Color("#54566a"),Color("#534646"),Color("#484361")][region]
@@ -241,7 +243,29 @@ func masonry(batch: Form, label: String, parent: Node3D = self, shadows: bool = 
 	return piece
 
 
+func _request_models() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var prefix: String = "%02d" % (4 + region)
+	for file: String in ResourceLoader.list_directory(MODELS.get_base_dir()):
+		if not file.begins_with(prefix) or file.get_extension() != "glb":
+			continue
+		var key: String = file.get_basename()
+		if ResourceLoader.load_threaded_request(MODELS % key, "PackedScene") == OK:
+			_pending.append(key)
+
+
+func finish_loading() -> void:
+	while not _pending.is_empty():
+		resource(_pending.back())
+
+
 func resource(key: String) -> PackedScene:
+	if key in _pending:
+		_pending.erase(key)
+		var loaded: PackedScene = ResourceLoader.load_threaded_get(MODELS % key) as PackedScene
+		if loaded != null:
+			cache[key] = loaded
 	if not cache.has(key):
 		cache[key] = load(MODELS % key) as PackedScene
 	return cache[key]
