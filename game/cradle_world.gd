@@ -9,6 +9,7 @@ const DEPTHS: Shader = preload("res://game/cradle_depths.gdshader")
 const UP: Vector3 = Vector3.UP
 const BLOCKS: Array[Color] = [Color("#534849"), Color("#685956"), Color("#594b53"), Color("#766253")]
 
+var finishes: Dictionary[PackedScene, ShaderMaterial] = {}
 var finish: ShaderMaterial = ShaderMaterial.new()
 var gates: Array[Node3D] = []
 var fountains: Array[Node3D] = []
@@ -113,6 +114,7 @@ func _room(room: int) -> void:
 		if i % 2 == 0:
 			_briar(batch, outside, dir, side, i, room)
 	decor.trim_room(room, centre)
+	decor.attach(self, finishes)
 	batch.attach(self, finish, "Rim%d" % room)
 	var tone: Color = Color("#78d8c6") if room < 2 else Color("#ff694d")
 	if room == Map.Place.RELIQUARY:
@@ -225,13 +227,9 @@ func _gate(at: Vector3) -> void:
 
 
 func _fountain(at: Vector3) -> void:
-	var basin: Form = Form.new()
-	basin.rod(at, at + UP * 0.27, 0.69, 0.49, Relics.ROCK, 12, true)
-	basin.hoop(at + UP * 0.27, UP, 0.5, 0.058, Relics.TRIM, 18)
-	for i: int in 5:
-		var dir: Vector3 = Vector3.RIGHT.rotated(UP, TAU * i / 5.0)
-		basin.blade(at + dir * 0.38, at + dir * 0.39 + UP * 0.48, at + dir * 0.66 + UP * 0.9, dir.cross(UP) * 0.14, Relics.BRASS)
-	basin.attach(self, finish, "Basin")
+	var decor: Relics = Relics.new(null, rng)
+	decor.place(Relics.FONT, at, Vector3.ONE * 1.15)
+	decor.attach(self, finishes)
 	var flask: Form = Form.new()
 	flask.ellipsoid(UP * 0.76, Vector3(0.23,0.29,0.23), Relics.JADE)
 	flask.rod(UP * 0.88, UP * 1.22, 0.105, 0.086, Relics.JADE, 9, true)
@@ -284,11 +282,14 @@ func _make_dust() -> void:
 
 func tick(at: Vector2, clock: float, delta: float, path: Map, used: bool) -> void:
 	dust.position = Map.world(at)
-	finish.set_shader_parameter("hero", Map.world(at, 0.89))
+	var focus: Vector3 = Map.world(at, 0.89)
+	finish.set_shader_parameter("hero", focus)
+	for resin: ShaderMaterial in finishes.values():
+		resin.set_shader_parameter("hero", focus)
 	for i: int in gates.size():
 		var opened: bool = path.revealed if i == 0 else path.unlocked()
 		if opened and gates[i].visible:
 			gates[i].position.y = move_toward(gates[i].position.y, -3.2, delta * 4.1)
 			gates[i].visible = gates[i].position.y > -3.19
 		fountains[i].visible = not path.revealed if i == 0 else (not used and path.freed.has(true))
-		fountains[i].position.y = 0.28 + sin(clock * 2.7) * 0.089
+		fountains[i].position.y = 0.94 + sin(clock * 2.7) * 0.089

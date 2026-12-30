@@ -83,6 +83,7 @@ func _expose(game: Combat) -> void:
 
 func _next(game: Combat, hazards: Hazards) -> void:
 	phase += 1
+	body.model.strike = 0.0
 	warmup = 1.29
 	attacks = 0
 	recharge = 1.49
@@ -135,6 +136,7 @@ func advance(game: Combat, hazards: Hazards, delta: float) -> void:
 
 func _rooted(game: Combat, hazards: Hazards) -> void:
 	body.model.direction = Map.HEART.direction_to(game.player)
+	body.model.attack = &"Strike" if attacks % 2 == 0 else &"Rend"
 	body.model.strike = clampf((0.79 - recharge) / 0.79, 0.0, 1.0)
 	if recharge > 0.0:
 		return
@@ -182,6 +184,7 @@ func _chase(game: Combat, hazards: Hazards, delta: float) -> void:
 	if warning > 0.0:
 		warning = maxf(0.0, warning - delta)
 		body.model.stride = 0.0
+		body.model.attack = &"Lunge"
 		body.model.strike = 1.0 - warning / LUNGE_WARNING
 		if warning == 0.0:
 			lunge = 0.82

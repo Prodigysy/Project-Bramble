@@ -1,5 +1,8 @@
 extends Node3D
 
+const STUMP: Mesh = preload("res://art/environment/grove/roots/hollow-stump.res")
+const CROSSROADS: Rect2 = Rect2(17.0, 8.0, 21.0, 15.6)
+
 const DEAD: PackedScene = preload("res://art/environment/grove/forest/quaternius-dead-trees.glb")
 const TWISTED: PackedScene = preload("res://art/environment/grove/forest/quaternius-twisted-trees.glb")
 const TREE_SURFACE: Shader = preload("res://game/grove_tree.gdshader")
@@ -41,8 +44,17 @@ func replace_trees(map_model: Node3D, flooded_roots: Vector3, spore_garden: Vect
 		var edge: float = minf(minf(anchor.x - 0.64, 49.92 - anchor.x), minf(anchor.z - 1.88, 29.60 - anchor.z))
 		var southern: bool = anchor.z > 26.4 and anchor.x > 36.0
 		var behind_arch: bool = anchor.x > 25.0 and anchor.x < 34.0 and anchor.z < 5.0
-		if not southern and not behind_arch and (edge < 1.72 or (not dead and circles.size() % 3 != 0)):
-			_dress(tree, 1 if circles.size() % 5 == 0 else 0, height * (0.178 if edge < 1.72 else 0.11))
+		var clearing: bool = CROSSROADS.has_point(Vector2(anchor.x, anchor.z))
+		if clearing and anchor.z > 14.0 and anchor.z < 18.0:
+			tree.mesh = STUMP
+			tree.scale = Vector3.ONE * (height * 0.093)
+		elif clearing and anchor.z < 19.0:
+			tree.scale *= Vector3(0.61, 0.52, 0.61)
+		elif not southern and not behind_arch and (edge < 1.72 or (not dead and circles.size() % 3 != 0)):
+			var crown_size: float = 0.178 if edge < 1.72 else 0.11
+			_dress(tree, 1 if circles.size() % 5 == 0 else 0, height * (0.074 if clearing else crown_size))
+		elif clearing:
+			tree.scale *= Vector3(0.79, 0.71, 0.79)
 		old_tree.hide()
 		var radius: float = clampf(scale_factor * (0.53 if dead else 0.65), 0.14, 0.27)
 		circles.append(Vector3(anchor.x, anchor.z, radius) / world_scale)

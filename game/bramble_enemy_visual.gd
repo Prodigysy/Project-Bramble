@@ -14,6 +14,7 @@ var attack_clip: StringName
 var contact_time: float
 var active_clip: StringName
 var last_bite: int
+var planted: bool = false
 var overlay_material: Material
 var greenhouse_mark: MeshInstance3D
 var greenhouse_material: ShaderMaterial
@@ -53,6 +54,8 @@ func spawn_at(spot: Vector3) -> void:
 	position = spot
 	show()
 	last_bite = 0
+	planted = false
+	figure.position = Vector3.ZERO
 	active_clip = &""
 	figure.scale = Vector3.ONE * figure_scale
 	if greenhouse_mark != null:
@@ -67,11 +70,18 @@ func release() -> void:
 	animator.stop()
 
 
-func sync_pose(spot: Vector3, facing: Vector2, windup: float, charge_left: float, bite: int, moving_with_parent: bool = false) -> void:
+func sync_pose(spot: Vector3, facing: Vector2, windup: float, charge_left: float, bite: int, moving_with_parent: bool = false, delta: float = 0.0) -> void:
 	var moving: bool = moving_with_parent or position.distance_squared_to(spot) > 0.000004
 	position = spot
 	if facing != Vector2.ZERO and (charge_left > 0.0 or active_clip not in [CHARGE, BRAKE]):
-		rotation.y = atan2(facing.x, facing.y)
+		var goal: float = atan2(facing.x, facing.y)
+		var rate: float = 7.5 if attack_clip == &"sweep" else 12.0
+		if not planted or charge_left > 0.0 or delta <= 0.0 or last_bite != bite:
+			rotation.y = goal
+		else:
+			var heading: float = lerp_angle(rotation.y, goal, 1.0 - exp(-delta * rate))
+			rotation.y = rotate_toward(rotation.y, heading, delta * rate)
+		planted = true
 	if charge_left > 0.0:
 		_play(CHARGE, animator.get_animation(CHARGE).length / charge_left)
 	elif active_clip == CHARGE:
@@ -85,6 +95,12 @@ func sync_pose(spot: Vector3, facing: Vector2, windup: float, charge_left: float
 		animator.seek(contact_time, true)
 	elif active_clip in [IDLE, motion_clip] or not animator.is_playing():
 		_play(motion_clip if moving else IDLE)
+	if attack_clip == &"bite" and not moving_with_parent:
+		var weight: float = 0.0
+		if is_attacking():
+			var recovery: float = animator.current_animation_position - contact_time
+			weight = 1.0 - smoothstep(0.0, 0.185, recovery)
+		figure.position.z = lerpf(figure.position.z, 0.104 * weight, 1.0 - exp(-delta * 32.0))
 
 
 func is_attacking() -> bool:
@@ -129,4 +145,5 @@ func _play(clip: StringName, speed: float = 1.0) -> void:
 	if clip == active_clip:
 		return
 	active_clip = clip
-	animator.play(clip, 0.06, speed)
+	var blend: float = 0.06 if clip == attack_clip or clip == CHARGE else 0.108
+	animator.play(clip, blend, speed)

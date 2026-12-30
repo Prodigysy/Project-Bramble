@@ -77,7 +77,7 @@ func tick(delta: float) -> void:
 	target.frost_slow = maxf(0.0,target.frost_slow-delta)
 	if release >= 0.0:
 		release += delta
-		if release>0.345:
+		if release > model.delay + model.follow_up + 0.345:
 			release = -1.0
 	moving = false
 
@@ -99,7 +99,6 @@ func start_cast(point: Vector2, duration: float) -> void:
 	if face.is_zero_approx():
 		face = Vector2.DOWN
 	release = -1.0
-	model.strike()
 
 
 func cast_done(dt: float) -> bool:

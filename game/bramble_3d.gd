@@ -109,6 +109,7 @@ var animated_enemy_root: Node3D = Node3D.new()
 var sylvaria: SylvariaVisual
 var throne_healer_models: Array[SylvariaHealerVisual] = []
 var queen_thorn_mesh: ArrayMesh
+var hostile_thorn_material: ShaderMaterial = ShaderMaterial.new()
 var queen_thorn_material: ShaderMaterial = ShaderMaterial.new()
 var animated_enemies: Dictionary[Enemy, BrambleEnemyVisual] = {}
 var enemy_model_pool: Dictionary[int, Array] = {}
@@ -1079,7 +1080,7 @@ func _sync_enemies(delta: float) -> void:
 			healer_index += 1
 			continue
 		var pack_guard: bool = enemy.kind == Foe.CRAWLER and _crawler_in_pack(enemy)
-		if _sync_enemy_model(enemy, pack_guard):
+		if _sync_enemy_model(enemy, pack_guard, delta):
 			continue
 		if fallback_count == enemy_visuals.size():
 			_resize_pool(enemy_visuals, fallback_count + 1)
@@ -1183,7 +1184,7 @@ func _sync_throne_healer(enemy: Enemy, index: int, delta: float) -> void:
 	healer.sync(PrototypeWorld.ground_point(enemy.pos), PrototypeWorld.ground_point(queen.pos), appearance, cast, pulse, throne_time, delta)
 
 
-func _sync_enemy_model(enemy: Enemy, pack_guard: bool) -> bool:
+func _sync_enemy_model(enemy: Enemy, pack_guard: bool, delta: float) -> bool:
 	if not ENEMY_MODELS.has(enemy.kind) or enemy.kind in unavailable_enemy_models:
 		return false
 	var greenhouse: bool = enemy.district == GroveEncounters.District.GREENHOUSE
@@ -1209,7 +1210,7 @@ func _sync_enemy_model(enemy: Enemy, pack_guard: bool) -> bool:
 		enemy.kind in [Foe.CRAWLER, Foe.GUARDIAN] and enemy.bite_sequence != model.last_bite
 	):
 		facing = enemy.attack_direction
-	model.sync_pose(spot, facing, enemy.windup, enemy.charge_left, enemy.bite_sequence)
+	model.sync_pose(spot, facing, enemy.windup, enemy.charge_left, enemy.bite_sequence, false, delta)
 	var overlay_material: Material = _hit_overlay(enemy.flash)
 	var covered: bool = _is_protected(enemy)
 	if greenhouse:
@@ -1291,22 +1292,24 @@ func _sync_pickups_and_shots() -> void:
 			visual.scale = Vector3.ONE * (0.32 if form == SkillStage.Form.THORN else 0.45)
 			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			continue
-		if shot.queen_thorn:
+		if shot.hostile:
 			if queen_thorn_mesh == null:
 				queen_thorn_mesh = SylvariaVisual.thorn_mesh()
 				queen_thorn_material.shader = SYLVARIA_THORN
+				hostile_thorn_material.shader = SYLVARIA_THORN
+				hostile_thorn_material.set_shader_parameter("magic", Color("#ff4635"))
 			visual.mesh = queen_thorn_mesh
-			visual.scale = Vector3.ONE
+			var width: float = 1.41 if shot.queen_thorn else 1.17
+			var length: float = 1.06 if shot.queen_thorn or shot.source == SHOOTER_HIT_SOURCE else 0.79
+			visual.scale = Vector3(width, width, length)
 			visual.rotation = Vector3(0.0, atan2(shot.velocity.x, shot.velocity.y), 0.0)
-			visual.material_override = queen_thorn_material
+			visual.material_override = queen_thorn_material if shot.queen_thorn else hostile_thorn_material
 			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			continue
 		visual.mesh = world.gem_mesh
-		visual.scale = Vector3(0.16, 0.16, 0.26) if shot.hostile else Vector3(0.09, 0.08, 0.30)
-		if shot.hostile and shot.source == SHOOTER_HIT_SOURCE:
-			visual.scale = Vector3(0.08, 0.09, 0.40)
+		visual.scale = Vector3(0.09, 0.08, 0.30)
 		visual.rotation = Vector3(0.0, atan2(-shot.velocity.x, -shot.velocity.y), 0.0)
-		visual.material_override = world.material_for(DANGER if shot.hostile else hero_data.color)
+		visual.material_override = world.material_for(hero_data.color)
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
@@ -1366,6 +1369,8 @@ func _draw_projected_combat() -> void:
 			EncounterMeter.draw(screen_effects, "Смотритель шлюзов", target.hp / target.max_hp, [0.70, 0.35], waterworks.warden_state(), vulnerable)
 			EncounterMeter.bearing(screen_effects, _project_position(target.pos) + Vector2.UP * 52.0, GOLD)
 	for enemy: Enemy in enemies:
+		if enemy.windup > 0.0 and stage in [Stage.GROVE, Stage.PORTAL]:
+			_draw_windup(enemy)
 		if enemy.healing_barrel:
 			var marker: Vector2 = _project_position(enemy.pos) - Vector2(0.0, 23.0)
 			screen_effects.draw_circle(marker, 9.0, INK, true, -1.0, true)
@@ -1481,6 +1486,20 @@ func _draw_sylvaria_beam() -> void:
 		var spark: Vector2 = origin.lerp(end, charge)
 		screen_effects.draw_line(origin, spark, Color(tint, 0.27 + charge * 0.57), 2.0, true)
 		screen_effects.draw_circle(spark, 2.8 + charge * 2.0, Color(tint, 0.8), true, -1.0, true)
+
+
+func _draw_windup(enemy: Enemy) -> void:
+	match enemy.kind:
+		Foe.GOLEM:
+			var progress: float = clampf(1.0 - enemy.windup / GOLEM_WINDUP, 0.0, 1.0)
+			_draw_golem_sector(screen_effects, enemy.pos, enemy.attack_direction, 1.0, progress)
+		Foe.ROGACH:
+			_draw_rogach_lane(screen_effects, enemy)
+		Foe.SHOOTER:
+			var power: float = smoothstep(0.02, 1.0, 1.0 - enemy.windup / SHOOTER_WINDUP)
+			var point: Vector2 = _project_position(enemy.pos + enemy.attack_direction * 21.0) + height_projection * 0.86
+			screen_effects.draw_circle(point, 3.0 + power * 5.5, Color("#ff321c", power * 0.43), true, -1.0, true)
+			screen_effects.draw_circle(point, 1.4 + power * 2.0, Color("#ffe39a", power), true, -1.0, true)
 
 
 func _draw_district_progress() -> void:

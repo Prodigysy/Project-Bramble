@@ -78,7 +78,7 @@ func advance(game: Combat, map: Map, hazards: Hazards, delta: float) -> void:
 			game._hurt(15.0 if elite else 12.0, "Бросок Зубка")
 			rush_hit = true
 		model.stride = 1.0
-		model.strike = 0.12
+		model.strike = 0.0
 		if target.pos.distance_to(end) < 1.0 or target.pos == old:
 			rushing = 0.0
 		return
@@ -89,7 +89,7 @@ func advance(game: Combat, map: Map, hazards: Hazards, delta: float) -> void:
 		if windup <= 0.0:
 			_release(game)
 		return
-	model.strike = move_toward(model.strike, 0.0, delta * 9.0)
+	model.strike = 0.0
 	model.direction = direction
 	var heading: Vector2 = target.pos.direction_to(map.toward(target.pos, game.player))
 	var walking: bool = true

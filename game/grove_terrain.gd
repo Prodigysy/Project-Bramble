@@ -79,11 +79,11 @@ func _add_grass(origin: Vector3, channel: Rect2, clearings: Array[Rect2], model:
 	var colors: PackedColorArray = []
 	var ferns: Array[Transform3D] = []
 	var fern_colors: PackedColorArray = []
-	for index: int in 4100:
+	for index: int in 2860:
 		var uv: Vector2 = Vector2(random.randf_range(0.012, 0.988), random.randf_range(0.015, 0.985))
 		var pixel: Vector2i = Vector2i(uv * Vector2(atlas.get_size()))
 		var world: Vector2 = Vector2(origin.x, origin.z) + (uv - Vector2.ONE * 0.5) * TERRAIN_SIZE
-		if atlas.get_pixelv(pixel).r > 0.16 or channel.has_point(world):
+		if atlas.get_pixelv(pixel).r > 0.068 or channel.has_point(world):
 			continue
 		var in_clearing: bool = false
 		for clearing: Rect2 in clearings:
@@ -96,10 +96,10 @@ func _add_grass(origin: Vector3, channel: Rect2, clearings: Array[Rect2], model:
 		var basis: Basis = Basis(Vector3.UP, random.randf_range(0.0, TAU)).scaled(size)
 		var patch: Transform3D = Transform3D(basis, Vector3(world.x, origin.y + 0.015, world.y))
 		var tint: Color = FERN_COLOR.lerp(MOSS_COLOR, random.randf_range(0.0, 0.86))
-		if index % 8 == 0:
-			patch.basis = patch.basis.scaled(Vector3(0.82, 0.95, 0.82))
+		if index % 13 == 0:
+			patch.basis = patch.basis.scaled(Vector3(0.71, 0.72, 0.71))
 			ferns.append(patch)
-			var leaf: Color = tint.lerp(Color("#754047"), 0.88) if index % 24 == 0 else tint
+			var leaf: Color = tint.lerp(Color("#683b37"), 0.76) if index % 65 == 0 else tint
 			fern_colors.append(leaf.srgb_to_linear().lerp(leaf, 0.17))
 		else:
 			points.append(patch)
@@ -108,14 +108,15 @@ func _add_grass(origin: Vector3, channel: Rect2, clearings: Array[Rect2], model:
 		for item: Node in model.find_children(pattern, "Node3D", true, false):
 			var center: Vector3 = (item as Node3D).global_position
 			var planter: bool = pattern == "greenhouse-planter*"
-			for clump: int in (12 if planter else 5):
-				var offset: Vector2 = Vector2.from_angle(random.randf() * TAU) * random.randf_range(0.27, 0.86)
+			var tree: bool = pattern == "Forest tree*"
+			for clump: int in (12 if planter else (3 if tree else 5)):
+				var offset: Vector2 = Vector2.from_angle(random.randf() * TAU) * random.randf_range(0.23, 0.59 if tree else 0.86)
 				var spot: Vector3 = Vector3(center.x + offset.x, origin.y + 0.015, center.z + offset.y)
 				if planter:
 					spot = (item as Node3D).to_global(Vector3(random.randf_range(-0.88, 0.88), 0.36, offset.y * 0.23))
-				var scale_factor: float = random.randf_range(0.7, 1.4)
+				var scale_factor: float = random.randf_range(0.65, 1.02 if tree else 1.4)
 				ferns.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3.ONE * scale_factor), spot))
-				fern_colors.append(Color("#311c22") if clump == 1 or (planter and clump % 4 == 0) else Color("#1c2a23").lerp(Color("#364430"), random.randf()))
+				fern_colors.append(Color("#2b1d1b") if (clump == 1 and not tree) or (planter and clump % 4 == 0) else Color("#1c2a23").lerp(Color("#364430"), random.randf()))
 	_add_litter(origin, atlas, random, channel)
 	_add_banks(origin, channel, random, points, colors, crossings)
 	_scatter(_grass_mesh(false), points, colors)
@@ -141,7 +142,7 @@ func _add_litter(origin: Vector3, atlas: Image, random: RandomNumberGenerator, c
 	blade.set_material(material)
 	var places: Array[Transform3D] = []
 	var palette: PackedColorArray = []
-	for i: int in 2430:
+	for i: int in 1110:
 		var uv: Vector2 = Vector2(random.randf(), random.randf())
 		var route: float = atlas.get_pixelv(Vector2i(uv * Vector2(atlas.get_size() - Vector2i.ONE))).r
 		if (route < 0.02 or route > 0.83) and i % 11 != 0:
@@ -149,7 +150,7 @@ func _add_litter(origin: Vector3, atlas: Image, random: RandomNumberGenerator, c
 		var at: Vector2 = Vector2(origin.x, origin.z) + (uv - Vector2.ONE * 0.5) * TERRAIN_SIZE
 		if channel.has_point(at):
 			continue
-		var size: float = random.randf_range(0.41, 0.89)
+		var size: float = random.randf_range(0.39, 0.77)
 		places.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3.ONE * size), Vector3(at.x, 0.009, at.y)))
 		palette.append(Color("#70473c").lerp(Color("#af7045"), random.randf()))
 	_scatter(blade.commit(), places, palette)

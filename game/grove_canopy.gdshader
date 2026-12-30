@@ -20,9 +20,9 @@ void fragment() {
 	vec3 axis = INV_VIEW_MATRIX[2].xyz;
 	vec2 under = world_pos.xz - axis.xz * (world_pos.y - 0.45) / max(axis.y, 0.1);
 	float reveal = distance(under, hero_position.xz);
-	if (world_pos.y > 0.58 && reveal < 2.45) {
+	if (world_pos.y > 0.58 && reveal < 2.76) {
 		float threshold = fract(52.982 * fract(dot(FRAGCOORD.xy, vec2(0.06711, 0.00584))));
-		if (threshold >= smoothstep(0.61, 2.45, reveal)) {
+		if (threshold >= smoothstep(1.21, 2.76, reveal)) {
 			discard;
 		}
 	}

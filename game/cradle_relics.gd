@@ -2,6 +2,12 @@ extends RefCounted
 
 const Form = preload("res://game/cradle_mesh.gd")
 const Map = preload("res://game/cradle_map.gd")
+const RESIN: Shader = preload("res://game/cradle_resin.gdshader")
+const ARCH: PackedScene = preload("res://art/environment/cradle/arch.glb")
+const ALEMBIC: PackedScene = preload("res://art/environment/cradle/alembic.glb")
+const POD: PackedScene = preload("res://art/environment/cradle/pod.glb")
+const ORRERY: PackedScene = preload("res://art/environment/cradle/orrery.glb")
+const FONT: PackedScene = preload("res://art/environment/cradle/font.glb")
 const IRON: Color = Color("#353038")
 const BRASS: Color = Color("#bb8550")
 const TRIM: Color = Color("#e0b172")
@@ -18,6 +24,7 @@ const VINE: Color = Color("#3d604d")
 const COPPER: Color = Color("#9b5836")
 const UP: Vector3 = Vector3.UP
 
+var groups: Dictionary[PackedScene, Array] = {}
 var mesh: Form
 var rng: RandomNumberGenerator
 
@@ -25,6 +32,40 @@ var rng: RandomNumberGenerator
 func _init(batch: Form, dice: RandomNumberGenerator) -> void:
 	mesh = batch
 	rng = dice
+
+
+static func skin(source: Mesh) -> ShaderMaterial:
+	var paint: BaseMaterial3D = source.surface_get_material(0) as BaseMaterial3D
+	var resin: ShaderMaterial = ShaderMaterial.new()
+	resin.shader = RESIN
+	resin.set_shader_parameter("skin", paint.albedo_texture)
+	return resin
+
+
+func place(scene: PackedScene, at: Vector3, size: Vector3, yaw: float = 0.0) -> void:
+	if not groups.has(scene):
+		groups[scene] = []
+	groups[scene].append(Transform3D(Basis(UP, yaw) * Basis.from_scale(size), at))
+
+
+func attach(parent: Node3D, finishes: Dictionary[PackedScene, ShaderMaterial]) -> void:
+	for scene: PackedScene in groups:
+		var root: Node3D = scene.instantiate() as Node3D
+		var part: MeshInstance3D = root.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+		if not finishes.has(scene):
+			finishes[scene] = skin(part.mesh)
+		var pieces: MultiMesh = MultiMesh.new()
+		pieces.transform_format = MultiMesh.TRANSFORM_3D
+		pieces.mesh = part.mesh
+		pieces.instance_count = groups[scene].size()
+		for i: int in pieces.instance_count:
+			pieces.set_instance_transform(i, groups[scene][i])
+		var display: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		display.name = root.name
+		display.material_override = finishes[scene]
+		display.multimesh = pieces
+		parent.add_child(display)
+		root.free()
 
 
 func pillar(base: Vector3, height: float, size: float, cap: bool) -> void:
@@ -56,56 +97,22 @@ func lantern(at: Vector3, glow: Color) -> void:
 		mesh.tube([at + UP * 0.58, at + side + UP * 0.64, at + side + UP * 1.1, at + UP * 1.18], [0.03, 0.02, 0.02, 0.029], TRIM, 5)
 
 
-func arch(at: Vector3, span: float, height: float, eye: Color, yaw: float = 0.0) -> void:
-	var x: Vector3 = Vector3.RIGHT.rotated(UP, yaw)
-	var z: Vector3 = x.cross(UP)
-	var peak: Vector3 = at + UP * (height + span * 0.79)
-	for signum: int in [-1, 1]:
-		var side: Vector3 = x * signum * span
-		pillar(at + side, height, 0.37, true)
-		var path: PackedVector3Array = PackedVector3Array()
-		var trim: PackedVector3Array = PackedVector3Array()
-		var width: PackedFloat32Array = PackedFloat32Array()
-		var cord: PackedFloat32Array = PackedFloat32Array()
-		for j: int in 10:
-			var a: float = j / 9.0
-			var p: Vector3 = at + side * (1.0 - pow(a, 1.83)) + UP * (height + span * (a - 0.21 * a * a))
-			path.append(p)
-			trim.append(p + z * 0.265 - UP * 0.06)
-			width.append(0.30 - 0.12 * a)
-			cord.append(0.036)
-			if j in [2, 5, 7]:
-				mesh.blade(p, p + UP * 0.34 + side * 0.07, p + UP * 0.76 + side * 0.14, x * 0.13, BRASS)
-		mesh.tube(path, width, ROCK, 9)
-		mesh.tube(trim, cord, TRIM, 6)
-		mesh.rod(at + side * 0.71 + UP * (height * 0.56), path[5], 0.024, 0.017, TRIM, 5)
-		lantern(at + side * 0.71 + UP * (height * 0.56 - 1.15), eye)
-	for r: float in [0.42, 0.52]:
-		mesh.hoop(peak - UP * 0.51, z, r, 0.037, BRASS, 28)
-	mesh.blade(peak - UP * 1.26, peak - UP * 0.5, peak + UP * 0.53, x * 0.204, eye)
+func arch(at: Vector3, span: float, height: float, yaw: float = 0.0) -> void:
+	place(ARCH, at, Vector3(span * 0.69, (height + span) * 0.184, span * 0.47), yaw)
 
 
 func alembic(at: Vector3, size: float, fill: Color, broken: bool = false) -> void:
+	if not broken:
+		place(ALEMBIC, at, Vector3.ONE * size * 2.03)
+		return
 	var foot: Vector3 = at + UP * size * 0.5
-	var top: Vector3 = foot + UP * size * 2.75
 	mesh.rod(at, foot, size * 1.20, size * 0.92, IRON, 12, true)
 	mesh.hoop(foot, UP, size, 0.06, TRIM, 16)
-	if not broken:
-		mesh.ellipsoid(foot + UP * 1.35 * size, Vector3(0.81, 1.34, 0.81) * size, fill.darkened(0.34), 14, 9)
-		mesh.rod(top, top + UP * 0.6 * size, size, size * 0.39, COPPER, 12, true)
-		mesh.hoop(top, UP, size, 0.069, BRASS, 18)
-		mesh.tube([top, top + UP * size, top + Vector3(0.58, 1.22, 0) * size, top + Vector3(1.46, 1.22, 0) * size, top + Vector3(1.9, 0.57, 0) * size, at + Vector3(1.9, 0, 0) * size], [0.17, 0.14, 0.13, 0.12, 0.12, 0.18], COPPER)
-		for j: int in 4:
-			mesh.hoop(foot + UP * (0.25 + 0.67 * j) * size, UP, 0.93 * size, 0.036, BRASS, 16)
 	for i: int in 8:
 		var side: Vector3 = Vector3.RIGHT.rotated(UP, TAU * i / 8.0) * size * 0.9
-		if broken:
-			mesh.blade(foot + side, foot + side * 1.07 + UP * 0.38, foot + side * 1.42 + UP * rng.randf_range(0.67,1.3), side.cross(UP) * 0.38, fill.darkened(0.45))
-		else:
-			mesh.rod(foot + side, top + side, 0.053, 0.056, IRON, 6)
+		mesh.blade(foot + side, foot + side * 1.07 + UP * 0.38, foot + side * 1.42 + UP * rng.randf_range(0.67,1.3), side.cross(UP) * 0.38, fill.darkened(0.45))
 		var point: Vector3 = foot + side + UP * rng.randf_range(0.1, 1.69) * size
 		mesh.ellipsoid(point, Vector3.ONE * rng.randf_range(0.036, 0.105), fill, 6, 4)
-
 
 
 func desk(at: Vector3, yaw: float) -> void:
@@ -128,32 +135,17 @@ func desk(at: Vector3, yaw: float) -> void:
 
 
 func egg(at: Vector3, size: float) -> void:
-	var top: Vector3 = at + UP * size * 2.71
-	mesh.ellipsoid(at + UP * size * 1.24, Vector3(0.82, 1.36, 0.82) * size, Color("#6a2133"))
-	for j: int in 7:
-		var side: Vector3 = Vector3.RIGHT.rotated(UP, j * TAU / 7.0) * size
-		var bud: Vector3 = at + side * 0.98 + UP * size
-		mesh.tube([at + side * 1.9, bud, top + side * 0.46, top - side * 0.25 + UP * 0.25], [0.23 * size, 0.17 * size, 0.096 * size, 0.018], BARK, 7)
-		mesh.ellipsoid(bud - side * 0.21 + UP * size * 0.37, Vector3(0.14, 0.37, 0.14) * size, RUBY)
-		mesh.blade(bud, bud + side * 0.3 + UP * 0.3, bud + side * 0.69 + UP * size, side.cross(UP) * 0.21, TWIG)
+	place(POD, at, Vector3.ONE * size * 1.28, fposmod(at.x * 2.42 + at.z, TAU))
 
 
-func astrolabe(at: Vector3, radius: float, tone: Color) -> void:
-	mesh.rod(at, at + UP * 0.47, radius * 0.72, radius * 0.51, ROCK, 10, true)
-	var middle: Vector3 = at + UP * (radius + 0.31)
-	for i: int in 4:
-		var axis: Vector3 = Vector3.BACK.rotated(UP, i * 0.91).rotated(Vector3.RIGHT, i * 0.42)
-		mesh.hoop(middle, axis, radius * (1.0 - i * 0.106), 0.049, BRASS if i % 2 == 0 else TRIM, 32)
-	mesh.blade(middle - UP * radius * 0.66, middle, middle + UP * radius * 0.81, Vector3.RIGHT * radius * 0.34, tone)
-	for j: int in 12:
-		var dir: Vector3 = UP.rotated(Vector3.BACK, j * TAU / 12.0)
-		mesh.rod(middle + dir * radius * 0.94, middle + dir * radius * 1.09, 0.038, 0.072, COPPER)
+func astrolabe(at: Vector3, radius: float) -> void:
+	place(ORRERY, at, Vector3.ONE * (radius * 0.63 + 0.1))
 
 
 func trim_room(room: int, centre: Vector3) -> void:
 	match room:
 		Map.Place.ENTRANCE:
-			arch(centre + Vector3(0, -0.5, 6.43), 2.16, 1.76, JADE)
+			arch(centre + Vector3(0, -0.5, 6.43), 2.16, 1.76)
 			for k: int in [-1, 1]:
 				alembic(centre + Vector3(4.62 * k, 0, -3.1), 0.71, JADE, k > 0)
 				desk(centre + Vector3(3.82 * k, 0, -4.35), -0.82 * k)
@@ -163,15 +155,15 @@ func trim_room(room: int, centre: Vector3) -> void:
 				alembic(centre + Vector3(4.42 * k, 0, -5.15), 0.86, JADE, k < 0)
 				desk(centre + Vector3(5.77 * k, 0, -3.45), -1.14 * k)
 				desk(centre + Vector3(4.65 * k, 0, 4.77), 0.78 * k)
-				astrolabe(centre + Vector3(3.21 * k, 0, 5.95), 0.69, AMBER)
+				astrolabe(centre + Vector3(3.21 * k, 0, 5.95), 0.69)
 		Map.Place.NURSERY:
 			for k: int in 11:
 				var pos: Vector3 = centre + Vector3.LEFT.rotated(UP, k * 0.41 - 2.54) * rng.randf_range(6.13, 6.74)
 				egg(pos, rng.randf_range(0.52, 1.07))
 				egg(pos + Vector3(0.67, 0, -0.39), rng.randf_range(0.24, 0.5))
-			arch(centre + Vector3(-3.92, 0, -5.41), 1.74, 2.75, RUBY, 0.59)
+			arch(centre + Vector3(-3.92, 0, -5.41), 1.74, 2.75, 0.59)
 		Map.Place.RELIQUARY:
-			astrolabe(centre + Vector3(1.33, 0, -6.03), 1.72, AMBER)
+			astrolabe(centre + Vector3(1.33, 0, -6.03), 1.72)
 			for k: int in 6:
 				var a: float = k * 0.53 - 1.12
 				var pos: Vector3 = centre + Vector3.RIGHT.rotated(UP, a) * 6.88
@@ -180,11 +172,11 @@ func trim_room(room: int, centre: Vector3) -> void:
 					lantern(pos - Vector3.RIGHT.rotated(UP, a - 0.14) * 0.89, AMBER)
 		Map.Place.BRIDGE:
 			for k: int in [-1, 1]:
-				astrolabe(centre + Vector3(k * 2.64, 0, 0), 0.68, RUBY)
+				astrolabe(centre + Vector3(k * 2.64, 0, 0), 0.68)
 		Map.Place.HEART:
-			arch(centre + Vector3(0, -0.52, -10.14), 2.71, 3.93, RUBY)
+			arch(centre + Vector3(0, -0.52, -10.14), 2.71, 3.93)
 			for k: int in [-1, 1]:
-				arch(centre + Vector3(k * 7.32, -0.32, -7.24), 2.4, 3.4, RUBY, -0.79 * k)
+				arch(centre + Vector3(k * 7.32, -0.32, -7.24), 2.4, 3.4, -0.79 * k)
 				for i: int in 4:
 					var pos: Vector3 = centre + Vector3(k * 10.91, -0.58, 0).rotated(UP, k * (0.28 - 0.41 * i))
 					pillar(pos, 3.79 - 0.64 * i, 0.51, true)

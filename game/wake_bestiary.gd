@@ -2,6 +2,11 @@ extends RefCounted
 
 enum Kind { LOUSE, NAUTILUS, PILOT, BORER, RETORT, FOUNDER, FOLIO, RAY, ARCHIVIST }
 
+enum Pattern { CLAWS, TIDE, BROADSIDE, HAMMER, SMELT, JETS, WINGS, ECHO, ECLIPSE }
+
+const CLAW_RETURN: float = 0.69
+const HAMMER_RETURN: float = 0.47
+const ECLIPSE_DELAY: float = 0.31
 const NAMES: Array[String] = [
 	"Солегрыз", "Наутилус", "Лоцман затонувших",
 	"Бурильщик", "Живая реторта", "Мастер плавки",

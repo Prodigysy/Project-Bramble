@@ -17,6 +17,9 @@ const SPRAY_SHADER: Shader = preload("res://game/waterworks_spit.gdshader")
 const SPITTER_IDLE: StringName = &"Idle_InPlace"
 const SPITTER_CAST: StringName = &"VocalCast_Planted"
 const SPITTER_CONTACT: float = 0.65
+const SHELL_CONTACT: float = 1.0
+const SCUTTLE_STEP: float = 1.18
+const STRIKE_MARK: Shader = preload("res://game/canal_strike.gdshader")
 const RECOVERY_TIME: float = 0.64
 const HEALTH: Array[float] = [62.0, 44.0, 95.0, 31.0]
 const REACH: Array[float] = [2.4, 8.5, 3.8, 1.10]
@@ -34,11 +37,16 @@ var home: Vector3
 var visual: Node3D = Node3D.new()
 var crawler: EnemyVisual
 var figure: Node3D
-var spitter_animator: AnimationPlayer
-var spitter_idle_length: float
-var spitter_cast_length: float
-var claw: Node3D
+var pose_player: AnimationPlayer
+var rest_clip: StringName
+var hit_clip: StringName
+var hit_time: float
+var yaw: float = 0.0
+var posed: bool = false
+var mark: MeshInstance3D
+var strike_mark: ShaderMaterial
 var throat: MeshInstance3D
+var bile: ShaderMaterial
 var matriarch_surfaces: Array[Node] = []
 var exposed_glow: StandardMaterial3D
 var motion_time: float = 0.0
@@ -64,27 +72,20 @@ func setup(species: Kind, spawn_point: Vector3) -> void:
 	add_child(visual)
 	match kind:
 		Kind.CLAW:
-			claw = Node3D.new()
-			visual.add_child(claw)
-			figure = FittedModel.add(claw, CLAW_MODEL, Vector3.ZERO, Vector3(1.48, 1.13, 1.90), true)
+			figure = FittedModel.add(visual, CLAW_MODEL, Vector3.ZERO, Vector3(1.48, 1.13, 1.90), true)
+			_prepare_pose(&"Breathe", &"Rake", SHELL_CONTACT)
 		Kind.SPITTER:
 			figure = FittedModel.add(visual, SPITTER_MODEL, Vector3.ZERO, Vector3(0.98, 1.55, 0.75), true)
-			spitter_animator = figure.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-			spitter_idle_length = spitter_animator.get_animation(SPITTER_IDLE).length
-			spitter_cast_length = spitter_animator.get_animation(SPITTER_CAST).length
-			spitter_animator.speed_scale = 0.0
-			spitter_animator.play(SPITTER_IDLE)
-			spitter_animator.seek(0.0, true)
+			_prepare_pose(SPITTER_IDLE, SPITTER_CAST, SPITTER_CONTACT)
 			throat = MeshInstance3D.new()
 			var glow: SphereMesh = SphereMesh.new()
 			glow.radius = 0.13
 			glow.height = 0.21
 			throat.mesh = glow
-			var charge: StandardMaterial3D = StandardMaterial3D.new()
-			charge.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			charge.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			charge.albedo_color = Color(0.55, 0.89, 0.78, 0.55)
-			throat.material_override = charge
+			bile = ShaderMaterial.new()
+			bile.shader = SPRAY_SHADER
+			bile.set_shader_parameter(&"charging", true)
+			throat.material_override = bile
 			throat.position = Vector3(0, 1.13, 0.22)
 			throat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			visual.add_child(throat)
@@ -109,6 +110,7 @@ func setup(species: Kind, spawn_point: Vector3) -> void:
 			spray.hide()
 		Kind.MATRIARCH:
 			figure = FittedModel.add(visual, MATRIARCH_MODEL, Vector3.ZERO, Vector3(2.40, 1.65, 2.65), true)
+			_prepare_pose(&"Breathe", &"Crush", SHELL_CONTACT)
 			matriarch_surfaces = figure.find_children("*", "MeshInstance3D", true, false)
 			exposed_glow = StandardMaterial3D.new()
 			exposed_glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -198,25 +200,22 @@ func dismiss() -> void:
 func _sync_visuals(delta: float, moved: bool) -> void:
 	var windup: float = clampf(1.0 - timer / WINDUP[kind], 0.0, 1.0) if state == State.WINDUP else 0.0
 	var strike: float = strike_left / 0.18
+	if pose_player != null:
+		_sync_pose(delta, moved, windup)
+		mark.visible = windup > 0.0 or strike > 0.0
+		if mark.visible:
+			strike_mark.set_shader_parameter(&"phase", 2.0 - strike if strike > 0.0 else windup)
 	match kind:
-		Kind.CLAW:
-			var pitch: float = -0.37 * windup + strike * 0.24
-			claw.rotation.x = lerpf(claw.rotation.x, pitch, minf(1.0, delta * (38.0 if strike > 0.0 else 13.0)))
-			claw.rotation.y = lerpf(claw.rotation.y, 0.30 * windup - 0.43 * strike, minf(1.0, delta * 21.0))
-			figure.position.y = absf(sin(motion_time * 13.0)) * 0.055 if moved else 0.0
-			figure.rotation.z = sin(motion_time * 13.0) * 0.055 if moved else 0.0
 		Kind.SPITTER:
-			_sync_spitter_pose(windup)
 			throat.visible = windup > 0.08
-			throat.scale = Vector3.ONE + Vector3(0.72, 0.94, 0.69) * windup
+			bile.set_shader_parameter(&"life", windup)
+			throat.scale = Vector3.ONE * (0.36 + smoothstep(0.0, 0.86, windup) * 1.18)
 			throat.position.z = 0.22 + windup * 0.11
 			spray.visible = strike > 0.0
 			spray.scale = Vector3.ONE + Vector3(0.48, 0.0, 0.48) * (1.0 - strike)
 			spray_material.set_shader_parameter("life", 1.0 - strike)
 		Kind.MATRIARCH:
 			var beat: float = sin(motion_time * 7.0)
-			var pitch: float = -0.22 * windup + 0.27 * strike + beat * 0.025
-			figure.rotation.x = lerpf(figure.rotation.x, pitch, minf(1.0, delta * 16.0))
 			exposed_glow.albedo_color = Color(0.86, 0.51, 0.18, 0.16 + 0.055 * beat)
 			for node: Node in matriarch_surfaces:
 				var surface: MeshInstance3D = node as MeshInstance3D
@@ -227,18 +226,51 @@ func _sync_visuals(delta: float, moved: bool) -> void:
 				crawler.sync_pose(Vector3.ZERO, Vector2(forward.x, forward.z), timer if state == State.WINDUP else 0.0, 0.0, 0, moved)
 
 
-func _sync_spitter_pose(windup: float) -> void:
-	var clip: StringName = SPITTER_IDLE
-	var frame: float = fposmod(motion_time, spitter_idle_length)
-	if state == State.WINDUP:
-		clip = SPITTER_CAST
-		frame = SPITTER_CONTACT * windup
-	elif state == State.RECOVERY:
-		clip = SPITTER_CAST
-		frame = lerpf(SPITTER_CONTACT, spitter_cast_length, 1.0 - timer / RECOVERY_TIME)
-	if spitter_animator.current_animation != clip:
-		spitter_animator.play(clip)
-	spitter_animator.seek(frame, true)
+func _prepare_pose(idle: StringName, attack: StringName, contact: float) -> void:
+	rest_clip = idle
+	hit_clip = attack
+	hit_time = contact
+	pose_player = figure.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	pose_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	pose_player.get_animation(rest_clip).loop_mode = Animation.LOOP_LINEAR
+	if kind == Kind.CLAW:
+		pose_player.get_animation(&"Scuttle").loop_mode = Animation.LOOP_LINEAR
+	pose_player.play(rest_clip)
+	pose_player.seek(fposmod(home.x + home.z, pose_player.current_animation_length), true)
+	var plane: PlaneMesh = PlaneMesh.new()
+	var half_span: Vector2 = Vector2(WIDTH[kind], REACH[kind] * 0.5)
+	plane.size = half_span * 2.0 + Vector2.ONE * 0.18
+	strike_mark = ShaderMaterial.new()
+	strike_mark.shader = STRIKE_MARK
+	strike_mark.set_shader_parameter(&"extent", half_span)
+	strike_mark.set_shader_parameter(&"style", kind)
+	mark = MeshInstance3D.new()
+	mark.mesh = plane
+	mark.position = Vector3(0.0, 0.042, half_span.y)
+	mark.material_override = strike_mark
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	visual.add_child(mark)
+	mark.hide()
+
+
+func _sync_pose(delta: float, moved: bool, windup: float) -> void:
+	var facing: float = visual.rotation.y
+	yaw = lerp_angle(yaw, facing, 1.0 - exp(-delta * 14.0)) if posed else facing
+	posed = true
+	figure.rotation.y = angle_difference(facing, yaw)
+	var attacking: bool = state == State.WINDUP or state == State.RECOVERY
+	var clip: StringName = hit_clip if attacking else (&"Scuttle" if moved else rest_clip)
+	if pose_player.current_animation != clip:
+		pose_player.play(clip, 0.075 if attacking else 0.12)
+	if attacking:
+		var frame: float = hit_time * windup
+		if state == State.RECOVERY:
+			frame = lerpf(hit_time, pose_player.current_animation_length, 1.0 - timer / RECOVERY_TIME)
+		pose_player.advance(maxf(0.0, frame - pose_player.current_animation_position))
+	elif moved:
+		pose_player.advance(get_position_delta().length() * pose_player.current_animation_length / SCUTTLE_STEP)
+	else:
+		pose_player.advance(delta)
 
 
 func _clear_strike(target: Vector3) -> bool:

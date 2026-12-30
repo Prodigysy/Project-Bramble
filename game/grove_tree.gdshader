@@ -14,9 +14,9 @@ void fragment() {
 	vec3 camera_axis = INV_VIEW_MATRIX[2].xyz;
 	float rise = world_position.y - hero_position.y;
 	vec2 ground = world_position.xz - camera_axis.xz * (rise - 0.45) / max(camera_axis.y, 0.1);
-	float reveal = 1.0 - smoothstep(0.33, 1.20, distance(ground, hero_position.xz));
+	float reveal = 1.0 - smoothstep(0.83, 1.72, distance(ground, hero_position.xz));
 	float dither = fract(dot(mod(floor(FRAGCOORD.xy), 4.0), vec2(0.75487766, 0.56984029)));
-	if (rise > 0.70 && dither < reveal * 0.81) {
+	if (rise > 0.55 && dither < reveal) {
 		discard;
 	}
 	float lightness = dot(source, vec3(0.30, 0.56, 0.14));

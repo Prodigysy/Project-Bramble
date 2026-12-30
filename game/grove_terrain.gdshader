@@ -41,16 +41,16 @@ void fragment() {
 	float refraction = progress.w * (1.0 - smoothstep(0.44, 1.83, length(gate_delta)));
 	vec2 distortion = vec2(sin(ground.y * 22.0 - TIME * 3.2), cos(ground.x * 17.0 + TIME * 3.9)) * refraction;
 	vec2 local = (ground + distortion * 0.08 - terrain_origin) / TERRAIN_SIZE + 0.5;
-	float variation = detail(ground * 1.15 + distortion * 0.12);
+	float variation = detail(ground * 0.67 + distortion * 0.12);
 	float plaza = 1.0 - smoothstep(2.15, 2.74, distance(ground, altar_center) + (variation - 0.5) * 0.48);
 	vec2 bend = vec2(variation - 0.5, detail(ground * 1.36 + 3.8) - 0.5);
 	float route = max(texture(trail_mask, local + bend * 0.48 / TERRAIN_SIZE).r, plaza);
 	float grain = detail(ground * 32.0);
 	float worn = smoothstep(0.12, 0.86, route + (detail(ground * 7.0) - 0.5) * 0.34);
-	float moss = smoothstep(0.31, 0.72, detail(ground * 2.2) * 0.68 + variation * 0.32);
-	vec3 meadow = mix(vec3(0.065, 0.082, 0.084), vec3(0.112, 0.153, 0.116), moss);
+	float moss = smoothstep(0.31, 0.72, detail(ground * 1.32) * 0.52 + variation * 0.48);
+	vec3 meadow = mix(vec3(0.081, 0.098, 0.091), vec3(0.11, 0.138, 0.105), moss);
 	meadow *= 0.75 + 0.32 * detail(ground * vec2(17.0, 24.0)) + grain * 0.18;
-	vec3 soil = mix(vec3(0.126, 0.115, 0.11), vec3(0.254, 0.224, 0.204), variation);
+	vec3 soil = mix(vec3(0.159, 0.136, 0.115), vec3(0.218, 0.191, 0.164), variation);
 	vec2 gravel_cell = ground * 18.0;
 	float chip = hash_cell(floor(gravel_cell));
 	float shape = length((fract(gravel_cell) - vec2(fract(chip * 6.7), chip)) * vec2(1.1, 1.9));
@@ -73,22 +73,22 @@ void fragment() {
 	vec3 base = mix(forest, soil, worn);
 	base = mix(base, earth * vec3(1.07, 1.09, 1.21), max(damp, old_stone));
 	base = mix(base, vec3(0.135, 0.143, 0.152), max(roots, shore) * (1.0 - worn * 0.57) * 0.82);
-	base *= 0.42 + mud.g * 1.28 + stone.g * 0.97;
-	base *= 1.0 - 0.51 * shadow;
+	base *= 0.64 + mud.g * 0.73 + stone.g * 0.56;
+	base *= 1.0 - 0.43 * shadow;
 	float fern = smoothstep(0.17, 0.62, moss * 0.56 + variation * 0.52 - worn);
-	base += vec3(0.011, 0.031, 0.022) * fern * (1.0 - damp);
-	base += vec3(0.073, 0.053, 0.035) * worn * (1.0 - 0.6 * shadow);
+	base += vec3(0.009, 0.021, 0.013) * fern * (1.0 - damp);
+	base += vec3(0.064, 0.047, 0.029) * worn * (1.0 - 0.6 * shadow);
 	vec2 paving = ground * vec2(2.6, 3.5) + bend * 0.15;
 	paving.x += floor(paving.y) * 0.5;
 	vec2 joint = abs(fract(paving) - 0.5);
 	float paving_mask = (1.0 - smoothstep(0.35, 0.51, max(joint.x, joint.y))) * worn * smoothstep(0.50, 0.79, variation + grain * 0.14);
-	base = mix(base, vec3(0.22, 0.218, 0.20) * (0.32 + stone.g + hash_cell(floor(paving)) * 0.55), paving_mask * 0.75);
+	base = mix(base, vec3(0.22, 0.218, 0.20) * (0.32 + stone.g + hash_cell(floor(paving)) * 0.55), paving_mask * 0.53);
 	float sun = detail(ground * 0.51 + sin(TIME * 0.38 + ground.y * 1.7) * 0.053) + 0.32 * moss;
-	base *= mix(0.79, 1.32, smoothstep(0.31, 0.95, sun));
+	base *= mix(0.91, 1.185, smoothstep(0.31, 0.95, sun));
 	float verge = (1.0 - smoothstep(0.018, 0.22, abs(route - 0.44))) * smoothstep(0.36, 0.82, grain + variation * 0.27);
-	base = mix(base, vec3(0.31, 0.245, 0.142), 0.52 * verge);
+	base = mix(base, vec3(0.31, 0.245, 0.142), 0.26 * verge);
 	float glade = smoothstep(0.33, 0.77, detail(ground * 0.29 + vec2(0.014, -0.02) * TIME + bend * 0.11));
-	base += vec3(0.017, 0.027, 0.033) * glade * (1.0 - shadow);
+	base += vec3(0.014, 0.021, 0.018) * glade * (1.0 - shadow);
 	base *= mix(vec3(1.0), vec3(1.16, 1.28, 1.12), progress.z * (1.0 - worn));
 	float marsh = max(roots * (1.0 - 0.47 * drained), damp);
 	float wet = max(marsh, shore * 0.61);
@@ -119,7 +119,7 @@ void fragment() {
 	float path_edge = min(abs(route - 0.43), strand);
 	float thread = (1.0 - smoothstep(0.001, 0.034, path_edge)) * worn;
 	EMISSION = vec3(0.36, 0.062, 0.59) * gate * (0.72 + 0.12 * sin(TIME * 2.4 - radius_to_gate * 6.0))
-		+ vec3(0.98, 0.65, 0.18) * gold * (0.39 * thread + 0.052 * worn)
+		+ vec3(0.98, 0.65, 0.18) * gold * (0.23 * thread + 0.038 * worn)
 		+ vec3(0.047, 0.017, 0.068) * damp * (1.0 - progress.y)
 		+ vec3(0.062, 0.088, 0.108) * pool * sky;
 	ROUGHNESS = mix(0.93, 0.19, rim);

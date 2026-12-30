@@ -60,7 +60,7 @@ func _bridge(center: Vector3) -> void:
 	for side: int in [-1, 1]:
 		for end: int in [-1, 1]:
 			var post: Vector3 = center + Vector3(end * 1.85, 0.02, side * 0.93)
-			lamp(post, 1.07 if side == -1 else 0.74, FIRE, 0.84)
+			lamp(post, 0.97 if side == -1 else 0.68, FIRE, 0.61)
 			foliage(post + Vector3(0.19 * end, -0.02, side * 0.28), 0.59, MARSH, Color("#849e68"), 8)
 			glow_at(post + Vector3(-end * 0.43, 0.28, 0.09), 1.26, FIRE, 0.14, Glow.FLOOR)
 
@@ -81,15 +81,14 @@ func _crossroads(center: Vector3) -> void:
 		var base: Vector3 = center + ray * 1.61 + Vector3.UP * 0.038
 		var twig: Vector3 = ray.cross(Vector3.UP) * 0.039
 		form.blade(base, base + ray * 0.14 + Vector3.UP * 0.016, base + ray * 0.31, twig, COPPER)
-		if i % 2 == 0:
-			glow_at(base, 0.34, FIRE, 0.146)
-	glade(center, Vector2(1.6, 1.6), FIRE, 21)
-	for spot: Vector2 in [Vector2(1137, 829), Vector2(1277, 687), Vector2(1363, 826), Vector2(1572, 737),
-			Vector2(1678, 663), Vector2(1812, 839), Vector2(1859, 690), Vector2(1011, 556)]:
+		if i % 4 == 0:
+			glow_at(base, 0.32, FIRE, 0.113)
+	glade(center, Vector2(1.6, 1.6), FIRE, 13)
+	for spot: Vector2 in [Vector2(1137, 829), Vector2(1572, 737), Vector2(1859, 690), Vector2(1011, 556)]:
 		var at: Vector3 = _ground(spot)
-		lamp(at, 1.39, FIRE, 1.04)
-		_flowers(at, Color("#e0a466"), 9)
-		glade(at, Vector2(1.14, 0.83), FIRE, 6)
+		lamp(at, 1.19, FIRE, 0.82)
+		_flowers(at, Color("#c68d54"), 4)
+		glade(at, Vector2(0.86, 0.69), FIRE, 3)
 	var roots: Vector3 = _ground(Grove.NESTS[0].position)
 	for i: int in 7:
 		var ray: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, float(i) * 0.92)

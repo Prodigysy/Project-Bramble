@@ -3746,13 +3746,23 @@ func _draw_heal_feedback(canvas: CanvasItem) -> void:
 	canvas.draw_string(font, label_position, "+HP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, Color(MINT, opacity))
 
 
-func _draw_golem_sector(canvas: Node2D, origin: Vector2, facing: Vector2, strength: float) -> void:
+func _draw_golem_sector(canvas: Node2D, origin: Vector2, facing: Vector2, strength: float, wind: float = -1.0) -> void:
 	var center: Vector2 = _project_position(origin)
 	var fan: PackedVector2Array = [center]
 	var angle: float = facing.angle()
 	for index: int in 25:
 		var heading: float = angle + lerpf(-GOLEM_HALF_ANGLE, GOLEM_HALF_ANGLE, float(index) / 24.0)
 		fan.append(_project_position(origin + Vector2.from_angle(heading) * GOLEM_REACH))
+	if wind >= 0.0:
+		var edge: PackedVector2Array = []
+		for i: int in range(1, fan.size()):
+			edge.append(center.lerp(fan[i], 0.2 + wind * 0.8))
+		canvas.draw_colored_polygon(fan, Color(DANGER, 0.07 + 0.1 * wind))
+		fan.append(center)
+		canvas.draw_polyline(fan, Color(INK, 0.74), 4.0, true)
+		canvas.draw_polyline(fan, Color("#ff714f"), 1.65, true)
+		canvas.draw_polyline(edge, Color("#ffce88", 0.42 + 0.55 * wind), 1.8, true)
+		return
 	canvas.draw_colored_polygon(fan, Color(DANGER, strength * 0.18))
 	fan.append(center)
 	canvas.draw_polyline(fan, Color(INK, strength), 6.0, true)
@@ -3762,7 +3772,17 @@ func _draw_golem_sector(canvas: Node2D, origin: Vector2, facing: Vector2, streng
 func _draw_rogach_lane(canvas: Node2D, enemy: Enemy) -> void:
 	var width: float = enemy.radius + PLAYER_RADIUS
 	var progress: float = 1.0 - enemy.windup / ROGACH_WINDUP
-	_draw_rush(canvas, enemy.pos, enemy.attack_direction, ROGACH_TRAVEL, width, progress)
+	var reach: float = 0.0
+	var last: Vector2 = enemy.pos
+	while reach < ROGACH_TRAVEL:
+		var step: float = minf(13.0, ROGACH_TRAVEL - reach)
+		var point: Vector2 = last + enemy.attack_direction * step
+		if not grove_navigation.walk(last, point, enemy.terrain_radius).is_equal_approx(point):
+			break
+		reach += step
+		last = point
+	if reach > 0.0:
+		_draw_rush(canvas, enemy.pos, enemy.attack_direction, reach, width, progress)
 
 
 func _draw_rush(canvas: Node2D, origin: Vector2, direction: Vector2, reach: float, width: float, progress: float) -> void:

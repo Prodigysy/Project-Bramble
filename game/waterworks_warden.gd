@@ -305,13 +305,13 @@ func _sync_visuals(delta: float) -> void:
 	sweep.position = sweep_facing * (JET_LENGTH if jet else REACH) * 0.5 + Vector3.UP * 0.034
 	sweep.rotation.y = atan2(sweep_facing.x, sweep_facing.z)
 	var facing: float = sweep.rotation.y if sweep.visible else 0.0
-	presentation.rotation.y = rotate_toward(presentation.rotation.y, facing, delta * 11.0)
+	presentation.rotation.y = lerp_angle(presentation.rotation.y, facing, 1.0 - exp(-delta * (11.0 if sweep.visible else 5.3)))
 	if sweep.visible:
 		var striking: bool = state == State.SWEEP
 		var duration: float = (JET_TIME if striking else JET_WARNING) if jet else (SWEEP_TIME if striking else SWEEP_WARNING_TIME)
 		sweep_material.set_shader_parameter("striking", striking)
 		sweep_material.set_shader_parameter("progress", clampf(1.0 - remaining / duration, 0.0, 1.0))
-	_sync_pose()
+	_sync_pose(delta)
 	for index: int in bellows_plates.size():
 		var side: float = -1.0 if index == 0 else 1.0
 		var opened: float = 1.0 if state == State.RECOVERY else 0.0
@@ -328,7 +328,7 @@ func _bind_figure() -> void:
 	idle_length = animator.get_animation(IDLE_CLIP).length
 	flood_length = animator.get_animation(FLOOD_CLIP).length
 	sweep_length = animator.get_animation(SWEEP_CLIP).length
-	animator.speed_scale = 0.0
+	animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	var skeleton: Skeleton3D = figure.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	var grip: BoneAttachment3D = BoneAttachment3D.new()
 	grip.bone_name = "RightHand"
@@ -340,7 +340,7 @@ func _bind_figure() -> void:
 	FittedModel.add(blade, HAND_BLADE, Vector3(0, -1.18, 0) / figure.scale, Vector3(0.96, 1.33, 0.27) / figure.scale)
 
 
-func _sync_pose() -> void:
+func _sync_pose(delta: float) -> void:
 	var clip: StringName = IDLE_CLIP
 	var frame: float = fposmod(animation_clock, idle_length)
 	match state:
@@ -361,8 +361,9 @@ func _sync_pose() -> void:
 				clip = SWEEP_CLIP
 				frame = lerpf(SWEEP_FOLLOW_THROUGH, sweep_length, clampf(1.0 - remaining / REST_TIME, 0.0, 1.0))
 	if animator.current_animation != clip:
-		animator.play(clip)
-	animator.seek(frame, true)
+		animator.play(clip, 0.13 if clip == IDLE_CLIP else 0.095, 0.0)
+	animator.seek(frame)
+	animator.advance(delta)
 
 
 func _block(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:

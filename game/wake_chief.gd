@@ -3,14 +3,13 @@ extends RefCounted
 signal summon(count: int)
 signal warning(text: String)
 
-enum Pattern { CLAWS, TIDE, BROADSIDE, HAMMER, SMELT, JETS, WINGS, ECHO, ECLIPSE }
-
 const Unit = preload("res://game/wake_unit.gd")
 const Danger = Unit.Danger
 const Map = Unit.Map
 const Combat = Unit.Combat
 const Catalog = Unit.Catalog
 const Kind = Unit.Kind
+const Pattern = Catalog.Pattern
 const BREAKS: Array[float] = [0.67,0.33]
 const CAPTIONS: Array[String] = [
 	"Взмах клешней","Звон прилива","Бортовой залп",
@@ -148,6 +147,11 @@ func advance(game: Combat, dt: float) -> void:
 
 
 func _cast(player: Vector2) -> void:
+	body.model.pattern = pattern
+	body.model.delay = Catalog.ECLIPSE_DELAY if pattern == Pattern.ECLIPSE else 0.0
+	body.model.follow_up = Catalog.HAMMER_RETURN if pattern == Pattern.HAMMER else 0.0
+	if pattern == Pattern.CLAWS and stage >= 2:
+		body.model.follow_up = Catalog.CLAW_RETURN
 	var here: Vector2 = body.target.pos
 	var caster: Combat.Enemy = body.target
 	var delay: float = body.length
@@ -157,7 +161,7 @@ func _cast(player: Vector2) -> void:
 		Pattern.CLAWS:
 			danger.fan(here,player,331.0,132.0,delay,25.0,"Клешни Лоцмана",caster)
 			if stage>=2:
-				danger.fan(here,here-dir,251.0,98.0,delay+0.69,20.0,"Обратный удар Лоцмана",caster)
+				danger.fan(here,here-dir,251.0,98.0,delay+Catalog.CLAW_RETURN,20.0,"Обратный удар Лоцмана",caster)
 		Pattern.TIDE:
 			swells += 1
 			var width: float = 91.0 if harbor_safety else 126.0
@@ -173,7 +177,7 @@ func _cast(player: Vector2) -> void:
 		Pattern.HAMMER:
 			for n: int in 2:
 				var p: Vector2 = player+side*(-68.0 if n==0 else 68.0)
-				danger.disk(p,144.0,delay+n*0.47,23.0,"Молот плавильщика",Danger.FIRE,0.0,caster)
+				danger.disk(p,144.0,delay+n*Catalog.HAMMER_RETURN,23.0,"Молот плавильщика",Danger.FIRE,0.0,caster)
 			if stage==3:
 				danger.ring(player,171.0,278.0,delay+1.06,18.0,"Трещина в форме",Danger.FIRE,caster)
 		Pattern.SMELT:
@@ -202,8 +206,8 @@ func _cast(player: Vector2) -> void:
 			danger.disk(player,103.0,delay+0.18*order,19.0,"Печать памяти",Danger.STARS,0.0,caster)
 		Pattern.ECLIPSE:
 			var safe: float = 171.0 if starlight else 139.0
-			danger.ring(here,safe,458.0,delay+0.31,26.0,"Затмение",Danger.STARS,caster)
-			danger.disk(here,safe-7.0,delay+0.31,0.0,"",Danger.LIGHT,0.0,caster)
+			danger.ring(here,safe,458.0,delay+Catalog.ECLIPSE_DELAY,26.0,"Затмение",Danger.STARS,caster)
+			danger.disk(here,safe-7.0,delay+Catalog.ECLIPSE_DELAY,0.0,"",Danger.LIGHT,0.0,caster)
 			if stage>=2:
 				danger.disk(here,180.0,delay+1.69,21.0,"Крах звезды",Danger.STARS,0.0,caster)
 
