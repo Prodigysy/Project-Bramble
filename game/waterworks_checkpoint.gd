@@ -5,6 +5,9 @@ const Heroes = preload("res://game/heroes.gd")
 const ClassBuild = preload("res://game/class_build.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 
+const WakeMap = preload("res://game/wake_map.gd")
+const WakeRelics = preload("res://game/wake_relics.gd")
+
 const VERSION: int = 1
 const FILE: String = "user://waterworks_checkpoint.cfg"
 
@@ -29,8 +32,13 @@ func read() -> bool:
 	if not raw is Dictionary:
 		return false
 	var snapshot: Dictionary = raw
-	if snapshot.get("chapter", "waterworks") not in ["waterworks", "cradle"]:
+	var chapter: Variant = snapshot.get("chapter", "waterworks")
+	if not chapter is String:
 		return false
+	if chapter not in ["waterworks", "cradle"]:
+		var index: int = WakeMap.CHAPTERS.find(chapter)
+		if index<0 or not WakeRelics.valid(snapshot.get("relics"),index):
+			return false
 	var hero_id: Variant = snapshot.get("hero")
 	var hp: Variant = snapshot.get("hp")
 	var maximum: Variant = snapshot.get("max_hp")
@@ -57,6 +65,10 @@ func caption() -> String:
 	if data.is_empty():
 		return ""
 	var kind: Heroes.Kind = data["hero"] as Heroes.Kind
+	var index: int = wake_region()
+	if index>=0:
+		var short_name: String = ["Гавань","Печи","Архив"][index]
+		return short_name+" · "+Heroes.profile(kind).name
 	return "Колыбель · " + Heroes.profile(kind).name if in_cradle() else "Продолжить · " + Heroes.profile(kind).name
 
 
@@ -64,7 +76,11 @@ func in_cradle() -> bool:
 	return data.get("chapter", "waterworks") == "cradle"
 
 
-func save(game: Combat, chapter: String = "waterworks") -> String:
+func wake_region() -> int:
+	return WakeMap.CHAPTERS.find(data.get("chapter","waterworks"))
+
+
+func save(game: Combat, chapter: String = "waterworks", relics: PackedInt32Array = PackedInt32Array()) -> String:
 	var branches: PackedInt32Array = PackedInt32Array()
 	var branch_ranks: PackedInt32Array = PackedInt32Array()
 	for branch: ClassBuild.Branch in game.class_build.selected:
@@ -78,6 +94,7 @@ func save(game: Combat, chapter: String = "waterworks") -> String:
 	var checkpoint_id: String = Crypto.new().generate_random_bytes(12).hex_encode()
 	var snapshot: Dictionary = {
 		"id": checkpoint_id, "chapter": chapter,
+		"relics": relics.duplicate(),
 		"roots": game.root_run.snapshot(),
 		"hero": game.hero,
 		"hp": game.hp,
@@ -115,7 +132,7 @@ func save(game: Combat, chapter: String = "waterworks") -> String:
 		result = DirAccess.rename_absolute(temporary, path)
 	if result != OK:
 		DirAccess.remove_absolute(temporary)
-		push_warning("Не удалось сохранить Водоводы: %s" % error_string(result))
+		push_warning("Не удалось сохранить забег · %s" % error_string(result))
 		return ""
 	data = snapshot
 	return checkpoint_id

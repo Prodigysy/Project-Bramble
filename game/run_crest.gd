@@ -49,8 +49,41 @@ func _draw_charge() -> void:
 		Thorns.Inlay.gem(ready_ring, hand, 2.8, 2.8, Thorns.IVORY)
 
 
+func _wreath(center: Vector2, side: float) -> void:
+	var crown: Color = Color("#a07647")
+	for sign_y: float in [-1.0, 1.0]:
+		var aim: Vector2 = Vector2(side, sign_y)
+		var arc: PackedVector2Array = []
+		for i: int in 21:
+			var u: float = float(i) / 20.0
+			arc.append(center + Vector2.from_angle(1.47 * u) * aim * (40.6 - 4.1 * u))
+		draw_polyline(arc, Color("#0e0a12df"), 3.2, true)
+		draw_polyline(arc, crown, 0.96, true)
+		for index: int in [0, 5, 11]:
+			var a: Vector2 = arc[index]
+			var tip: Vector2 = arc[index + 5] + a.direction_to(center) * -4.5
+			var spine: Vector2 = a.lerp(tip, 0.46)
+			var spread: Vector2 = center.direction_to(spine) * 1.66
+			draw_colored_polygon(PackedVector2Array([a, spine - spread, tip, spine + spread]), Color("#38222a"))
+			draw_colored_polygon(PackedVector2Array([a, spine + spread, tip]), crown)
+			draw_polyline(PackedVector2Array([a, spine - spread, tip]), Color("#efcb8d"), 0.85, true)
+		var cap: Vector2 = center + Vector2(0, sign_y * 36.0)
+		for sign_x: float in [-1.0, 1.0]:
+			var stem: Vector2 = Vector2(sign_x, sign_y)
+			draw_polyline(PackedVector2Array([cap, cap + Vector2(8, 1.75) * stem, cap + Vector2(16, -1.55) * stem]), crown, 1.14, true)
+	var jewel: Vector2 = center + Vector2.RIGHT * side * 40.8
+	Thorns.Inlay.gem(self, jewel, 5.2, 6.8, Color("#130c17"))
+	Thorns.Inlay.gem(self, jewel, 3.7, 5.1, Thorns.GOLD)
+	Thorns.Inlay.gem(self, jewel, 1.96, 3.0, Thorns.ROSE if center == FACE else Thorns.JADE)
+
+
 func _draw() -> void:
 	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(1280, 0), Vector2(1280, 112), Vector2(0, 112)]), PackedColorArray([TOP, TOP, CLEAR, CLEAR]))
+	for side: int in [-1, 1]:
+		var origin: float = 0.0 if side < 0 else 1280.0
+		var end: float = origin - side * 444.0
+		var base: Color = Color("#09060f70")
+		draw_polygon(PackedVector2Array([Vector2(origin, 0), Vector2(end, 0), Vector2(end, 93), Vector2(origin, 105)]), PackedColorArray([base, CLEAR, CLEAR, CLEAR]))
 	if warning_width > 0.0:
 		var half: float = warning_width * 0.5 + 18.0
 		draw_colored_polygon(Thorns.Inlay.path(Rect2(640.0 - half, 58, half * 2.0, 27), 8), Color("#300c18d6"))
@@ -62,13 +95,18 @@ func _draw() -> void:
 		Thorns.Inlay.sprig(self, origin, side, 62.0, Thorns.ROSE if urgent else Thorns.BRASS)
 		Thorns.Inlay.gem(self, origin, 3.0, 4.0, Thorns.ROSE if urgent else Thorns.GOLD)
 	for center: Vector2 in [FACE, LEVEL]:
-		draw_circle(center, 37, Color("#0c0a10e6"), true, -1.0, true)
+		_wreath(center, -1.0 if center == FACE else 1.0)
+		draw_circle(center, 37, Color("#0c0a10ee"), true, -1.0, true)
+		draw_arc(center, 36.7, -2.72, -0.42, 48, Color("#efcd8e"), 0.86, true)
+		draw_arc(center, 36.7, 0.46, 2.68, 48, Color("#785134"), 0.91, true)
 		draw_circle(center, 35, Color("#b58a54"), false, 1.15, true)
 		draw_circle(center, 32, Color("#5b3434") if center == FACE else Color("#375150"), false, 2.2, true)
 		for sign_y: float in [-1.0, 1.0]:
 			var point: Vector2 = center + Vector2.DOWN * 36.0 * sign_y
 			Thorns.Inlay.gem(self, point, 4.5, 5.2, Thorns.GOLD)
 			Thorns.Inlay.gem(self, point, 2.0, 2.5, Color("#4c171b") if center == FACE else Thorns.JADE)
+	for i: int in 6:
+		draw_circle(LEVEL, 29.0 - i * 4.0, Color("#235a5414"), true, -1.0, true)
 	if portrait != null:
 		var points: PackedVector2Array = []
 		var uv: PackedVector2Array = []

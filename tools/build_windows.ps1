@@ -53,7 +53,7 @@ try {
         }
     }
     $template = (Get-Item -LiteralPath $TemplatePath).FullName.Replace('\', '/')
-    foreach ($path in @('game', 'art\heroes', 'art\enemies', 'art\environment', 'art\audio', 'art\prototype', 'art\story', 'art\ui',
+    foreach ($path in @('game', 'art\heroes', 'art\enemies', 'art\environment', 'art\audio', 'art\prototype', 'art\story', 'art\ui', 'art\models\in-the-wake',
         'art\skill-icons-atlas.png', 'art\skill-icons-atlas.png.import',
         'art\concepts\refuge-dancer\poppy-blockout-v5.glb', 'art\concepts\refuge-dancer\amber-fan-fitting-v3.glb',
         'art\concepts\refuge-dancer\moon-bells-fitting-v3.glb')) {
@@ -107,6 +107,8 @@ Tab — переключить автоматическое и ручное пр
 1–5 — выбрать карту по номеру
 M или \ — открыть или закрыть карту
 F9 — из рощи сразу в Корневые водоводы. Переход в одну сторону без новой точки сохранения.
+F10 — из Рощи выбрать главу 4, 5 или 6 с готовым билдом 20-го уровня. Пробный забег не изменит сохранение, награды и историю.
+Для прохождения с сохранением после победы в Колыбели спуститесь к Соляной гавани.
 E — взаимодействие
 F3 — показать или скрыть статистику
 Esc — закрыть карту или меню, поставить игру на паузу

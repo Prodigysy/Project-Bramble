@@ -1,12 +1,12 @@
 @abstract
 extends Node3D
 
-enum Stage { GROVE, PORTAL, THRONE, WON, LOST, WATERWORKS, THRONE_EXIT, CRADLE }
+enum Stage { GROVE, PORTAL, THRONE, WON, LOST, WATERWORKS, THRONE_EXIT, CRADLE, WAKE }
 enum Foe { CRAWLER, SHOOTER, GOLEM, QUEEN, GUARDIAN, BARREL, ROOT, ROGACH, HEALER }
 enum QueenCast { NONE, OPENING, FAN, SUMMON, WITHERING }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, GLOSSARY_BUILD, SETTINGS, HISTORY, HISTORY_RESULT,
-	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE, REFUGE, BANISH, EPILOGUE,
+	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE, REFUGE, BANISH, EPILOGUE, EXPEDITION, WAKE_PATH, WAKE_RELIC,
 }
 
 const GroveMap = preload("res://game/grove_map.gd")
@@ -894,7 +894,7 @@ func _physics_process(delta: float) -> void:
 		_finish(true)
 	elif hp <= 0.0 or (stage == Stage.THRONE and throne_time >= BOSS_LIMIT):
 		_finish(false)
-	elif stage not in [Stage.WATERWORKS, Stage.CRADLE] and altar_done and not altar_reward_claimed:
+	elif stage not in [Stage.WATERWORKS, Stage.CRADLE, Stage.WAKE] and altar_done and not altar_reward_claimed:
 		_offer_altar_reward()
 	else:
 		_collect(delta)
@@ -3279,7 +3279,7 @@ func _update_combat_stats() -> void:
 
 func _level_limit() -> int:
 	match stage:
-		Stage.CRADLE:
+		Stage.CRADLE, Stage.WAKE:
 			return LEVEL_CAP
 		Stage.WATERWORKS:
 			return Growth.WATERWORKS_LIMIT
@@ -3620,7 +3620,7 @@ func _refresh_hud(snap: bool = false) -> void:
 		active_skill = ClassBuild.BRANCH_NAMES[Branch.STRIP]
 	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal(), dash_cooldown, snap, active_skill, combat_stats.dash)
 	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
-	if stage in [Stage.WATERWORKS, Stage.CRADLE]:
+	if stage in [Stage.WATERWORKS, Stage.CRADLE, Stage.WAKE]:
 		return
 	var notice: String = banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
 	if stage == Stage.THRONE:
@@ -3687,10 +3687,11 @@ func _finish(won: bool) -> void:
 	_complete_run(won, reason, "Фаза %d из 3" % phase if queen != null else "До босса не дошли")
 
 
-func _complete_run(won: bool, reason: String, reached: String) -> void:
+func _complete_run(won: bool, reason: String, reached: String, extra: String = "", practice: bool = false) -> void:
 	if menu == Menu.RESULT:
 		return
-	root_run.settle(root_profile, "finish")
+	if not practice:
+		root_run.settle(root_profile, "finish")
 	stage = Stage.WON if won else Stage.LOST
 	menu = Menu.RESULT
 	var record: RunHistory.Record = RunHistory.Record.new()
@@ -3704,13 +3705,16 @@ func _complete_run(won: bool, reason: String, reached: String) -> void:
 	record.elapsed = int(time + throne_time)
 	record.reached = reached
 	record.reward = root_run.banked
-	record.reward_pending = root_run.earned != root_run.banked
+	record.reward_pending = not practice and root_run.earned != root_run.banked
 	record.date = Time.get_datetime_string_from_system(false, true)
 	record.build = _class_build()
 	var equipped: String = run_skills.equipped_text()
 	record.build.append("Общие навыки · %s" % (equipped if not equipped.is_empty() else "Нет"))
+	if not extra.is_empty():
+		record.build.append(extra)
 	record.damage.assign(skill_damage)
-	run_history.add(record)
+	if not practice:
+		run_history.add(record)
 	_show_run_result(record)
 
 

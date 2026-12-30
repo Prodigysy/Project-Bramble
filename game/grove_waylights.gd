@@ -60,7 +60,6 @@ func _crossroads(center: Vector3) -> void:
 		form.blade(base, base + ray * 0.21, base + ray * 0.37, twig, Color("#ce9651"))
 		if i % 3 == 0:
 			glow_at(base, 0.41, FIRE, 0.232)
-	glow_at(center + Vector3.UP * 0.41, 1.38, FIRE, 0.18)
 	glade(center, Vector2(1.6, 1.6), FIRE, 21)
 	for spot: Vector2 in [Vector2(1137, 829), Vector2(1277, 687), Vector2(1363, 826), Vector2(1572, 737),
 			Vector2(1678, 663), Vector2(1812, 839), Vector2(1859, 690), Vector2(1011, 556)]:

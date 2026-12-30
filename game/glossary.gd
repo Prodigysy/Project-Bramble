@@ -1,5 +1,7 @@
 extends RefCounted
 
+const WakeCatalog = preload("res://game/wake_bestiary.gd")
+const WakeMap = preload("res://game/wake_map.gd")
 const Heroes = preload("res://game/heroes.gd")
 const RunSkills = preload("res://game/run_skills.gd")
 const SECTIONS: Array[String] = ["Персонажи", "Навыки", "Враги", "Боссы"]
@@ -18,6 +20,7 @@ class Entry:
 	var awakening: String = ""
 	var group: String
 	var portrait: Heroes.Profile
+	var visitor: int = -1
 	var foe_portrait: FoePortrait = FoePortrait.NONE
 
 	func _init(heading: String, body: String, tile: int = -1, category: String = "", hero: Heroes.Profile = null) -> void:
@@ -47,6 +50,12 @@ static func entries(section: int, queen_health: float) -> Array[Entry]:
 				_foe_entry(FoePortrait.BITER, "Зубок", "Колыбель семени. Раскрывает челюсти перед коротким броском. Шагни поперёк красной полосы, затем атакуй его сбоку."),
 				_foe_entry(FoePortrait.MOTH, "Пыльнокрыл", "Колыбель семени. Держится на расстоянии. Перед залпом поднимает крылья. Проскользни между тремя сгустками пыльцы. У венценосца их пять."),
 				_foe_entry(FoePortrait.GARDENER, "Садовник", "Колыбель семени. Поднимает когти и вызывает шипы под ногами. Уйди из круга, пока он заполняется. Венценосец бьёт повторно чуть дальше по той же линии."),
+				_visitor(WakeCatalog.Kind.LOUSE),
+				_visitor(WakeCatalog.Kind.NAUTILUS),
+				_visitor(WakeCatalog.Kind.BORER),
+				_visitor(WakeCatalog.Kind.RETORT),
+				_visitor(WakeCatalog.Kind.FOLIO),
+				_visitor(WakeCatalog.Kind.RAY),
 			]
 		_:
 			return [
@@ -55,7 +64,17 @@ static func entries(section: int, queen_health: float) -> Array[Entry]:
 				_foe_entry(FoePortrait.MATRIARCH, "Матриарх", "Гнездо в Водоводах. Твёрдые соты поглощают большую часть урона. Направь поток в гнездо и атакуй, пока вода держит соты открытыми."),
 				_foe_entry(FoePortrait.WARDEN, "Смотритель шлюзов", "Охраняет реактив Миры. При подъёме лопасти сместись на сухую дорожку. После сброса обойди Смотрителя и бей в спину. Северный шлюз ведёт в Колыбель."),
 				_foe_entry(FoePortrait.HEART, "Сердце Терновника", "Колыбель семени. Проследи золотую нить до питающего узла и разрушь его. Сердце откроется на 10 секунд. Если щит вернётся, ищи следующий узел.\nНа 68% здоровья Сердце призывает венценосцев и разливает яд. На 34% вырывает корни и бросается вдогонку. Уходи в сторону и остерегайся топота."),
+				_visitor(WakeCatalog.Kind.PILOT),
+				_visitor(WakeCatalog.Kind.FOUNDER),
+				_visitor(WakeCatalog.Kind.ARCHIVIST),
 			]
+
+
+static func _visitor(kind: WakeCatalog.Kind) -> Entry:
+	var where: String = WakeMap.TITLES[int(kind / 3.0)]
+	var entry: Entry = Entry.new(WakeCatalog.NAMES[kind],where+". "+WakeCatalog.DESCRIPTIONS[kind])
+	entry.visitor = kind
+	return entry
 
 
 static func _foe_entry(portrait: FoePortrait, heading: String, body: String) -> Entry:

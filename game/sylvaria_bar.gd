@@ -1,7 +1,7 @@
 extends RefCounted
 
 const WIDTH: float = 416.0
-const INK: Color = Color("#181322")
+const INK: Color = Color("#100e19")
 const GOLD: Color = Color("#e0ad65")
 const JADE: Color = Color("#69e4b7")
 
@@ -9,23 +9,44 @@ const JADE: Color = Color("#69e4b7")
 static func draw(canvas: Node2D, origin: Vector2, health: float, thresholds: Array[float], shield: float, heal: float, healers: int) -> void:
 	var center: Vector2 = origin + Vector2.DOWN * 5.0
 	var end: Vector2 = center + Vector2.RIGHT * WIDTH
-	var tint: Color = Color("#ce274e").lerp(JADE, heal)
+	var tint: Color = Color("#e5294c").lerp(JADE, clampf(heal, 0.0, 1.0))
 	if shield > 0.0:
 		tint = Color("#9760da")
-	var fill: float = WIDTH * clampf(health, 0.0, 1.0)
-	canvas.draw_rect(Rect2(origin - Vector2(2.0, 2.0), Vector2(WIDTH + 4.0, 14.0)), INK)
-	canvas.draw_rect(Rect2(origin - Vector2.ONE, Vector2(WIDTH + 2.0, 12.0)), GOLD, false, 1.0)
+	var inset: Vector2 = Vector2.RIGHT * 7.0
+	var left: Vector2 = origin + inset
+	var span: float = WIDTH - 14.0
+	var fill: float = span * clampf(health, 0.0, 1.0)
+	var frame: Rect2 = Rect2(origin - Vector2.DOWN * 2.5, Vector2(WIDTH, 15.0))
+	canvas.draw_rect(frame.grow(1.4), INK)
+	canvas.draw_rect(frame, Color("#af7544"), false, 1.0)
+	canvas.draw_line(frame.position, frame.position + Vector2.RIGHT * WIDTH, Color("#f6d69a"), 1.0, true)
+	canvas.draw_rect(Rect2(origin, Vector2(WIDTH, 10.0)), Color("#2a1e2b"))
 	if fill > 0.0:
-		canvas.draw_rect(Rect2(origin, Vector2(fill, 10.0)), tint.darkened(0.39))
-		canvas.draw_rect(Rect2(origin, Vector2(fill, 7.0)), tint)
-		canvas.draw_rect(Rect2(origin, Vector2(fill, 1.6)), tint.lightened(0.47))
-		canvas.draw_line(origin + Vector2(fill, 0.0), origin + Vector2(fill, 10.0), Color("#ffecd3"), 1.5)
+		fill = maxf(2.4, fill)
+		var cap: Vector2 = left + Vector2.RIGHT * fill
+		var lower: Vector2 = Vector2.DOWN * 10.0
+		var rim: PackedVector2Array = [left, cap, cap + lower, left + lower]
+		var dark: Color = tint.darkened(0.52)
+		canvas.draw_polygon(rim, PackedColorArray([tint, tint, dark, dark]))
+		canvas.draw_line(left + Vector2.DOWN * 1.3, cap + Vector2.DOWN * 1.3, tint.lightened(0.53), 1.0, true)
+		canvas.draw_line(left + Vector2.DOWN * 8.0, cap + Vector2.DOWN * 8.0, Color(tint, 0.57), 1.1, true)
+		if health < 1.0:
+			canvas.draw_line(cap, cap + lower, Color("#ffeac9"), 1.35, true)
 	for fraction: float in thresholds:
-		var mark: Vector2 = center.lerp(end, fraction)
-		canvas.draw_line(mark - Vector2.DOWN * 5.0, mark + Vector2.DOWN * 5.0, INK, 2.0)
-		_gem(canvas, mark, 4.5, GOLD if health > fraction else Color("#675670"))
-	_gem(canvas, center, 8.5, tint.lightened(0.24))
-	_gem(canvas, end, 8.5, tint.lightened(0.24))
+		var mark: Vector2 = center + inset + Vector2.RIGHT * span * fraction
+		var tone: Color = GOLD if health > fraction else Color("#675670")
+		canvas.draw_line(mark - Vector2.DOWN * 6.0, mark + Vector2.DOWN * 6.0, INK, 1.55)
+		for edge: int in [-1, 1]:
+			var point: Vector2 = mark + Vector2.DOWN * edge * 6.7
+			canvas.draw_colored_polygon(PackedVector2Array([point - Vector2.RIGHT * 3, point + Vector2.RIGHT * 3, point - Vector2.DOWN * edge * 4.0]), tone)
+	for side: int in [-1, 1]:
+		var pin: Vector2 = center if side < 0 else end
+		for edge: int in [-1, 1]:
+			var shoulder: Vector2 = pin + Vector2(-side * 7, edge * 7)
+			var crown: Vector2 = pin + Vector2(-side * 18, edge * 9)
+			canvas.draw_polyline(PackedVector2Array([pin, shoulder, crown]), INK, 3.4, true)
+			canvas.draw_polyline(PackedVector2Array([pin, shoulder, crown]), GOLD, 1.65, true)
+		_gem(canvas, pin, 9.7, tint)
 	if shield > 0.0:
 		var mid: Vector2 = center.lerp(end, 0.5) + Vector2.DOWN * 10.0
 		var half: Vector2 = Vector2.RIGHT * WIDTH * 0.5 * shield
@@ -38,8 +59,15 @@ static func draw(canvas: Node2D, origin: Vector2, health: float, thresholds: Arr
 
 
 static func _gem(canvas: Node2D, point: Vector2, size: float, tint: Color) -> void:
-	var shape: PackedVector2Array = PackedVector2Array([point + Vector2.LEFT * size, point + Vector2.UP * size, point + Vector2.RIGHT * size, point + Vector2.DOWN * size])
-	canvas.draw_colored_polygon(shape, INK)
-	shape.append(shape[0])
-	canvas.draw_polyline(shape, GOLD, 1.3, true)
-	canvas.draw_circle(point, size * 0.43, tint, true, -1.0, true)
+	var rim: PackedVector2Array = []
+	for i: int in 8:
+		rim.append(point + Vector2.from_angle(PI * i * 0.25) * Vector2(0.82, 1.0) * size)
+	canvas.draw_colored_polygon(rim, INK)
+	rim.append(rim[0])
+	canvas.draw_polyline(rim, GOLD, 1.1, true)
+	var focus: Vector2 = point + Vector2(-0.15, -0.12) * size
+	for i: int in 4:
+		var a: Vector2 = point.lerp(rim[2 * i], 0.75)
+		var b: Vector2 = point.lerp(rim[2 * i + 2], 0.75)
+		var color: Color = tint.darkened(0.48 - 0.16 * i) if i < 3 else tint.lightened(0.41)
+		canvas.draw_colored_polygon(PackedVector2Array([focus, a, b]), color)

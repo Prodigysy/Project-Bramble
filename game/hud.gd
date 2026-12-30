@@ -4,6 +4,7 @@ signal choice_selected(index: int)
 signal audio_level_changed(channel: int, volume: float)
 
 const Heroes = preload("res://game/heroes.gd")
+const WakeRelics = preload("res://game/wake_relics.gd")
 const Thorns = preload("res://game/thorn_ui.gd")
 const RecordBook = preload("res://game/run_ledger.gd")
 const Finish = Thorns.Finish
@@ -75,6 +76,7 @@ var level_text := Label.new()
 var skill_text := Label.new()
 var map_hint: Label = Label.new()
 var waterworks_button: Button = Button.new()
+var expedition_button: Button = Button.new()
 var waterworks_available: bool = false
 var aim_text: Label = Label.new()
 var build_panel: BuildSummary = BuildSummary.new()
@@ -118,7 +120,7 @@ func _ready() -> void:
 	status.add_child(crest)
 	_place_label(hero_name, Rect2(105, 5, 147, 30), 23, PAPER)
 	_place_label(health_text, Rect2(237, 9, 124, 26), 16, Color("#ff97a8"), HORIZONTAL_ALIGNMENT_RIGHT)
-	_place_meter(health_bar, Vector2(102, 39), HEALTH)
+	_place_meter(health_bar, Vector2(95, 32), HEALTH)
 	_place_label(skill_text, Rect2(105, 57, 300, 24), 15, GOLD)
 	_place_label(objective_text, Rect2(366, 3, 548, 25), 18, Thorns.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_place_label(time_text, Rect2(515, 24, 250, 36), 27, Thorns.IVORY, HORIZONTAL_ALIGNMENT_CENTER)
@@ -126,7 +128,7 @@ func _ready() -> void:
 	_place_label(level_text, Rect2(919, 5, 118, 30), 22, Thorns.IVORY)
 	level_text.text = "Опыт"
 	_place_label(xp_text, Rect2(1037, 9, 138, 26), 16, EXPERIENCE, HORIZONTAL_ALIGNMENT_RIGHT)
-	_place_meter(xp_bar, Vector2(918, 39), EXPERIENCE)
+	_place_meter(xp_bar, Vector2(917, 32), EXPERIENCE)
 	_place_label(aim_text, Rect2(948, 57, 227, 24), 15, Thorns.PALE, HORIZONTAL_ALIGNMENT_RIGHT)
 	for heading: Label in [hero_name, objective_text, level_text]:
 		heading.add_theme_font_override("font", Thorns.display_font())
@@ -203,14 +205,19 @@ func _setup_run_panels() -> void:
 	waterworks_button.text = "В Водоводы   [F9]"
 	waterworks_button.tooltip_text = "Переход без сохранения. Герой и навыки останутся.\nВернуться в рощу в этом забеге нельзя."
 	waterworks_button.position = Vector2(24, 625)
-	waterworks_button.size = Vector2(204, 46)
-	waterworks_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	waterworks_button.focus_mode = Control.FOCUS_NONE
-	Thorns.dress(waterworks_button, Finish.ACTION, Thorns.JADE)
-	waterworks_button.add_theme_font_size_override("font_size", 17)
-	waterworks_button.add_theme_color_override("font_color", Thorns.JADE)
-	waterworks_button.hide()
-	status.add_child(waterworks_button)
+	expedition_button.text = "Главы 4–6   [F10]"
+	expedition_button.tooltip_text = "Переход в выбранную главу с готовым билдом 20-го уровня.\nПробный переход не меняет сохранение."
+	expedition_button.position = Vector2(24, 570)
+	for travel: Button in [waterworks_button, expedition_button]:
+		travel.size = Vector2(204, 46)
+		travel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		travel.focus_mode = Control.FOCUS_NONE
+		var tint: Color = Thorns.JADE if travel == waterworks_button else GOLD
+		Thorns.dress(travel, Finish.ACTION, tint)
+		travel.add_theme_font_size_override("font_size", 17)
+		travel.add_theme_color_override("font_color", tint)
+		travel.hide()
+		status.add_child(travel)
 
 	build_panel.position = Vector2(1030.0, 550.0)
 	status.add_child(build_panel)
@@ -241,10 +248,11 @@ func set_waterworks_available(available: bool) -> void:
 
 func _update_map_controls() -> void:
 	waterworks_button.visible = waterworks_available and map_overlay.visible
+	expedition_button.visible = waterworks_button.visible and expedition_button.pressed.has_connections()
 	if map_overlay.visible:
 		map_hint.text = "Закрыть  [M]  ·  [Esc]"
 	elif waterworks_available:
-		map_hint.text = "Карта [M]  ·  Водоводы [F9]"
+		map_hint.text = "Карта и переходы  [M]"
 	else:
 		map_hint.text = "Карта  [M]"
 
@@ -611,6 +619,10 @@ func _add_detail_card(entry: Glossary.Entry, hero_action: int) -> Button:
 	if entry.portrait != null:
 		texture = _hero_portrait(entry.portrait, true)
 		icon_size = 116.0
+	elif entry.visitor >= 0:
+		var kind: Glossary.WakeCatalog.Kind = entry.visitor as Glossary.WakeCatalog.Kind
+		texture = Glossary.WakeCatalog.portrait(kind)
+		icon_size = 114.0 if Glossary.WakeCatalog.is_chief(kind) else 98.0
 	elif entry.foe_portrait != Glossary.FoePortrait.NONE:
 		texture = _foe_portrait(entry.foe_portrait)
 		icon_size = 104.0 if entry.foe_portrait in [Glossary.FoePortrait.GOLEM, Glossary.FoePortrait.SYLVARIA, Glossary.FoePortrait.MATRIARCH, Glossary.FoePortrait.WARDEN, Glossary.FoePortrait.HEART] else 86.0
@@ -824,7 +836,7 @@ func show_history(runs: Array[RunHistory.Record]) -> void:
 
 
 func show_epilogue() -> void:
-	_page("Последняя нить", "Колыбель семени   ·   Эпилог")
+	_page("Последняя нить", "Колыбель семени   ·   Конец третьей главы")
 	var panel: PanelContainer = Thorns.panel(Vector2(704, 236), Vector2(32, 24))
 	sheet.add_child(panel)
 	var narrative: VBoxContainer = Thorns.column(panel, 13)
@@ -837,9 +849,98 @@ func show_epilogue() -> void:
 	offer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var choices: HBoxContainer = Thorns.row(sheet, 16)
 	choices.alignment = BoxContainer.ALIGNMENT_CENTER
-	_action(choices, 0, "Принять командование", 336, true, 58)
+	_action(sheet, 2, "Продолжить в Соляной гавани", 445, true, 58)
+	Thorns.label(sheet, "Или завершить забег сейчас", 18, Thorns.PALE, false, true)
+	_action(choices, 0, "Принять командование", 336, false, 58)
 	_action(choices, 1, "Отказаться от власти", 336, false, 58)
+	sheet.move_child(choices, -1)
 	_open_options()
+
+
+func show_expedition() -> void:
+	_page("За Колыбелью", "Пробный переход   ·   Герой 20-го уровня с готовым билдом", true)
+	var row: HBoxContainer = Thorns.row(sheet, 18)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var clues: Array[String] = [
+		"Поверни маяк, растопи соль и доберись до Лоцмана.",
+		"Выбери жёлоб, отлей линзу и пройди через литейный зал.",
+		"Сверь атлас с небесной сферой и найди причал под архивом.",
+	]
+	for i: int in 3:
+		var frame: PanelContainer = Thorns.panel(Vector2(312, 352), Vector2(18, 14))
+		row.add_child(frame)
+		var stack: VBoxContainer = Thorns.column(frame, 7)
+		stack.alignment = BoxContainer.ALIGNMENT_CENTER
+		var art: TextureRect = TextureRect.new()
+		art.texture = Glossary.WakeCatalog.portrait((i*3+2) as Glossary.WakeCatalog.Kind)
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.custom_minimum_size = Vector2(252, 142)
+		stack.add_child(art)
+		Thorns.label(stack, "Глава %d" % (i+4), 16, Glossary.WakeMap.TINT[i], true, true)
+		Thorns.label(stack, Glossary.WakeMap.TITLES[i], 24, Thorns.IVORY, true, true)
+		var hint: Label = Thorns.label(stack, clues[i], 18, Thorns.PALE, false, true)
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.custom_minimum_size.y = 63
+		_action(stack, i, "%d    Перейти" % (i+1), 227)
+	Thorns.label(sheet, "Текущий забег в Роще завершится. Пробный переход не меняет сохранение, награды и историю.", 17, Thorns.PALE, false, true)
+	_action(sheet, 3, "Остаться в Роще", 268, false, 46)
+	_open_options()
+
+
+func show_harbor_path() -> void:
+	_page("Лестница отлива", "Глава 4   ·   Соляная гавань")
+	var panel: PanelContainer = Thorns.panel(Vector2(739, 213), Vector2(34, 24))
+	sheet.add_child(panel)
+	var narrative: VBoxContainer = Thorns.column(panel, 12)
+	narrative.alignment = BoxContainer.ALIGNMENT_CENTER
+	Thorns.label(narrative, "Шадоу ждёт ответа", 25, Thorns.GOLD, true, true)
+	var text: Label = Thorns.label(narrative, "Под корнями показалась лестница. Снизу пахнет солью. Над чёрной водой раз в несколько секунд вспыхивает янтарный свет.", 21, Thorns.IVORY, false, true)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	Thorns.rule(narrative)
+	Thorns.label(narrative, "Оба ответа ведут к маяку. Навыки и добыча останутся с тобой.", 18, Thorns.JADE, false, true)
+	var choices: HBoxContainer = Thorns.row(sheet, 16)
+	choices.alignment = BoxContainer.ALIGNMENT_CENTER
+	_action(choices, 0, "Возглавить отряд", 346, true, 57)
+	_action(choices, 1, "Продолжить в одиночку", 346, false, 57)
+	_action(sheet, 2, "Вернуться", 223, false, 45)
+	_open_options()
+
+
+func show_wake_choice(region: int, rotation: bool) -> void:
+	var hint: String = "Выбери путь. У сферы можно открыть и второй мост." if rotation else "Реликвия останется с тобой до конца забега."
+	_page("Поворот сферы" if rotation else "Реликвия отлива", Glossary.WakeMap.TITLES[region]+"   ·   "+hint)
+	var row: HBoxContainer = Thorns.row(sheet, 18)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	for i: int in 2:
+		var title_text: String = WakeRelics.TITLES[region*2+i]
+		var copy: String = WakeRelics.EFFECTS[region*2+i]
+		if rotation:
+			title_text = "К балкону" if i==0 else "В галереи"
+			copy = "Короткий путь к купели. Лунная вода лечит и расширяет укрытие при затмении." if i==0 else "Сундук в северном крыле и Большой каталог. Сверь записи, чтобы унять эхо."
+		var panel: PanelContainer = Thorns.panel(Vector2(376, 226), Vector2(23, 18))
+		row.add_child(panel)
+		var stack: VBoxContainer = Thorns.column(panel, 12)
+		stack.alignment = BoxContainer.ALIGNMENT_CENTER
+		Thorns.label(stack, title_text, 26, Thorns.GOLD if i==0 else Thorns.JADE, true, true)
+		Thorns.rule(stack)
+		var body: Label = Thorns.label(stack, copy, 20, Thorns.IVORY, false, true)
+		body.custom_minimum_size.y = 89
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_action(stack, i, "%d    Выбрать" % (i+1), 254, i==0, 54)
+	_open_options()
+
+
+func show_wake_loadout(loadout: WakeRelics) -> void:
+	if loadout.gifts.is_empty():
+		return
+	Thorns.rule(sheet)
+	var row: HBoxContainer = Thorns.row(sheet, 12)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	for i: int in loadout.gifts:
+		var gem: Label = Thorns.label(row, WakeRelics.TITLES[i], 18, Thorns.JADE, true, true)
+		gem.tooltip_text = WakeRelics.EFFECTS[i]
+		gem.mouse_filter = Control.MOUSE_FILTER_STOP
 
 
 func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
@@ -1033,6 +1134,9 @@ func show_settings(window_mode: String, aim_mode: String, levels: PackedFloat32A
 	if waterworks_button.pressed.has_connections():
 		names.insert(4, "Роща → Водоводы")
 		shortcuts.insert(4, "F9")
+	if expedition_button.pressed.has_connections():
+		names.insert(5, "Роща → главы 4–6")
+		shortcuts.insert(5, "F10")
 	for index: int in names.size():
 		var key: HBoxContainer = Thorns.row(keys, 16)
 		key.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1103,9 +1207,9 @@ func _place_label(label: Label, area: Rect2, font_size: int, color: Color, align
 
 func _place_meter(meter: Meter, origin: Vector2, color: Color) -> void:
 	meter.experience = color == EXPERIENCE
-	meter.tint = Color("#38dfca") if meter.experience else Color("#f2385c")
-	meter.position = origin - Vector2(0, 4)
-	meter.size = Vector2(260, 21)
+	meter.tint = Color("#35cfae") if meter.experience else Color("#dc2746")
+	meter.position = origin
+	meter.size = Vector2(268, 28)
 	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status.add_child(meter)
 

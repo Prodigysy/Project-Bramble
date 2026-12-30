@@ -9,6 +9,8 @@ var altar_lights: Array[StandardMaterial3D] = []
 var garden_lights: Array[StandardMaterial3D] = []
 var liquid: MeshInstance3D
 var liquid_surface: ShaderMaterial
+var amber_light: OmniLight3D
+var flow_time: float = 0.0
 var last_altar: Vector2 = Vector2(-1, -1)
 var last_garden: Vector2 = Vector2(-1, -1)
 var garden_cleared: bool = false
@@ -27,7 +29,7 @@ func setup(ring: Node3D, bowl: Node3D, caps: Array[MeshInstance3D], garden_cente
 		liquid = MeshInstance3D.new()
 		var pool: CylinderMesh = CylinderMesh.new()
 		pool.height = 0.012
-		pool.radial_segments = 48
+		pool.radial_segments = 96
 		pool.top_radius = 1.0
 		pool.bottom_radius = 1.0
 		liquid.mesh = pool
@@ -37,6 +39,13 @@ func setup(ring: Node3D, bowl: Node3D, caps: Array[MeshInstance3D], garden_cente
 		liquid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		bowl.add_child(liquid)
 		liquid.hide()
+		amber_light = OmniLight3D.new()
+		amber_light.light_color = Color("#ff9c49")
+		amber_light.omni_range = 1.46
+		amber_light.omni_attenuation = 0.76
+		amber_light.light_specular = 0.36
+		amber_light.hide()
+		bowl.add_child(amber_light)
 	garden_lights = _make_lights(caps, garden_center, Color.TRANSPARENT, SPORE_COLOR)
 	_setup_garden_bloom(caps, garden_center)
 
@@ -118,6 +127,9 @@ func _clockwise_angle(mesh: MeshInstance3D, center: Vector3) -> float:
 
 func sync(altar_progress: float, altar_active: bool, garden_progress: float, garden_remaining: int, delta: float) -> void:
 	_sync_garden(garden_progress, garden_remaining, delta)
+	if liquid != null and altar_progress > 0.002 and delta > 0.0:
+		flow_time += delta
+		liquid_surface.set_shader_parameter("flow_time", flow_time)
 	var altar_state: Vector2 = Vector2(altar_progress, float(altar_active))
 	if altar_state == last_altar:
 		return
@@ -126,11 +138,14 @@ func sync(altar_progress: float, altar_active: bool, garden_progress: float, gar
 	if liquid == null:
 		return
 	liquid.visible = altar_progress > 0.002
+	amber_light.visible = liquid.visible
 	if liquid.visible:
 		var radius: float = lerpf(0.35, 0.617, altar_progress)
 		liquid.position.y = lerpf(0.302, 0.443, altar_progress)
 		liquid.scale = Vector3(radius, 1.0, radius)
 		liquid_surface.set_shader_parameter("charge", altar_progress)
+		amber_light.position.y = liquid.position.y + 0.26
+		amber_light.light_energy = smoothstep(0.0, 0.24, altar_progress) * (0.21 + 0.46 * altar_progress)
 
 
 func _sync_garden(progress: float, remaining: int, delta: float) -> void:
