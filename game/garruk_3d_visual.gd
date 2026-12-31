@@ -172,13 +172,13 @@ func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool, pace: 
 	if animator == null or death_started:
 		return
 	if warrior_model != null:
-		moving_rate = clampf(pace * 1.19, 0.62, 1.55)
+		moving_rate = clampf(pace * 1.34, 0.67, 1.61)
 		motion.moving = moving
 		motion.rate = moving_rate
 		if not fallen and ramming and animator.has_animation(WARRIOR_RAM):
 			_play(WARRIOR_RAM, 0.26, 0.055)
 		elif not fallen and swinging and animator.has_animation(WARRIOR_SWING):
-			_play(WARRIOR_SWING, 0.38, 0.048, swing_started)
+			_play(WARRIOR_SWING, 0.38, 0.067, swing_started)
 		elif clip not in [WARRIOR_SWING, WARRIOR_RAM] or not animator.is_playing():
 			_play(WARRIOR_RUN if moving and not fallen else warrior_idle, 0.0, 0.16)
 		set_animating(animating)

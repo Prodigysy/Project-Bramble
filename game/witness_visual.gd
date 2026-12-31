@@ -137,7 +137,7 @@ func sync_pose(moving: bool, attack: int, winding: bool, dash: bool, ready: bool
 	if fallen:
 		return
 	motion.moving = moving
-	motion.rate = clampf(pace * (1.36 if kind == Heroes.Kind.ASSASSIN else 1.18), 0.72, 1.49)
+	motion.rate = clampf(pace * (1.39 if kind == Heroes.Kind.ASSASSIN else 1.22), 0.72, 1.64)
 	var strike: bool = attack != serial and winding
 	serial = attack
 	if not recall:
@@ -146,7 +146,7 @@ func sync_pose(moving: bool, attack: int, winding: bool, dash: bool, ready: bool
 		_play(&"Dash", 0.046, not dashing)
 		animator.speed_scale = 1.34
 	elif strike:
-		_play(&"Strike" if attack % 2 == 1 else &"Return", 0.046, true)
+		_play(&"Strike" if attack % 2 == 1 else &"Return", 0.072, true)
 		animator.speed_scale = 5.0 / 3.0 if charged else 1.0
 	elif recall and not calling and not winding and (current not in [&"Strike", &"Return"] or not animator.is_playing()):
 		calling = true

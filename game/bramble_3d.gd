@@ -22,8 +22,7 @@ const LevelResolution = preload("res://game/level_resolution.gd")
 const CAMERA_PITCH_DEGREES: float = 50.0
 const THRONE_CAMERA_PITCH_DEGREES: float = 44.0
 const CAMERA_DISTANCE: float = 21.63
-const GARRUK_HALF_TURN_TIME: float = 0.25
-const GARRUK_TURN_SPEED: float = PI / GARRUK_HALF_TURN_TIME
+const Steering = preload("res://game/hero_steering.gd")
 const THRONE_CAMERA_LEAD: float = 36.0
 const THRONE_INTRO_CAMERA_LEAD: float = 272.0
 const THRONE_PORTAL_FADE: float = 1.05
@@ -107,7 +106,7 @@ var actor: Node3D = Node3D.new()
 var wayfarer: Node3D
 var placeholder_actor: Node3D = Node3D.new()
 var garruk_actor: Garruk3DVisual = Garruk3DVisual.new()
-var garruk_slash_turn_left: float = 0.0
+var steering: Steering = Steering.new()
 var female_actors: Dictionary[Heroes.Kind, QuaterniusHeroVisual] = {}
 var witness_actor: WitnessVisual
 var lynx: WitnessVisual
@@ -139,8 +138,6 @@ var actor_body: MeshInstance3D
 var resolution: LevelResolution = LevelResolution.new()
 var metrics_enabled: bool = false
 var metrics_left: float = 0.0
-var ranged_visual_aim: Vector2 = Vector2.RIGHT
-var ranged_visual_turn_left: float = 0.0
 
 
 func _ready() -> void:
@@ -1344,17 +1341,8 @@ func _sync_actor(delta: float) -> void:
 	if visual_serial != primary_serial:
 		ranged_attack_started = not using_garruk and primary_windup > 0.0
 		visual_serial = primary_serial
-	var smooth_turn: bool = delta > 0.0 and displacement.length_squared() < 1.0
+	actor.rotation.y = steering.advance(self, actor.rotation.y, displacement, delta)
 	var pace: float = displacement.length() / (delta * hero_data.speed * WORLD_SCALE) if moving and delta > 0.0 else 1.0
-	ranged_visual_turn_left = maxf(0.0, ranged_visual_turn_left - delta)
-	if ranged_attack_started:
-		ranged_visual_aim = aim
-		ranged_visual_turn_left = 0.23 if hero == Heroes.Kind.MIRA else 0.17
-		if using_witness:
-			ranged_visual_turn_left = _release_time() + 0.13
-	garruk_slash_turn_left = maxf(0.0, garruk_slash_turn_left - delta)
-	if using_garruk and slash_time > 0.0:
-		garruk_slash_turn_left = slash_time + maxf(0.0, GARRUK_HALF_TURN_TIME - SLASH_DURATION)
 	var female_model: QuaterniusHeroVisual
 	if using_witness:
 		_sync_witness(delta, moving, pace)
@@ -1369,28 +1357,16 @@ func _sync_actor(delta: float) -> void:
 	for visual: QuaterniusHeroVisual in female_actors.values():
 		if visual != null:
 			visual.visible = visual == female_model
-	var facing: Vector2 = aim
-	if dash_time > 0.0:
-		facing = dash_direction
-		if hero == Heroes.Kind.LON and witness.quarry != null:
-			facing = player.direction_to(witness.quarry.pos)
-	elif primary_windup > 0.0:
-		facing = aim
-		ranged_visual_aim = aim
-	elif using_garruk and garruk_slash_turn_left > 0.0:
-		facing = slash_aim
-	elif not using_garruk and ranged_visual_turn_left > 0.0:
-		facing = ranged_visual_aim
-	elif moving:
-		facing = Vector2(displacement.x, displacement.z)
 	if using_garruk:
 		if garruk_actor.motion != null:
+			garruk_actor.motion.steering = steering
 			garruk_actor.motion.technique = class_build.active_rank(Branch.HOOK) > 0
 			garruk_actor.motion.guard = class_effects.charge / _stance_threshold()
 			garruk_actor.motion.accent = class_build.active_rank(Branch.RIFT) > 0
 		garruk_actor.sync_pose(moving, primary_windup > 0.0 or slash_time > 0.0, dash_time > 0.0, stage == Stage.LOST, pace, swing_started)
 	elif female_model != null:
 		if female_model.motion != null:
+			female_model.motion.steering = steering
 			female_model.motion.technique = class_build.active_rank(Branch.FEATHER) > 0 if hero == Heroes.Kind.VESPER else class_build.active_rank(Branch.RETORT) > 0
 			female_model.motion.accent = primary_serial % 2 == 1
 		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST, pace)
@@ -1398,14 +1374,6 @@ func _sync_actor(delta: float) -> void:
 			female_model.motion.sync_trigger(primary_windup > 0.0)
 	elif not using_witness:
 		actor_body.material_override = world.material_for(Color("#fff5d9") if invulnerable > 0.0 else hero_data.color)
-	var target_yaw: float = atan2(-facing.x, -facing.y)
-	if smooth_turn and dash_time <= 0.0:
-		var turn_speed: float = GARRUK_TURN_SPEED if using_garruk else 18.0
-		if slash_time > 0.0 or ranged_visual_turn_left > 0.0:
-			turn_speed = 32.0
-		actor.rotation.y = rotate_toward(actor.rotation.y, target_yaw, turn_speed * delta)
-	else:
-		actor.rotation.y = target_yaw
 	ranged_attack_started = false
 
 
@@ -1417,6 +1385,8 @@ func _sync_witness(delta: float, moving: bool, pace: float) -> void:
 		witness_actor = WitnessVisual.new()
 		actor.add_child(witness_actor)
 		witness_actor.setup(hero)
+	if witness_actor.motion != null:
+		witness_actor.motion.steering = steering
 	witness_actor.sync_pose(moving, primary_serial, primary_windup > 0.0, dash_time > 0.0, witness.rage >= 4 or witness.charged > 0, witness.charged > 0, pace, witness.recall_left > 0.0)
 	if hero == Heroes.Kind.LON:
 		if lynx == null:

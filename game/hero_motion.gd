@@ -1,9 +1,13 @@
 extends SkeletonModifier3D
 
+const Footwork = preload("res://game/hero_footwork.gd")
+const Steering = preload("res://game/hero_steering.gd")
 const Heroes = preload("res://game/heroes.gd")
 const Crescent = preload("res://game/garruk_crescent.gd")
 const Bracer = preload("res://game/vesper_bracer.gd")
 const LOWER_BODY: Array[String] = ["Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"]
+var feet: Footwork = Footwork.new()
+var steering: Steering
 var hero: Heroes.Kind
 var animator: AnimationPlayer
 var run: Animation
@@ -30,6 +34,9 @@ var shot_time: float = 1.0
 var ready_pose: float = 0.0
 var spectral: bool = false
 var motion_frame: int = -1
+var leaping: bool = false
+var flight: float = 0.0
+var landing: float = 0.0
 var drawing_bolt: bool = false
 var rest_time: float = 0.0
 var rest_weight: float = 0.0
@@ -43,6 +50,7 @@ func bind(model: Node3D, player: AnimationPlayer, kind: Heroes.Kind, jog: String
 	var rig: Skeleton3D = skeletons[0] as Skeleton3D
 	animator = player
 	hero = kind
+	feet.bind(rig, kind)
 	run_name = jog
 	attack_name = strike
 	dash_name = dash
@@ -79,15 +87,12 @@ func bind(model: Node3D, player: AnimationPlayer, kind: Heroes.Kind, jog: String
 
 func _process_modification() -> void:
 	var rig: Skeleton3D = get_skeleton()
-	if not rig.is_visible_in_tree() or not animator.is_playing():
+	if not rig.is_visible_in_tree() or animator.assigned_animation.is_empty():
 		return
-	var dt: float = minf(0.05, get_process_delta_time()) if animator.speed_scale > 0.0 else 0.0
-	if hero == Heroes.Kind.VESPER:
-		var frame: int = Engine.get_process_frames()
-		if motion_frame == frame:
-			dt = 0.0
-		motion_frame = frame
-	var clip: StringName = animator.current_animation
+	var frame: int = Engine.get_process_frames()
+	var dt: float = minf(0.05, get_process_delta_time()) if motion_frame != frame and animator.can_process() and animator.speed_scale > 0.0 else 0.0
+	motion_frame = frame
+	var clip: StringName = animator.assigned_animation
 	var time: float = animator.current_animation_position
 	var t: float = clampf(time / animator.current_animation_length, 0.0, 1.0)
 	var striking: bool = clip == attack_name or (hero >= Heroes.Kind.LON and clip == &"Return")
@@ -105,13 +110,24 @@ func _process_modification() -> void:
 		blend_out = 0.0
 	if stride * blend_out > 0.0:
 		_layer_stride(rig, stride * blend_out)
+	if steering != null and not spectral and not clip.to_lower().contains("death") and clip != &"Fall":
+		var rush: bool = clip == dash_name or leaping
+		var transfer: Vector3 = _transfer(clip, t, striking) if not rush else Vector3.ZERO
+		feet.apply(rig, steering, stride, dt, rush, transfer)
+		var upper: float = rad_to_deg(steering.look) * (0.52 if not rush else 0.14)
+		var roll: float = feet.lean * (4.7 if hero == Heroes.Kind.GARRUK else 6.9)
+		var lean: float = (steering.speed - stride) * 9.0
+		_twist(rig, "Spine01", Vector3(lean, upper - rad_to_deg(feet.twist), -roll))
+		_twist(rig, "Head", Vector3(-lean * 0.74, upper * 0.52, roll * 0.69))
+		if hero == Heroes.Kind.MIRA:
+			_leap(rig, dt)
 	if hero != Heroes.Kind.VESPER and (clip == &"Idle" or clip == &"Ready"):
 		var breath: float = sin(t * TAU)
 		_twist(rig, "Spine01", Vector3(-1.3 * breath, 1.65 * cos(t * TAU), 0.0))
 		_twist(rig, "Head", Vector3(1.0 * breath, -1.15 * cos(t * TAU), 0.5 * breath))
 	if clip == run_name:
 		var cycle: float = time * TAU / run.length
-		var steps: float = 3.0 if hero == Heroes.Kind.MIRA else 1.0
+		var steps: float = 2.0 if hero == Heroes.Kind.MIRA else 1.0
 		var sway: float = sin(cycle * steps - 0.42) * stride
 		var lift: float = cos(2.0 * cycle * steps - 0.45) * stride
 		_twist(rig, "Spine01", Vector3(1.7 * lift, 2.8 * sway, 2.2 * sway))
@@ -138,6 +154,7 @@ func _process_modification() -> void:
 		var pull: float = sin(PI * smoothstep(0.0, 0.32, t))
 		var follow: float = sin(PI * smoothstep(0.16, 0.81, t))
 		if hero == Heroes.Kind.MIRA:
+			pull *= smoothstep(0.074, 0.219, t)
 			var high: float = 1.0 if technique else (0.44 if accent else 0.0)
 			_twist(rig, "Spine01", Vector3((-5.0 - 4.0 * high) * pull + 10.0 * follow, -14.0 * pull + 18.0 * follow, 6.0 * pull - 3.0 * follow))
 			_twist(rig, "Head", Vector3(3.0 * pull - 5.0 * follow, 7.0 * pull - 9.0 * follow, 0.0))
@@ -179,6 +196,56 @@ func _support(rig: Skeleton3D, side: String, grip: Vector3, pole: Vector3, amoun
 	var first: Vector3 = axis * along + outward * sqrt(maxf(0.0, upper * upper - along * along))
 	_guide(rig, arm, elbow, first, amount)
 	_guide(rig, elbow, hand, axis * reach - first, amount)
+
+
+func _transfer(clip: StringName, t: float, striking: bool) -> Vector3:
+	if hero == Heroes.Kind.VESPER:
+		var steady: float = 1.0 - smoothstep(0.19, 0.38, shot_time)
+		var recoil: float = sin(PI * smoothstep(0.082, 0.237, shot_time))
+		return Vector3(0.018, -0.024, 0.027) * steady - Vector3(0.033, 0.009, 0.059) * recoil
+	if not striking:
+		return Vector3.ZERO
+	var contact: float = 0.29 if hero == Heroes.Kind.GARRUK else 0.39
+	var wind: float = sin(PI * smoothstep(0.0, contact, t))
+	var follow: float = sin(PI * smoothstep(contact * 0.48, 0.85, t))
+	match hero:
+		Heroes.Kind.GARRUK:
+			return Vector3(-0.045, -0.045, -0.072) * wind + Vector3(0.059, -0.067, 0.093) * follow
+		Heroes.Kind.MIRA:
+			return Vector3(-0.043, -0.026, -0.057) * wind + Vector3(0.037, -0.044, 0.072) * follow
+		Heroes.Kind.LON:
+			return Vector3(0.0, -0.015, 0.022) * follow
+		Heroes.Kind.SWORDSMAN:
+			return Vector3(0.0, -0.032, 0.026) * follow
+		_:
+			var side: float = 1.0 if clip == attack_name else -1.0
+			return Vector3(0.025 * side, -0.045, 0.036) * follow
+
+
+func _leap(rig: Skeleton3D, dt: float) -> void:
+	if steering.reset:
+		flight = 0.0
+		landing = 0.0
+	if not leaping and landing == 0.0:
+		return
+	if leaping:
+		flight = minf(1.0, flight + dt * 5.0)
+		landing = move_toward(landing, 1.0, dt * 12.0)
+	else:
+		flight = minf(1.0, flight + dt * 8.0)
+		landing = move_toward(landing, 0.0, dt * 5.5)
+	var lift: float = sin(PI * flight) * landing
+	var brace_down: float = landing * smoothstep(0.65, 1.0, flight)
+	if feet.pelvis >= 0:
+		var hips: Transform3D = rig.get_bone_global_pose(feet.pelvis)
+		hips.origin.y += lift * 0.079 / rig.global_basis.get_scale().x
+		rig.set_bone_global_pose(feet.pelvis, hips)
+	_twist(rig, "Spine01", Vector3(12.0 * landing + 6.5 * brace_down, -8.0 * lift, 5.0 * landing))
+	_twist(rig, "Head", Vector3(-8.0 * landing, 5.0 * lift, -3.0 * landing))
+	_reach(rig, "Left", Vector3(0.62, -0.37, -0.92), 0.61 * landing)
+	_reach(rig, "Right", Vector3(-0.31, -0.46, 0.84), 0.55 * landing)
+	if landing == 0.0:
+		flight = 0.0
 
 
 func _follow_through(rig: Skeleton3D, clip: StringName, t: float, striking: bool) -> void:

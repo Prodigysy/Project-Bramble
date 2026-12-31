@@ -75,12 +75,18 @@ func load_model(path: String, clip_names: Dictionary[String, String] = {}, model
 
 
 func sync_pose(moving: bool, casting: bool, dashing: bool, fallen: bool, pace: float = 1.0) -> void:
-	moving_rate = clampf(pace, 0.62, 1.36)
+	var mira: bool = motion != null and motion.hero == Heroes.Kind.MIRA
+	var cadence: float = 1.62 if mira else 1.16
+	moving_rate = clampf(pace * cadence, 0.68, cadence * 1.26)
+	var leap: bool = mira and dashing and not fallen and motion.steering != null
 	if motion != null:
 		motion.moving = moving
+		motion.leaping = leap
 		motion.rate = moving_rate
 	if fallen:
 		_play(DEATH, 0.0, 0.0, 0.12)
+	elif leap:
+		_play(RUN, 0.0, 0.0, 0.08)
 	elif dashing:
 		_play(DASH, 0.28, 0.0, 0.065)
 	elif motion != null and motion.hero == Heroes.Kind.VESPER and motion.accessory != null:
@@ -91,7 +97,7 @@ func sync_pose(moving: bool, casting: bool, dashing: bool, fallen: bool, pace: f
 	elif casting:
 		if motion != null:
 			motion.flask_released = false
-		_play(CAST, 0.39 if cast_contact > 0.07 else 0.28, cast_contact * 0.48, 0.049, true)
+		_play(CAST, 0.39 if cast_contact > 0.07 else 0.28, cast_contact * 0.36, 0.086, true)
 	elif active_clip not in [DASH, CAST] or not animator.is_playing():
 		_play(RUN if moving else IDLE, 0.0, 0.0, 0.15 if moving else 0.17)
 	set_animating(animating)
