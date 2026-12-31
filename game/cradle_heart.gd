@@ -71,13 +71,14 @@ func _feed(game: Combat) -> void:
 	recharge = maxf(recharge, 1.03)
 
 
-func _expose(game: Combat) -> void:
+func _expose(game: Combat, hazards: Hazards) -> void:
 	link.model.queue_free()
 	link = null
 	body.model.shielded = false
 	exposure = OPEN_TIME
 	game.enemies.append(body.target)
-	recharge = maxf(recharge, 1.71)
+	hazards.crown = Hazards.Crown.new(game.player, phase, 1.0 if socket % 2 == 0 else -1.0)
+	recharge = maxf(recharge, 1.95)
 	message.emit("Лепестки раскрылись. Бей по Сердцу!")
 
 
@@ -115,7 +116,7 @@ func advance(game: Combat, hazards: Hazards, delta: float) -> void:
 		_next(game, hazards)
 	if link != null:
 		if link.target.hp <= 0.0:
-			_expose(game)
+			_expose(game, hazards)
 		else:
 			link.age_status(delta)
 			link.update_pose(delta, game.player)
@@ -160,14 +161,14 @@ func _rooted(game: Combat, hazards: Hazards) -> void:
 			var dir: Vector2 = body.model.direction.rotated(1.8 if attacks % 4 == 1 else -1.8)
 			hazards.bloom(Map.HEART + dir * 198.0, 113.0, 1.39, 11.0, "Едкая кровь Сердца", true)
 	attacks += 1
-	recharge = 2.82 if phase == 1 else 2.59
+	recharge = 2.54 if phase == 1 else 2.26
 
 
 func _chase(game: Combat, hazards: Hazards, delta: float) -> void:
 	var pos: Vector2 = body.target.pos
 	if lunge > 0.0:
 		lunge = maxf(0.0, lunge - delta)
-		body.target.pos = pos.move_toward(rush_end, 663.0 * delta)
+		body.target.pos = pos.move_toward(rush_end, 712.0 * delta)
 		if not struck and game._hit_segment(game.player, pos, body.target.pos, 71.0):
 			game._hurt(23.0, "Натиск Сердца")
 			struck = true
@@ -175,10 +176,12 @@ func _chase(game: Combat, hazards: Hazards, delta: float) -> void:
 		body.model.strike = 0.0
 		if body.target.pos.distance_squared_to(rush_end) < 1.0 or lunge <= 0.0:
 			lunge = 0.0
-			recharge = 2.32
+			recharge = 1.92
 			hazards.bloom(body.target.pos, 133.0, 0.96, 20.0, "Топот Сердца")
 			attacks += 1
-			if attacks % 2 == 0:
+			if attacks % 2 == 1:
+				hazards.crown = Hazards.Crown.new(game.player, phase, -1.0 if attacks % 4 == 1 else 1.0)
+			else:
 				game._enemy_burst(body.target.pos, direction.angle(), 9, TAU / 9.0, 168.0, 12.0, "Шипы Сердца")
 		return
 	if warning > 0.0:
@@ -198,7 +201,7 @@ func _chase(game: Combat, hazards: Hazards, delta: float) -> void:
 			warning = LUNGE_WARNING
 		else:
 			hazards.bloom(pos, 166.0, 1.05, 22.0, "Топот Сердца")
-			recharge = 2.64
+			recharge = 2.07
 		return
 	body.model.stride = 0.0
 	if pos.distance_to(game.player) > 94.0 and recharge < 1.61:

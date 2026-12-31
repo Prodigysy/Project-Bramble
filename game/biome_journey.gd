@@ -10,11 +10,15 @@ var run_seed: int = 0
 var region: int = -1
 var leg: int = 0
 var completed: int = 0
+var skip_first: int = -1
+var cargo: int = 0
 var crossroads: bool = true
 var ranks: PackedInt32Array = PackedInt32Array([0, 0, 0])
 
 
-func start(roll: int) -> void:
+func start(roll: int, skip: int = -1) -> void:
+	skip_first = skip if skip >= 0 and skip < Map.TITLES.size() else -1
+	cargo = 0
 	run_seed = clampi(roll, 1, MAX_SEED)
 	region = -1
 	leg = 0
@@ -26,7 +30,7 @@ func start(roll: int) -> void:
 func options() -> PackedInt32Array:
 	var choices: PackedInt32Array = PackedInt32Array()
 	for id: int in Map.TITLES.size():
-		if id != region:
+		if id != (region if region >= 0 else skip_first):
 			choices.append(id)
 	var dice: RandomNumberGenerator = RandomNumberGenerator.new()
 	dice.seed = hash([run_seed, completed, region])
@@ -39,13 +43,16 @@ func choose(index: int) -> void:
 	if not crossroads or index not in [0, 1]:
 		return
 	region = options()[index]
+	skip_first = -1
+	cargo = 0
 	leg = 1
 	crossroads = false
 
 
-func advance() -> void:
+func advance(treasure: bool = false) -> void:
 	if crossroads:
 		return
+	cargo += 2 if treasure else 1
 	if leg < MAPS:
 		leg += 1
 	else:
@@ -109,6 +116,7 @@ func snapshot() -> Dictionary:
 	return {
 		"seed": run_seed, "region": region, "leg": leg, "completed": completed,
 		"crossroads": crossroads, "ranks": ranks.duplicate(),
+		"cargo": cargo, "skip_first": skip_first,
 	}
 
 
@@ -125,6 +133,12 @@ func restore(data: Variant, expected_region: int, level: int) -> bool:
 			return false
 	elif data.leg < 1 or data.leg > MAPS or (data.crossroads and (data.leg != MAPS or data.completed == 0)):
 		return false
+	var pending: Variant = data.get("cargo", 0)
+	var avoid: Variant = data.get("skip_first", -1)
+	if not pending is int or pending < 0 or pending > (0 if data.crossroads else (data.leg - 1) * 2):
+		return false
+	if not avoid is int or avoid < -1 or avoid >= Map.TITLES.size() or (expected_region >= 0 and avoid != -1):
+		return false
 	var saved: Variant = data.get("ranks")
 	if not saved is PackedInt32Array or saved.size() != MASTERIES.size():
 		return false
@@ -133,6 +147,8 @@ func restore(data: Variant, expected_region: int, level: int) -> bool:
 		if rank < 0:
 			return false
 		total += rank
+	cargo = pending
+	skip_first = avoid
 	run_seed = data.seed
 	region = expected_region
 	leg = data.leg

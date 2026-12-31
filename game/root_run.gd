@@ -11,6 +11,9 @@ var banishes: int = 0
 var excluded: Array[Skills.Kind] = []
 var earned: Vector2i = Vector2i.ZERO
 var banked: Vector2i = Vector2i.ZERO
+var step: int = -1
+var lesson: int = 0
+var inspired: bool = false
 var elite_count: int = 0
 var collected: PackedStringArray = []
 
@@ -22,14 +25,25 @@ func _init() -> void:
 
 func start(profile: Profile) -> void:
 	id = "%d-%d" % [int(Time.get_unix_time_from_system()), Time.get_ticks_usec()]
-	ranks = profile.ranks.duplicate()
-	rerolls = ranks[NodeKind.REROLL]
-	banishes = ranks[NodeKind.BANISH]
-	excluded.clear()
 	earned = Vector2i.ZERO
 	banked = Vector2i.ZERO
 	elite_count = 0
 	collected.clear()
+	prepare(profile)
+
+
+func prepare(profile: Profile) -> void:
+	ranks = profile.ranks.duplicate()
+	step = profile.bonds.active
+	lesson = profile.bonds.lessons[step] if step >= 0 else 0
+	inspired = false
+	if profile.bonds.inspired and step >= 0:
+		var draft: Profile.Bonds = profile.edit_bonds()
+		draft.inspired = false
+		inspired = profile.save_bonds(draft)
+	rerolls = ranks[NodeKind.REROLL]
+	banishes = ranks[NodeKind.BANISH]
+	excluded.clear()
 
 
 func bonus(kind: int) -> int:
@@ -60,10 +74,16 @@ func elite() -> void:
 		earned.x += 1
 
 
-func settle(profile: Profile, area: String) -> bool:
-	if earned == banked:
+func forfeit() -> Vector2i:
+	var lost: Vector2i = earned - banked
+	earned = banked
+	return lost
+
+
+func settle(profile: Profile, area: String, region: int = -1, gifts: int = 0) -> bool:
+	if earned == banked and region < 0:
 		return true
-	if not profile.deposit(id + "/" + area, earned - banked):
+	if not profile.deposit(id + "/" + area, earned - banked, region, gifts):
 		return false
 	banked = earned
 	return true
@@ -73,6 +93,7 @@ func snapshot() -> Dictionary:
 	return {
 		"id": id, "ranks": PackedInt32Array(ranks), "rerolls": rerolls, "banishes": banishes,
 		"excluded": PackedInt32Array(excluded), "earned": earned, "banked": banked,
+		"step": step, "lesson": lesson, "inspired": inspired,
 		"collected": collected.duplicate(), "elite_count": elite_count,
 	}
 
@@ -98,6 +119,12 @@ func restore(data: Variant, checkpoint_id: String) -> void:
 				break
 			if kind in Skills.Kind.values() and kind not in excluded:
 				excluded.append(kind as Skills.Kind)
+	var move: Variant = data.get("step")
+	var grade: Variant = data.get("lesson")
+	if move is int and move in Profile.Bonds.Step.values() and grade is int and grade > 0 and grade <= Profile.Bonds.MAX_LESSON:
+		step = move
+		lesson = grade
+		inspired = data.get("inspired", false) == true
 	var saved_earned: Variant = data.get("earned")
 	var saved_banked: Variant = data.get("banked")
 	if saved_earned is Vector2i and saved_banked is Vector2i:

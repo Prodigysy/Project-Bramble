@@ -471,7 +471,7 @@ func _show_home() -> void:
 
 
 func _show_refuge() -> void:
-	var arriving: bool = menu != Menu.HERO_SELECT
+	var arriving: bool = menu not in [Menu.HERO_SELECT, Menu.WAKE_PATH]
 	menu = Menu.REFUGE
 	game_audio.set_menu_music(false)
 	hud.show_refuge(hero if run_started else Heroes.Kind.MIRA, refuge_progress.shard_found, refuge_progress.amulet_trace, arriving, refuge_progress.unlocked_heroes)

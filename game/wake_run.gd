@@ -308,7 +308,7 @@ func _defeated(game: Combat, dt: float) -> void:
 	if exit_timer>=1.32 and not route.victory:
 		route.victory = true
 		route.refocus()
-		announce("Путь свободен. Выбери следующий биом или вернись домой." if map.leg == 3 else ["Забери линзу на грузовом подъёмнике.","Страница с картой укажет дорогу к архиву.","Час отлива настал. Лодка ждёт."][region])
+		announce("Босс повержен. Возвращение в убежище." if map.leg == 3 else ["Забери линзу на грузовом подъёмнике.","Страница с картой укажет дорогу к архиву.","Час отлива настал. Лодка ждёт."][region])
 
 
 func advance(game: Combat, dt: float) -> void:

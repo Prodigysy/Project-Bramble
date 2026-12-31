@@ -79,43 +79,59 @@ func _play(hero: Kind) -> void:
 	game.rng.seed = 8844 + sample
 	game.refuge_progress.unlock_biomes()
 	game._show_refuge()
-	game._choose(Base.HUD.REFUGE_BIOMES)
-	game._choose(game.hero_choices.find(hero))
-	game._choose(sample % 5)
-	game._choose((sample + 1) % 4)
-	game._choose(kit)
 	game.auto_aim = true
 	var seen: PackedInt32Array = PackedInt32Array()
 	for completed: int in count:
-		if game.menu != Menu.WAKE_PATH:
-			error = "Missing crossroads"
+		if game.menu != Menu.REFUGE:
+			error = "Missing refuge"
 			break
-		var journey: Game.Journey = game.preparing.route if game.preparing != null else game.journey
+		game._choose(Base.HUD.REFUGE_BIOMES)
+		if game.menu != Menu.WAKE_PATH or game.charting == null:
+			error = "Missing atlas"
+			break
+		var journey: Game.Journey = game.charting
 		var choices: PackedInt32Array = journey.options()
 		var index: int = 1 if choices[0] in seen else 0
 		if target in choices and target not in seen:
 			index = choices.find(target)
 		seen.append(choices[index])
 		game._choose(index)
+		if completed == 0:
+			game._choose(game.hero_choices.find(hero))
+			game._choose(sample % 5)
+			game._choose((sample + 1) % 4)
+			game._choose(kit)
+			game._choose(Game.Prep.ACCEPT)
+		var secured: Vector2i = game.root_run.banked
 		for leg: int in range(1, 4):
 			for frame: int in 4:
 				await process_frame
 			if game.menu != Menu.NONE or game.wake == null or game.wake.map.leg != leg:
 				error = "Incorrect entry at map %d" % leg
 				break
+			if game.root_run.banked != secured or game.wake.map.region != seen[-1]:
+				error = "Early payout or incorrect biome"
+				break
 			await _leg()
 			if game.hp <= 0.0 or not error.is_empty():
 				break
 		if game.hp <= 0.0 or not error.is_empty():
 			break
-	if game.menu == Menu.WAKE_PATH and error.is_empty():
-		game._choose(Game.Prep.BACK)
-	if game.hp > 0.0 and error.is_empty() and (game.stage != Base.Stage.WON or game.journey.completed != count):
+		if game.journey.completed != completed + 1 or game.root_run.banked != game.root_run.earned:
+			error = "Incorrect return"
+			break
+	if game.menu == Menu.REFUGE and error.is_empty():
+		game._choose(Base.HUD.REFUGE_BIOMES)
+		game._choose(Game.Prep.FINISH)
+	if game.hp > 0.0 and error.is_empty() and game.stage != Base.Stage.WON:
 		error = "Incomplete run"
+	if game.hp <= 0.0 and (game.root_run.earned != game.root_run.banked or game.checkpoint.read() or game.root_profile.bonds.lost_region != seen[-1]):
+		error = "Incorrect loss"
 	print("PLAYTEST ", JSON.stringify({
 		"hero": game.hero_data.name, "sample": sample, "kit": kit, "areas": records,
 		"fusion": Build.fusion_name(game.class_build.fusion), "skills": game.run_skills.equipped_text(),
 		"damage": game.skill_damage, "level": game.level, "hp": game.hp, "max_hp": game.max_hp,
+		"resin": game.root_profile.resin, "hearts": game.root_profile.hearts, "gifts": game.root_profile.bonds.gifts,
 		"seconds": int(game.time), "cause": game.defeat_cause, "won": game.stage == Base.Stage.WON, "error": error,
 	}))
 
@@ -162,7 +178,7 @@ func _leg() -> void:
 	destination = Vector2.INF
 	path.clear()
 	for frame: int in MAX_TICKS:
-		if game.hp <= 0.0 or game.menu in [Menu.RESULT, Menu.BIOME_TRAVEL, Menu.WAKE_PATH]:
+		if game.hp <= 0.0 or game.menu in [Menu.RESULT, Menu.BIOME_TRAVEL, Menu.REFUGE]:
 			break
 		if game.menu == Menu.MASTERY:
 			game._choose((game.level + 1) % 3)
@@ -172,6 +188,9 @@ func _leg() -> void:
 			game._choose(1)
 		if game.menu == Menu.WAKE_RELIC:
 			game._choose(0 if route.orbit_pending or layout.region == Region.ARCHIVE else 1)
+		if order.is_empty():
+			error = "Missing area objective"
+			return
 		var site: Site = order[0]
 		var cleared: bool = site in route.cleared
 		if site in route.complete or (site == Site.HALL and cleared and layout.region == Region.HARBOR):
@@ -209,7 +228,7 @@ func _leg() -> void:
 		progress = current
 		if idle > (14400 if boss >= 0 else 7800):
 			break
-	if game.hp > 0.0 and game.menu not in [Menu.BIOME_TRAVEL, Menu.WAKE_PATH]:
+	if game.hp > 0.0 and game.menu not in [Menu.BIOME_TRAVEL, Menu.REFUGE]:
 		error = "Blocked at %s" % str(order)
 	records.append({
 		"region": Map.TITLES[layout.region], "map": layout.leg, "seed": layout.map_seed,

@@ -9,6 +9,8 @@ const KITS: Array[String] = ["После рывка", "Гроза", "Ближн�
 const BACK: int = 20
 const MANUAL: int = 21
 const ACCEPT: int = 22
+const FINISH: int = 23
+const CHANGE: int = 24
 
 var hero: Heroes.Kind = Heroes.Kind.VESPER
 var branches: Array[Build.Branch] = []

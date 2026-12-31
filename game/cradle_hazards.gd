@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Combat = preload("res://game/bramble.gd")
+const Crown = preload("res://game/cradle_crown.gd")
 const Map = preload("res://game/cradle_map.gd")
 const Form = preload("res://game/cradle_mesh.gd")
 const Relics = preload("res://game/cradle_relics.gd")
@@ -24,6 +25,7 @@ class Bloom:
 
 
 var zones: Array[Bloom] = []
+var crown: Crown
 var stage: World
 var spikes_mesh: ArrayMesh
 
@@ -52,6 +54,8 @@ func bloom(point: Vector2, width: float, warning: float, power: float, name: Str
 
 
 func advance(game: Combat, delta: float) -> void:
+	if crown != null and crown.advance(game, delta):
+		crown = null
 	for i: int in range(zones.size() - 1, -1, -1):
 		var zone: Bloom = zones[i]
 		var before: float = zone.age
@@ -80,6 +84,7 @@ func advance(game: Combat, delta: float) -> void:
 
 
 func clear() -> void:
+	crown = null
 	for zone: Bloom in zones:
 		if zone.spikes != null:
 			zone.spikes.queue_free()
@@ -87,6 +92,8 @@ func clear() -> void:
 
 
 func draw(canvas: Node2D, project: Callable) -> void:
+	if crown != null:
+		crown.draw(canvas, project)
 	for zone: Bloom in zones:
 		var progress: float = zone.age / zone.delay
 		var tint: Color = SOUR if zone.toxic else SCARLET

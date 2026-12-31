@@ -5,6 +5,8 @@ const Layout = preload("res://game/biome_layout.gd")
 const Map = preload("res://game/wake_map.gd")
 const Route = preload("res://game/wake_route.gd")
 const Site = Map.Site
+const Haven = preload("res://game/biome_haven.gd")
+const Lessons = preload("res://game/refuge_lessons.gd")
 const Growth = Journey.Growth
 
 var checked: int = 0
@@ -16,6 +18,7 @@ var world: Map
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var batches: int = clampi(int(args[0]), 1, 200) if not args.is_empty() else 2
+	_homecoming()
 	for sample: int in batches:
 		_journey(92831 + sample * 4157)
 		for area: int in Map.TITLES.size():
@@ -35,10 +38,60 @@ func _check(valid: bool, label: String) -> void:
 		printerr("FAIL %s  seed %d" % [label, seed_id])
 
 
+func _homecoming() -> void:
+	var path: String = "user://probe-home-%s.cfg" % Crypto.new().generate_random_bytes(10).hex_encode()
+	var altar: Haven.Profile = Haven.Profile.new(path)
+	var roots: Haven.Roots = Haven.Roots.new()
+	var home: Haven = Haven.new()
+	var run: Journey = Journey.new()
+	roots.start(altar)
+	run.start(94281)
+	roots.reward("story", 25, 4)
+	home.arrive(run, false)
+	_check(home.store(roots, altar), "story deposit")
+	run.choose(0)
+	var first: int = run.region
+	roots.reward("treasure", 34, 3)
+	run.advance(true)
+	run.advance()
+	run.advance()
+	home.arrive(run, false)
+	altar.locked = true
+	_check(not home.store(roots, altar) and run.cargo == 4 and altar.resin == 25, "failed payout")
+	altar.locked = false
+	_check(home.store(roots, altar) and home.store(roots, altar), "retry")
+	_check(altar.bonds.gifts[first] == 4 and altar.resin == 59 and run.cargo == 0, "paid once")
+	var draft: Haven.Bonds = altar.edit_bonds()
+	_check(not draft.offer(first) and not draft.learn(first, 2), "lesson order")
+	for rank: int in range(1, 4):
+		var beats: PackedFloat32Array = Lessons.figure(first, rank)
+		_check(beats.size() >= Lessons.goal(rank) and draft.learn(first, rank), "lesson")
+		if rank < 3:
+			_check(draft.offer(first), "gift")
+	_check(draft.gifts[first] == 0 and not draft.offer(first) and altar.save_bonds(draft), "gift cost")
+	roots.prepare(altar)
+	_check(roots.step == first and roots.lesson == 3 and roots.inspired, "buff")
+	run.choose(1)
+	run.advance()
+	roots.reward("lost", 33, 2)
+	home.lose(run, roots, altar, 851)
+	var again: Haven.Profile = Haven.Profile.new(path)
+	again.load_state()
+	_check(again.resin == 59 and again.hearts == 7 and roots.banked == roots.earned and run.cargo == 0, "loss")
+	_check(again.bonds.active == first and not again.bonds.inspired, "once per departure")
+	var rematch: Journey = Haven.new().prepare(702, again.bonds)
+	_check(run.region not in rematch.options() and rematch.run_seed == 851, "new itinerary")
+	_check(DirAccess.remove_absolute(path) == OK, "cleanup test profile")
+
+
 func _journey(roll: int) -> void:
 	world = null
 	var run: Journey = Journey.new()
 	run.start(roll)
+	for region: int in Map.TITLES.size():
+		var alternate: Journey = Journey.new()
+		alternate.start(roll, region)
+		_check(region not in alternate.options() and alternate.options().size() == 2, "death reroll")
 	var level: int = Growth.LEVEL_CAP
 	for completed: int in 28:
 		var choices: PackedInt32Array = run.options()
@@ -53,7 +106,13 @@ func _journey(roll: int) -> void:
 			var copy: Journey = Journey.new()
 			_check(copy.restore(run.snapshot(), run.region, level), "restore")
 			_check(copy.map_seed() == run.map_seed() and copy.options() == run.options(), "stable map")
+			_check(copy.cargo == run.cargo and run.cargo == step - 1, "carried gifts")
+			var inflated: Dictionary = run.snapshot()
+			inflated.cargo = step * 2
+			_check(not copy.restore(inflated, run.region, level), "invalid cargo")
 			run.advance()
+		_check(run.cargo == 3, "three gifts")
+		run.cargo = 0
 	var broken: Dictionary = run.snapshot()
 	broken.leg = 0
 	_check(not run.restore(broken, run.region, level), "invalid leg")

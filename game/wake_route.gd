@@ -168,7 +168,7 @@ func label(site: Site) -> String:
 	if site == Site.ARENA and map.leg in [1, 2]:
 		return "Забрать награду из казны"
 	if site == Site.ARENA and map.leg == 3:
-		return "Выбрать следующий биом"
+		return "Возвращение в убежище"
 	if map.leg == 2 and site in STASHES:
 		return "Взять печать"
 	match site:
@@ -444,7 +444,7 @@ func interact(game: Combat) -> void:
 	if site == Site.ARENA:
 		complete.append(site)
 		game.root_run.reward(map.chapter_key() + "_treasury", 12, 1)
-		announce.emit("Казна открыта · +12 смолы и Сердце Древа.")
+		announce.emit("Казна открыта · +12 смолы, Сердце Древа и подарок.")
 		refocus()
 		return
 	if _exit(site):
@@ -588,7 +588,7 @@ func objective() -> String:
 
 func _goal_text() -> String:
 	if map.leg == 3 and victory:
-		return "Выход к развилке"
+		return "Возвращение в убежище"
 	if victory:
 		return ["К грузовому подъёмнику","Войди в архив","Спустись на причал"][region]
 	if map.sealed:

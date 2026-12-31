@@ -88,7 +88,7 @@ func caption() -> String:
 	var kind: Heroes.Kind = data["hero"] as Heroes.Kind
 	var index: int = wake_region()
 	if journey != null and journey.crossroads:
-		return "Выбор биома · " + Heroes.profile(kind).name
+		return "Убежище · " + Heroes.profile(kind).name
 	if index>=0:
 		var short_name: String = ["Гавань","Печи","Архив"][index]
 		if journey != null:

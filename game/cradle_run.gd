@@ -302,6 +302,8 @@ func objective() -> String:
 
 
 func notice() -> String:
+	if hazards.crown != null and hazards.crown.age < hazards.crown.delay + 0.54:
+		return "Терновый венец   ·   Иди в просвет или пройди сквозь волну рывком"
 	if _aid() and player.distance_to(Map.AMPOULE) <= INTERACTION:
 		return "Настой Миры [E] · восстановить 38% здоровья"
 	if notice_left > 0.0:

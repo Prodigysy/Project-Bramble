@@ -66,10 +66,16 @@ var lynx: WitnessVisual
 var lynx_body: StaticBody3D
 var hero: Heroes.Kind = Heroes.Kind.MIRA
 var first_visit: bool = true
+var stage_view: float = 0.0
+var stage_shift: float = 0.0
+var stage_focus: bool = false
+var footlights: OmniLight3D = OmniLight3D.new()
+var playing_lesson: bool = false
 var navigation: AStarGrid2D = AStarGrid2D.new()
 var route: PackedVector2Array = PackedVector2Array()
 var route_cursor: int = 0
 var station: Station = Station.NONE
+var atlas_open: bool = false
 var residents: Dictionary[Heroes.Kind, Resident] = {}
 var resident_bodies: Dictionary[Heroes.Kind, StaticBody3D] = {}
 
@@ -101,9 +107,20 @@ func _ready() -> void:
 	player.add_child(avatar)
 	dancers.position = world.point(World.DANCE, 0.012)
 	add_child(dancers)
+	footlights.position = dancers.position + Vector3(-0.67, 2.44, 1.64)
+	footlights.omni_range = 4.7
+	footlights.light_color = Color("#ffcf99")
+	footlights.light_energy = 0.0
+	footlights.hide()
+	add_child(footlights)
 
 
 func visit(as_hero: Heroes.Kind, found: bool, traced: bool, arriving: bool, available: Array[Heroes.Kind] = RefugeProgress.STARTING_ROSTER) -> void:
+	stage_focus = false
+	playing_lesson = false
+	stage_view = 0.0
+	stage_shift = 0.0
+	_frame_stage()
 	if first_visit or hero != as_hero:
 		_make_hero(as_hero)
 		hero = as_hero
@@ -116,6 +133,18 @@ func visit(as_hero: Heroes.Kind, found: bool, traced: bool, arriving: bool, avai
 	furnishings.set_evidence(found, traced)
 	if dancers.dancer_index == -1:
 		dancers.select_dancer.call_deferred(0)
+	reset_route()
+	_update_station()
+
+
+func return_to_map() -> void:
+	var cell: Vector2i = _near_cell(SPOTS[Station.MAP])
+	if cell.x < 0:
+		return
+	var spot: Vector2 = navigation.get_point_position(cell)
+	player.position = Vector3(spot.x, World.SPAWN.y, spot.y)
+	player.velocity = Vector3.ZERO
+	avatar.rotation.y = RefugeAvatar.facing(Vector2.DOWN)
 	reset_route()
 	_update_station()
 
@@ -173,7 +202,28 @@ func _sync_residents(available: Array[Heroes.Kind]) -> void:
 	_build_pathfind()
 
 
+func _frame_stage() -> void:
+	var focus: float = smoothstep(0.0, 1.0, stage_view)
+	footlights.visible = focus > 0.0
+	footlights.light_energy = focus * 1.22
+	var offset: float = smoothstep(0.0, 1.0, stage_shift)
+	var home: Vector3 = Vector3(15.15, 0.0, 9.75)
+	var subject: Vector3 = dancers.position + Vector3(-1.08 * offset, 0.72 + 0.12 * offset, 0.0)
+	var target: Vector3 = home.lerp(subject, focus)
+	var eye: Vector3 = Vector3(15.15, 37.2, 55.65) - home
+	var front: Vector3 = Vector3(-0.94, 3.62, 9.35)
+	var radius: float = exp(lerpf(log(eye.length()), log(front.length()), focus))
+	camera.position = target + eye.normalized().slerp(front.normalized(), focus) * radius
+	camera.look_at(target)
+
+
 func _process(delta: float) -> void:
+	var goal: float = 1.0 if stage_focus else 0.0
+	var move: float = 1.0 if stage_focus and not playing_lesson else 0.0
+	if stage_view != goal or stage_shift != move:
+		stage_view = move_toward(stage_view, goal, delta * (1.32 if stage_focus else 2.2))
+		stage_shift = move_toward(stage_shift, move, delta * 2.8)
+		_frame_stage()
 	for kind: Heroes.Kind in residents:
 		var actor: Resident = residents[kind]
 		if actor.visible:
@@ -181,6 +231,8 @@ func _process(delta: float) -> void:
 
 
 func caption(id: Station) -> String:
+	if id == Station.MAP and atlas_open:
+		return "Карта биомов"
 	if RESIDENT_STATIONS.has(id):
 		return Heroes.profile(RESIDENT_STATIONS[id]).name
 	var dancer: int = dancer_at(id)

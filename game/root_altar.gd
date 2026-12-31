@@ -171,7 +171,7 @@ func _draw_panel() -> void:
 			sheet.draw_polyline(PackedVector2Array([corner + Vector2(42,0) * inward, corner + Vector2(15,4) * inward, corner + Vector2(4,15) * inward, corner + Vector2(0,42) * inward]), GOLD, 1.5, true)
 			_diamond(sheet, corner, 6.0, GOLD)
 	sheet.draw_string(FONT, Vector2(104, 100), "Алтарь Корней", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 41, PAPER)
-	sheet.draw_string(FONT, Vector2(105, 126), "Улучшения действуют со следующего забега", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18, MUTED)
+	sheet.draw_string(FONT, Vector2(105, 126), "Улучшения действуют со следующего выхода", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18, MUTED)
 	_wallet(Vector2(743, 96), Sigils.RESIN, "Янтарная смола", profile.resin, GOLD)
 	_wallet(Vector2(987, 96), Sigils.HEART, "Сердца Древа", profile.hearts, ROSE)
 	sheet.draw_string(FONT, Vector2(105, 622), "Смола — за первых пять рогачей и лоз, испытания и боссов.", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18, PAPER)

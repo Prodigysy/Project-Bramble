@@ -2,6 +2,7 @@ extends Control
 
 signal depart_requested
 signal biome_requested
+signal story_answered(command: bool)
 signal back_requested
 
 const RefugeDancers = preload("res://game/refuge_dancers.gd")
@@ -10,6 +11,7 @@ const Guide = preload("res://game/refuge_guide.gd")
 const RefugeRecords = preload("res://game/refuge_records.gd")
 const RefugeProgress = preload("res://game/refuge_progress.gd")
 const RootProfile = preload("res://game/root_profile.gd")
+const Atlas = preload("res://game/wake_map.gd")
 const RootAltar = preload("res://game/root_altar.gd")
 const Heroes = preload("res://game/heroes.gd")
 const SERIF: Font = preload("res://art/ui/glossary/Alegreya.ttf")
@@ -17,11 +19,9 @@ const PAPER: Color = Color("#f3e8d5")
 const GOLD: Color = Color("#ddba80")
 const INK: Color = Color("#171a1eea")
 const RENDER_SIZE: Vector2i = Vector2i(1920, 1080)
-const DANCER_LINES: Array[String] = [
-	"Перед выходом я считаю удары сердца. В Роще считай шаги до моста. Когда станет тесно, будешь знать, куда отступить.",
-	"Слышишь, как меняется звук у воды? Когда пойдёшь к Алтарю Жатвы, оставь себе свободную тропу для отхода.",
-	"Я устала от тишины после забегов. Заведи пластинку. Если соберёшься в Рощу, проверь карту у двери.",
-]
+const Lessons = preload("res://game/refuge_lessons.gd")
+const Bonds = RootProfile.Bonds
+const Rhythm = preload("res://game/refuge_rhythm.gd")
 const RESIDENT_LINES: Dictionary[Heroes.Kind, String] = {
 	Heroes.Kind.LON: "Рысь учуяла след у канала. Та же горечь, что стояла в зале. Пока она рядом, можешь положиться на её защиту. Пошлёшь по следу — береги спину.",
 	Heroes.Kind.SWORDSMAN: "Помню, как держал дверь, пока выходили люди. Доски трещали. Теперь считаю удары до пяти. На пятом делаю шаг вперёд и даю ярости волю.",
@@ -35,10 +35,14 @@ var canvas: Control = Control.new()
 var picture: TextureRect = TextureRect.new()
 var render_room: SubViewport = SubViewport.new()
 var room: RefugeRoom = RefugeRoom.new()
+var rhythm: Rhythm = Rhythm.new()
 var actions: Control = Control.new()
 var guide: Guide = Guide.new()
 var interaction: Button
 var biome_button: Button
+var notice: Label = Label.new()
+var travelling: bool = false
+var detail_scroll: ScrollContainer = ScrollContainer.new()
 var details: ColorRect = ColorRect.new()
 var detail_frame: PanelContainer = PanelContainer.new()
 var root_profile: RootProfile
@@ -101,12 +105,28 @@ func _ready() -> void:
 	actions.add_child(altar)
 	_place(altar, Rect2(0.792, 0.035, 0.175, 0.056))
 
-	biome_button = _button("Поход в биомы", 19)
-	biome_button.tooltip_text = "Подготовить героя 20-го уровня и выбрать биом."
+	biome_button = _button("Карта биомов", 19)
+	biome_button.tooltip_text = "Выбрать один из двух маршрутов. Три карты и босс, затем возврат в убежище."
 	biome_button.pressed.connect(biome_requested.emit)
 	biome_button.hide()
 	actions.add_child(biome_button)
 	_place(biome_button, Rect2(0.792, 0.104, 0.175, 0.056))
+
+	var stage: Button = _button("К танцовщицам", 19)
+	stage.pressed.connect(_walk_to.bind(RefugeRoom.Station.DANCERS))
+	stage.tooltip_text = "Уроки танца, подарки и боевые приёмы."
+	actions.add_child(stage)
+	_place(stage, Rect2(0.792, 0.173, 0.175, 0.056))
+	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	notice.add_theme_font_override("font", SERIF)
+	notice.add_theme_font_size_override("font_size", 21)
+	notice.add_theme_color_override("font_color", PAPER)
+	notice.add_theme_stylebox_override("normal", _plate(INK, GOLD.darkened(0.48), 1, Vector2(16, 8)))
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice.hide()
+	actions.add_child(notice)
+	_place(notice, Rect2(0.303, 0.035, 0.394, 0.056))
 
 	var prompt: CenterContainer = CenterContainer.new()
 	prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -137,6 +157,11 @@ func _ready() -> void:
 	actions.add_child(back)
 	_place(back, Rect2(0.809, 0.918, 0.158, 0.056))
 	_build_details()
+	canvas.add_child(rhythm)
+	rhythm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rhythm.finished.connect(_lesson_result)
+	rhythm.cancelled.connect(_cancel_lesson)
+	rhythm.stop()
 	visibility_changed.connect(_sync_room_visibility)
 	_sync_room_visibility()
 
@@ -171,6 +196,7 @@ func _sync_render_size() -> void:
 
 
 func open_room(hero: Heroes.Kind, found: bool, traced: bool, arriving: bool, available: Array[Heroes.Kind] = RefugeProgress.STARTING_ROSTER) -> void:
+	rhythm.stop()
 	shard_found = found
 	amulet_trace = traced
 	details.hide()
@@ -181,12 +207,59 @@ func open_room(hero: Heroes.Kind, found: bool, traced: bool, arriving: bool, ava
 	_refresh_prompt()
 
 
+func open_atlas(unlocked: bool, homecoming: bool, from_menu: bool) -> void:
+	biome_button.visible = unlocked
+	room.atlas_open = unlocked
+	travelling = homecoming
+	notice.hide()
+	if homecoming and not from_menu:
+		room.return_to_map()
+	_refresh_prompt()
+
+
+func set_notice(message: String) -> void:
+	notice.text = message
+	notice.show()
+
+
+func set_party(title: String, rank: int, victories: int, saved: bool) -> void:
+	var status: String = "Пройдено биомов  %d" % victories if victories > 0 else "Биомы открыты"
+	if not saved:
+		status = "Ошибка сохранения"
+	set_notice("%s   ·   Ур. %d   ·   %s" % [title, rank, status])
+
+
+func show_return(region: int, haul: String, saved: bool) -> void:
+	if not saved:
+		_show_details("Возвращение", "Запись не удалась", "Добыча и билд остались в памяти. Повтори сохранение у карты перед выходом из игры.", false)
+		_detail_action("Повторить запись", biome_requested.emit)
+		return
+	if region == -1 and ending.is_empty():
+		_shadow()
+		return
+	var location: String = Atlas.TITLES[region] if region >= 0 else "Колыбель семени"
+	var summary: String = "Три карты пройдены. Здоровье восстановлено, билд сохранён."
+	if region < 0:
+		summary = "Карта биомов открыта навсегда. Твой отряд вернулся домой, а ты можешь продолжить поход с тем же билдом."
+	_show_details(location, "Дома", summary, false)
+	_detail_row("Добыча в убежище", haul)
+	_detail_action("Открыть карту биомов", biome_requested.emit)
+	_detail_action("Отнести подарки к сцене" if region >= 0 else "К Алтарю Корней", _walk_to.bind(RefugeRoom.Station.DANCERS if region >= 0 else RefugeRoom.Station.ALTAR))
+
+
+func _shadow() -> void:
+	_show_details("Сердце повержено    ·    Убежище", "Последняя нить", "В тишине убежища трескается амулет. Шадоу наматывает золотую нить на ладонь.\n\n«Я заберу силу павших старших. А ты поведёшь отряд дальше. Согласен?»", false)
+	_detail_action("Принять командование", story_answered.emit.bind(true))
+	_detail_action("Отказаться от власти", story_answered.emit.bind(false))
+	_place(detail_frame, Rect2(0.602, 0.19, 0.357, 0.691))
+
+
 func _physics_process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	if records.is_playing() and room.furnishings.record != null:
 		room.furnishings.record.rotate_y(delta * TAU * 0.55)
-	if details.visible:
+	if details.visible or rhythm.running or room.stage_view > 0.0:
 		return
 	var axis: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	room.step(axis, delta)
@@ -194,7 +267,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or details.visible or room.station == RefugeRoom.Station.NONE:
+	if not is_visible_in_tree() or details.visible or rhythm.running or room.station == RefugeRoom.Station.NONE:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_E:
 		get_viewport().set_input_as_handled()
@@ -202,7 +275,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _pick_world_point(event: InputEvent) -> void:
-	if details.visible:
+	if details.visible or rhythm.running or room.stage_view > 0.0:
 		return
 	if event is InputEventMouseMotion:
 		guide.focus_at(event.position)
@@ -249,6 +322,12 @@ func _interact() -> void:
 
 
 func close_details() -> bool:
+	if rhythm.running:
+		rhythm.stop()
+		_cancel_lesson()
+		return true
+	room.stage_focus = false
+	room.playing_lesson = false
 	if not details.visible:
 		return false
 	details.hide()
@@ -292,7 +371,7 @@ func _build_details() -> void:
 	detail_text.add_theme_color_override("font_color", PAPER)
 	stack.add_child(detail_text)
 	detail_actions.add_theme_constant_override("separation", 9)
-	var scroll: ScrollContainer = ScrollContainer.new()
+	var scroll: ScrollContainer = detail_scroll
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
@@ -341,6 +420,8 @@ func _show_bench() -> void:
 	_detail_row("Осколок колбы", "В зажиме на верстаке" if shard_found else "Награда за захват Алтаря Жатвы")
 	_detail_row("След амулета", "Узор проступил на стекле" if amulet_trace else "Появится после победы над Сильварией")
 	_detail_action("Сверить ход расследования", _show_evidence)
+	if travelling and ending.is_empty():
+		_detail_action("Ответить Шадоу", _shadow)
 
 
 func _show_altar() -> void:
@@ -381,13 +462,14 @@ func _show_evidence() -> void:
 
 
 func _show_map() -> void:
+	if biome_button.visible:
+		biome_requested.emit()
+		return
 	_show_details("Маршрут забега", "Карта Рощи", "Через Чертог Сильварии и Водоводы к Сердцу Терновника.", false)
 	_detail_row("Алтарь Жатвы", "Удерживай круг захвата. Награда восстановит здоровье или усилит урон.")
 	_detail_row("Чертог Сильварии", "Портал открывается после последнего натиска. Победа открывает дорогу в Водоводы.")
 	_detail_row("Корневые водоводы", "Победи Смотрителя и забери реактив за шлюзом.")
 	_detail_row("Колыбель семени", "Разбей наросты в обоих крыльях, чтобы открыть мост.")
-	if biome_button.visible:
-		_detail_action("Подготовиться к биомам", biome_requested.emit)
 	_detail_action("Выбрать героя и выйти", depart_requested.emit)
 
 
@@ -400,27 +482,129 @@ func _show_resident(kind: Heroes.Kind) -> void:
 
 
 func _show_cast() -> void:
-	_show_details("Танцевальный зал", "Танцовщицы", "Пригласи одну из них выступить или поговори с ней у сцены.", true)
+	_show_details("Танцевальный зал", "Танцовщицы", "Разучи приём и возьми его в поход. Подарки из биомов открывают новые главы и уроки.", true)
+	room.stage_focus = true
+	_place(detail_frame, Rect2(0.041, 0.124, 0.37, 0.758))
 	for index: int in RefugeDancers.TITLES.size():
 		if room.dancers.models.has(index):
 			var state: String = "на сцене" if room.dancers.dancer_index == index else "отдыхает"
-			_detail_action("%s  ·  %s" % [RefugeDancers.TITLES[index], state], _show_dancer.bind(index))
-
-
-func _show_dancer(index: int) -> void:
-	if index < 0 or index >= RefugeDancers.TITLES.size():
-		return
-	var performing: bool = room.dancers.dancer_index == index
-	_show_details("На сцене" if performing else "У сцены", RefugeDancers.TITLES[index], DANCER_LINES[index], true)
-	if not performing:
-		_detail_action("Пригласить выступить", _perform.bind(index))
-	_detail_action("Выбрать танцовщицу", _show_cast)
+			if root_profile != null:
+				var count: int = root_profile.bonds.lessons[index]
+				var suffix: String = "  ·  %s" % Lessons.GRADES[count - 1] if count > 0 else ""
+				state = Bonds.MOVES[index] + suffix
+			_detail_action("%s  ·  %s" % [RefugeDancers.TITLES[index], state], _perform.bind(index))
 	_detail_action("Поставить пластинку", _walk_to.bind(RefugeRoom.Station.RECORDS))
+	if root_profile != null and root_profile.bonds.active >= 0:
+		_detail_row("Выбранный приём", root_profile.bonds.preparation())
 
 
 func _perform(index: int) -> void:
 	if room.dancers.select_dancer(index):
 		_show_dancer(index)
+
+
+func _stage_page(index: int, title: String, description: String) -> void:
+	_show_details(RefugeDancers.TITLES[index], title, description, true)
+	room.stage_focus = true
+	detail_section.add_theme_color_override("font_color", Lessons.TONES[index])
+	_place(detail_frame, Rect2(0.041, 0.073, 0.37, 0.849))
+
+
+func _show_dancer(index: int) -> void:
+	if index < 0 or index >= RefugeDancers.TITLES.size() or root_profile == null:
+		return
+	if room.dancers.dancer_index != index and not room.dancers.select_dancer(index):
+		return
+	var bonds: Bonds = root_profile.bonds
+	var chapter: int = bonds.favor[index]
+	var learned: int = bonds.lessons[index]
+	var lesson: int = bonds.next_lesson(index)
+	var title: String = Lessons.CHAPTERS[index][chapter]
+	_stage_page(index, title, Lessons.LINES[index][chapter])
+	var nameplate: String = Bonds.MOVES[index] + "   ·   " + Lessons.GRADES[lesson - 1]
+	_detail_row(nameplate, Lessons.LESSONS[index][lesson - 1])
+	if chapter < Bonds.COST.size() and learned > chapter:
+		var price: int = Bonds.COST[chapter]
+		if bonds.gifts[index] >= price:
+			_detail_action("Подарить   ·   %s × %d" % [Bonds.GIFTS[index], price], _give.bind(index))
+		else:
+			_detail_row("Дар   ·   %s   %d/%d" % [Bonds.GIFTS[index], bonds.gifts[index], price], "Вернись с добычей из биома «%s»." % Atlas.TITLES[index])
+	var caption: String = "Повторить урок" if lesson == learned else "Разучить приём"
+	_detail_action(caption + "   ·   " + Lessons.GRADES[lesson - 1], _explain.bind(index))
+	if learned > 0:
+		var selected: bool = bonds.active == index
+		var text: String = "Снять приём" if selected else "Выбрать приём"
+		_detail_action(text + "   ·   " + Lessons.GRADES[learned - 1], _equip_step.bind(index, selected))
+	_detail_action("К другим танцовщицам", _show_cast)
+
+
+func _save_stage(draft: Bonds, index: int) -> bool:
+	if root_profile.save_bonds(draft):
+		return true
+	_stage_page(index, "Запись не удалась", root_profile.problem)
+	_detail_action("Назад", _show_dancer.bind(index))
+	return false
+
+
+func _give(index: int) -> void:
+	var draft: Bonds = root_profile.edit_bonds()
+	if not draft.offer(index) or not _save_stage(draft, index):
+		return
+	var chapter: int = draft.favor[index]
+	_stage_page(index, Lessons.CHAPTERS[index][chapter], Lessons.LINES[index][chapter])
+	_detail_row("Доверие   ·   %d / 2" % chapter, "Открыт новый урок. " + Lessons.LESSONS[index][chapter])
+	_detail_action("К новому уроку", _explain.bind(index))
+	_detail_action("Остаться у сцены", _show_dancer.bind(index))
+
+
+func _equip_step(index: int, remove: bool) -> void:
+	var draft: Bonds = root_profile.edit_bonds()
+	if draft.equip(-1 if remove else index) and _save_stage(draft, index):
+		_show_dancer(index)
+
+
+func _explain(index: int) -> void:
+	var rank: int = root_profile.bonds.next_lesson(index)
+	_stage_page(index, "%s   ·   %s" % [Bonds.MOVES[index], Lessons.GRADES[rank - 1]], Lessons.instruction(index, rank))
+	_detail_row("Приём", Lessons.LESSONS[index][rank - 1])
+	_detail_row("Вдохновение", "За успех рывок будет восстанавливаться на 12% быстрее до конца следующего биома или сюжетного пути. Эффект не складывается.")
+	_detail_action("Начать урок", _lesson.bind(index, rank))
+	_detail_action("Назад", _show_dancer.bind(index))
+
+
+func _lesson(index: int, rank: int) -> void:
+	if not room.dancers.select_dancer(index):
+		return
+	room.stage_focus = true
+	room.playing_lesson = true
+	details.hide()
+	actions.hide()
+	rhythm.start(index, rank)
+
+
+func _cancel_lesson() -> void:
+	_explain(rhythm.dancer)
+
+
+func _lesson_result(hits: int, perfect: int) -> void:
+	var index: int = rhythm.dancer
+	var grade: int = rhythm.lesson
+	var won: bool = hits >= Lessons.goal(grade)
+	var caption: String = "В такт  %d / %d    ·    Точно  %d" % [hits, rhythm.schedule.size(), perfect]
+	if won:
+		var draft: Bonds = root_profile.edit_bonds()
+		if not draft.learn(index, grade) or not _save_stage(draft, index):
+			return
+		_stage_page(index, "Танец завершён", caption)
+		_detail_row("Приём выбран", draft.preparation())
+		_detail_row("Следующий поход", "Откат рывка короче на 12%.")
+	else:
+		_stage_page(index, "Ещё один круг", caption)
+		_detail_row("Нужно попасть %d раз" % Lessons.goal(grade), "Следи за центром круга. Он вспыхнет, когда придёт время нажать.")
+		_detail_action("Повторить", _lesson.bind(index, grade))
+	_detail_action("К танцовщице", _show_dancer.bind(index))
+	if biome_button.visible:
+		_detail_action("Карта биомов", biome_requested.emit)
 
 
 func _show_records() -> void:
@@ -462,6 +646,8 @@ func _walk_to(spot: RefugeRoom.Station) -> void:
 
 
 func _show_details(section: String, heading: String, description: String, keep_stage_visible: bool) -> void:
+	room.stage_focus = false
+	room.playing_lesson = false
 	if root_altar != null:
 		root_altar.hide()
 	detail_frame.show()
@@ -470,10 +656,13 @@ func _show_details(section: String, heading: String, description: String, keep_s
 	for control: Node in detail_actions.get_children():
 		detail_actions.remove_child(control)
 		control.queue_free()
+	detail_scroll.scroll_vertical = 0
+	detail_section.add_theme_color_override("font_color", Color("#b09a78"))
 	detail_section.text = section
 	detail_title.text = heading
 	detail_text.text = description
 	details.color = Color("#0d111729")
+	detail_actions.add_theme_constant_override("separation", 6 if keep_stage_visible else 9)
 	var right_side: bool = not keep_stage_visible and room.marker(room.station).x < float(render_room.size.x) * 0.55
 	_place(detail_frame, Rect2(0.638 if right_side else 0.041, 0.208, 0.32, 0.66))
 	actions.hide()
@@ -482,7 +671,7 @@ func _show_details(section: String, heading: String, description: String, keep_s
 
 
 func _detail_action(title: String, callback: Callable) -> void:
-	var button: Button = _button(title, 19)
+	var button: Button = _button(title, 19, Vector2(15, 6) if room.stage_focus else Vector2(18, 10))
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.pressed.connect(callback)
@@ -491,7 +680,7 @@ func _detail_action(title: String, callback: Callable) -> void:
 
 func _detail_row(title: String, description: String) -> void:
 	var panel: PanelContainer = PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _plate(Color("#20272a"), Color("#5a4b3b"), 1))
+	panel.add_theme_stylebox_override("panel", _plate(Color("#20272a"), Color("#5a4b3b"), 1, Vector2(15, 7) if room.stage_focus else Vector2(18, 10)))
 	detail_actions.add_child(panel)
 	var stack: VBoxContainer = VBoxContainer.new()
 	panel.add_child(stack)

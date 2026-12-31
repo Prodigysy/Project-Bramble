@@ -838,27 +838,6 @@ func show_history(runs: Array[RunHistory.Record]) -> void:
 	_open_options()
 
 
-func show_epilogue() -> void:
-	_page("Сердце повержено", "Колыбель семени   ·   Биомы открыты навсегда")
-	var panel: PanelContainer = Thorns.panel(Vector2(704, 236), Vector2(32, 24))
-	sheet.add_child(panel)
-	var narrative: VBoxContainer = Thorns.column(panel, 13)
-	narrative.alignment = BoxContainer.ALIGNMENT_CENTER
-	Thorns.label(narrative, "Шадоу", 26, Thorns.GOLD, true, true)
-	var text: Label = Thorns.label(narrative, "Сердце замолкает. Из трещины в амулете тянется золотая нить. Шадоу наматывает её на ладонь, забирая силу павших старших.", 20, Thorns.IVORY, false, true)
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	Thorns.rule(narrative)
-	var offer: Label = Thorns.label(narrative, "«Я заберу их силу. А ты поведёшь отряд домой. Согласен?»", 22, Thorns.JADE, true, true)
-	offer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var choices: HBoxContainer = Thorns.row(sheet, 16)
-	choices.alignment = BoxContainer.ALIGNMENT_CENTER
-	Thorns.label(sheet, "Ответь Шадоу, затем выбери биом или заверши забег.", 18, Thorns.JADE, false, true)
-	_action(choices, 0, "Принять командование", 336, false, 58)
-	_action(choices, 1, "Отказаться от власти", 336, false, 58)
-	sheet.move_child(choices, -1)
-	_open_options()
-
-
 func show_expedition() -> void:
 	_page("За Колыбелью", "Пробный переход   ·   Герой 20-го уровня с готовым билдом", true)
 	var row: HBoxContainer = Thorns.row(sheet, 18)
@@ -931,6 +910,21 @@ func show_wake_loadout(loadout: WakeRelics, mastery: String = "") -> void:
 		var gem: Label = Thorns.label(row, WakeRelics.TITLES[i], 18, Thorns.JADE, true, true)
 		gem.tooltip_text = WakeRelics.EFFECTS[i]
 		gem.mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+func show_hauled_loot(loot: Vector2i, gift: String, count: int) -> void:
+	var cargo: String = "Под угрозой    ·    Смола %d    ·    Сердца %d    ·    %s × %d" % [loot.x, loot.y, gift, count]
+	Thorns.label(sheet, cargo, 18, Thorns.GOLD, false, true)
+
+
+func show_step(index: int, lesson: int, inspired: bool) -> void:
+	var caption: String = "%s   ·   %s" % [RefugeView.Bonds.MOVES[index], RefugeView.Lessons.GRADES[lesson - 1]]
+	if inspired:
+		caption += "    ·    Вдохновение   −12% к откату рывка"
+	var title_line: Label = Thorns.label(sheet, caption, 17, RefugeView.Lessons.TONES[index], false, true)
+	title_line.mouse_filter = Control.MOUSE_FILTER_STOP
+	for i: int in lesson:
+		title_line.tooltip_text += ("\n" if i > 0 else "") + RefugeView.Lessons.LESSONS[index][i]
 
 
 func show_results(run: RunHistory.Record, from_history: bool = false) -> void:

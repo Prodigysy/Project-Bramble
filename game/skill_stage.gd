@@ -30,6 +30,7 @@ const COLORS: Array[Color] = [
 	Color("#88965b"), Color("#96aaa0"), Color("#b77958"), Color("#96b8c2"), Color("#ceb38e"), Color("#9ca452"), Color("#c49d68"),
 	Color("#8fa469"), Color("#d1b993"), Color("#d6b582"), Color("#cd7244"), Color("#ab91a3"), Color("#c26669"),
 	Color("#849565"), Color("#d09959"), Color("#92677b"),
+	Color("#ea4f6b"), Color("#f7b755"), Color("#a6beff"),
 ]
 
 enum Ground { CRACK, WHIRL, ACID, SIGIL, ROOTS, WAVE }
@@ -523,6 +524,15 @@ func _field(field: Effects.Field) -> void:
 	var u: float = 1.0 - (field.delay / maxf(field.initial_delay, 0.01) if warm else field.flash / Effects.HIT_FLASH)
 	var start: Vector2 = field.start
 	var end: Vector2 = field.end
+	if art == Art.POPPY:
+		_zone(start, start, field.radius, Ground.WHIRL, tint, u, warm, 0.3 + 0.5 * u if warm else 0.9)
+		var bloom: float = 0.14 * u if warm else lerpf(0.14, 1.0, 1.0 - pow(1.0 - u, 3.0))
+		for k: int in 10:
+			var theta: float = TAU * k / 10.0 + bloom
+			var petal: Vector2 = start + Vector2.from_angle(theta) * field.radius * bloom * (0.62 if k % 2 == 0 else 0.91)
+			_spark(Sprite.LEAF, petal, 0.12 + 0.38 * sin(bloom * PI), 9 + bloom * 7, tint, 1.0 - bloom, -theta, 1.75)
+		_spark(Sprite.GLINT, start, 0.32, 14.0 + 29.0 * bloom, Color("#ffd391"), 1.0 - bloom)
+		return
 	if art == Art.ROOTS:
 		_thicket(start, field.radius, u, warm)
 		return
@@ -534,7 +544,7 @@ func _field(field: Effects.Field) -> void:
 			style = Ground.ACID
 		Art.VORTEX, Art.SHADE:
 			style = Ground.WHIRL
-		Art.GUARD, Art.HOOK:
+		Art.GUARD, Art.HOOK, Art.FAN, Art.BELLS:
 			style = Ground.WAVE
 	if warm and art == Art.POD:
 		var ratio: float = 0.68 + 0.32 * u + 0.069 * sin(clock * 10.0)
@@ -644,6 +654,20 @@ func _burst(event: Effects.Pulse) -> void:
 	var radius: float = event.size
 	var phase: float = event.seed * 2.4
 	match event.art:
+		Art.FAN:
+			var open: float = smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.81, 1.0, u))
+			var heading: float = start.direction_to(end).angle()
+			for i: int in 11:
+				var yaw: float = heading + (i - 5) * 0.275 * open
+				var at: Vector2 = focus + Vector2.from_angle(yaw) * radius
+				_spark(Sprite.STREAK, at, 0.37 + 0.45 * cos((i - 5) * 0.275), 4.7, tint, open, -yaw, 3.2)
+				_spark(Sprite.GLINT, at, 0.51 + 0.45 * cos((i - 5) * 0.275), 8.0, tint, open * 0.91)
+		Art.BELLS:
+			_zone(start, start, radius * kick, Ground.WAVE, tint, u, false, fade)
+			for i: int in 12:
+				var yaw: float = phase + TAU * i / 12.0
+				var at: Vector2 = start + Vector2.from_angle(yaw) * radius * kick
+				_spark(Sprite.GLINT, at, 0.24 + 0.31 * sin(PI * u), 10.0, tint, fade * 0.85)
 		Art.HUNT, Art.ADVANCE, Art.SLIP:
 			_dash_burst(event, u, phase)
 		Art.BRIAR, Art.CLAW, Art.COURT, Art.FURY, Art.CUT, Art.EXPOSE:

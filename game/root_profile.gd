@@ -2,6 +2,7 @@ extends RefCounted
 
 enum NodeKind { REROLL, BANISH, CHOICE, MAGNET, PULL, HARVEST, VITALITY, ARMOR, STRIDE, EDGE, HASTE, SALVAGE }
 
+const Bonds = preload("res://game/refuge_bonds.gd")
 const FILE: String = "user://altar_roots.cfg"
 const VERSION: int = 1
 const LIMIT: int = 999999
@@ -34,6 +35,7 @@ var ranks: Array[int] = []
 var receipts: PackedStringArray = []
 var problem: String = ""
 var locked: bool = false
+var bonds: Bonds = Bonds.new()
 
 
 func _init(save_path: String = FILE) -> void:
@@ -89,6 +91,10 @@ func load_state() -> void:
 		return
 	if not valid_ranks(nodes) or not recent is PackedStringArray or recent.size() > 32:
 		return
+	var extras: Bonds = Bonds.new()
+	if config.has_section_key("refuge", "bonds") and not extras.restore(config.get_value("refuge", "bonds")):
+		return
+	bonds = extras
 	resin = balance
 	hearts = trophies
 	ranks.assign(nodes)
@@ -123,25 +129,44 @@ func buy(kind: int) -> bool:
 	return _store(resin - cost.x, hearts - cost.y, improved, receipts)
 
 
-func deposit(receipt: String, reward: Vector2i) -> bool:
+func edit_bonds() -> Bonds:
+	var draft: Bonds = Bonds.new()
+	draft.restore(bonds.snapshot())
+	return draft
+
+
+func save_bonds(draft: Bonds) -> bool:
+	if locked or draft == null or not Bonds.new().restore(draft.snapshot()):
+		return false
+	return _store(resin, hearts, ranks, receipts, draft)
+
+
+func deposit(receipt: String, reward: Vector2i, region: int = -1, gifts: int = 0) -> bool:
 	if locked or receipt.is_empty() or reward.x < 0 or reward.y < 0:
 		return false
-	if receipt in receipts or reward == Vector2i.ZERO:
+	if region < -1 or region >= Bonds.GIFTS.size() or gifts < 0 or gifts > 6 or (region == -1 and gifts != 0):
+		return false
+	if receipt in receipts or (reward == Vector2i.ZERO and region == -1):
 		return true
+	var draft: Bonds = null
+	if region >= 0:
+		draft = edit_bonds()
+		draft.receive(region, gifts)
 	var updated: PackedStringArray = receipts.duplicate()
 	updated.append(receipt)
 	if updated.size() > 32:
 		updated.remove_at(0)
-	return _store(mini(LIMIT, resin + reward.x), mini(LIMIT, hearts + reward.y), ranks, updated)
+	return _store(mini(LIMIT, resin + reward.x), mini(LIMIT, hearts + reward.y), ranks, updated, draft)
 
 
-func _store(balance: int, trophies: int, nodes: Array[int], recent: PackedStringArray) -> bool:
+func _store(balance: int, trophies: int, nodes: Array[int], recent: PackedStringArray, draft: Bonds = null) -> bool:
 	var config: ConfigFile = ConfigFile.new()
 	config.set_value("altar", "version", VERSION)
 	config.set_value("altar", "resin", balance)
 	config.set_value("altar", "hearts", trophies)
 	config.set_value("altar", "ranks", PackedInt32Array(nodes))
 	config.set_value("altar", "receipts", recent)
+	config.set_value("refuge", "bonds", (draft if draft != null else bonds).snapshot())
 	var temp: String = path + ".tmp"
 	var result: Error = config.save(temp)
 	if result == OK:
@@ -153,5 +178,7 @@ func _store(balance: int, trophies: int, nodes: Array[int], recent: PackedString
 	hearts = trophies
 	ranks = nodes
 	receipts = recent
+	if draft != null:
+		bonds = draft
 	problem = ""
 	return true
