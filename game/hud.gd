@@ -37,8 +37,10 @@ const HOME_REFUGE: int = 7
 const HOME_HISTORY: int = 3
 const REFUGE_DEPART: int = 0
 const REFUGE_BACK: int = 1
+const REFUGE_BIOMES: int = 2
 const REROLL: int = 1001
 const BANISH: int = 1002
+const MASTERY_BACK: int = 1003
 const HOME_BANNER_RECTS: Array[Rect2] = [Rect2(212, 107, 92, 338), Rect2(1380, 107, 91, 338)]
 const HOME_BANNER_REGIONS: Array[Rect2] = [Rect2(249, 14, 248, 993), Rect2(1034, 16, 252, 991)]
 const HOME_BANNER_PADDING: Vector2 = Vector2(17.0, 12.0)
@@ -388,6 +390,7 @@ func show_refuge(hero: Heroes.Kind, shard_found: bool, amulet_trace: bool, arriv
 	if refuge_view == null:
 		refuge_view = RefugeView.new()
 		refuge_view.depart_requested.connect(choice_selected.emit.bind(REFUGE_DEPART))
+		refuge_view.biome_requested.connect(choice_selected.emit.bind(REFUGE_BIOMES))
 		refuge_view.back_requested.connect(choice_selected.emit.bind(REFUGE_BACK))
 		overlay.add_child(refuge_view)
 		refuge_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -836,7 +839,7 @@ func show_history(runs: Array[RunHistory.Record]) -> void:
 
 
 func show_epilogue() -> void:
-	_page("Последняя нить", "Колыбель семени   ·   Конец третьей главы")
+	_page("Сердце повержено", "Колыбель семени   ·   Биомы открыты навсегда")
 	var panel: PanelContainer = Thorns.panel(Vector2(704, 236), Vector2(32, 24))
 	sheet.add_child(panel)
 	var narrative: VBoxContainer = Thorns.column(panel, 13)
@@ -849,8 +852,7 @@ func show_epilogue() -> void:
 	offer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var choices: HBoxContainer = Thorns.row(sheet, 16)
 	choices.alignment = BoxContainer.ALIGNMENT_CENTER
-	_action(sheet, 2, "Продолжить в Соляной гавани", 445, true, 58)
-	Thorns.label(sheet, "Или завершить забег сейчас", 18, Thorns.PALE, false, true)
+	Thorns.label(sheet, "Ответь Шадоу, затем выбери биом или заверши забег.", 18, Thorns.JADE, false, true)
 	_action(choices, 0, "Принять командование", 336, false, 58)
 	_action(choices, 1, "Отказаться от власти", 336, false, 58)
 	sheet.move_child(choices, -1)
@@ -888,27 +890,10 @@ func show_expedition() -> void:
 	_open_options()
 
 
-func show_harbor_path() -> void:
-	_page("Лестница отлива", "Глава 4   ·   Соляная гавань")
-	var panel: PanelContainer = Thorns.panel(Vector2(739, 213), Vector2(34, 24))
-	sheet.add_child(panel)
-	var narrative: VBoxContainer = Thorns.column(panel, 12)
-	narrative.alignment = BoxContainer.ALIGNMENT_CENTER
-	Thorns.label(narrative, "Шадоу ждёт ответа", 25, Thorns.GOLD, true, true)
-	var text: Label = Thorns.label(narrative, "Под корнями показалась лестница. Снизу пахнет солью. Над чёрной водой раз в несколько секунд вспыхивает янтарный свет.", 21, Thorns.IVORY, false, true)
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	Thorns.rule(narrative)
-	Thorns.label(narrative, "Оба ответа ведут к маяку. Навыки и добыча останутся с тобой.", 18, Thorns.JADE, false, true)
-	var choices: HBoxContainer = Thorns.row(sheet, 16)
-	choices.alignment = BoxContainer.ALIGNMENT_CENTER
-	_action(choices, 0, "Возглавить отряд", 346, true, 57)
-	_action(choices, 1, "Продолжить в одиночку", 346, false, 57)
-	_action(sheet, 2, "Вернуться", 223, false, 45)
-	_open_options()
-
-
-func show_wake_choice(region: int, rotation: bool) -> void:
+func show_wake_choice(region: int, rotation: bool, owned: int = -1) -> void:
 	var hint: String = "Выбери путь. У сферы можно открыть и второй мост." if rotation else "Реликвия останется с тобой до конца забега."
+	if owned >= 0 and not rotation:
+		hint = "Оставь текущую реликвию биома или замени её."
 	_page("Поворот сферы" if rotation else "Реликвия отлива", Glossary.WakeMap.TITLES[region]+"   ·   "+hint)
 	var row: HBoxContainer = Thorns.row(sheet, 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -927,11 +912,16 @@ func show_wake_choice(region: int, rotation: bool) -> void:
 		var body: Label = Thorns.label(stack, copy, 20, Thorns.IVORY, false, true)
 		body.custom_minimum_size.y = 89
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_action(stack, i, "%d    Выбрать" % (i+1), 254, i==0, 54)
+		var action: String = "Выбрать"
+		if owned >= 0 and not rotation:
+			action = "Оставить" if i == owned else "Заменить"
+		_action(stack, i, "%d    %s" % [i + 1, action], 254, i==0, 54)
 	_open_options()
 
 
-func show_wake_loadout(loadout: WakeRelics) -> void:
+func show_wake_loadout(loadout: WakeRelics, mastery: String = "") -> void:
+	if not mastery.is_empty():
+		Thorns.label(sheet, mastery, 17, Thorns.GOLD, false, true)
 	if loadout.gifts.is_empty():
 		return
 	Thorns.rule(sheet)
@@ -1084,11 +1074,13 @@ func show_harvest(healing: int, damage: int) -> void:
 		buttons[1].grab_focus()
 
 
-func show_card_actions(rerolls: int, banishes: int) -> void:
-	if rerolls <= 0 and banishes <= 0:
+func show_card_actions(rerolls: int, banishes: int, mastery: bool = false) -> void:
+	if not mastery and rerolls <= 0 and banishes <= 0:
 		return
 	var actions: HBoxContainer = Thorns.row(sheet, 16)
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	if mastery:
+		_action(actions, MASTERY_BACK, "К мастерству", 217, false, 46)
 	for action: int in [REROLL, BANISH]:
 		var uses: int = rerolls if action == REROLL else banishes
 		if uses <= 0:

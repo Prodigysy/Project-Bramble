@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Neighbors = preload("res://game/enemy_neighbors.gd")
+
 const Combat = preload("res://game/bramble.gd")
 const Kit = preload("res://game/wake_kit.gd")
 const Actor = preload("res://game/wake_actor.gd")
@@ -112,7 +114,7 @@ func cast_done(dt: float) -> bool:
 	return true
 
 
-func advance(game: Combat, map: Map, danger: Danger, dt: float) -> void:
+func advance(game: Combat, map: Map, danger: Danger, dt: float, neighbors: Neighbors = Neighbors.new()) -> void:
 	tick(dt)
 	if windup > 0.0:
 		if cast_done(dt):
@@ -147,7 +149,7 @@ func advance(game: Combat, map: Map, danger: Danger, dt: float) -> void:
 		dir = _follow(map,game.player)
 	if dir.length_squared() > 0.02:
 		face = to_player if ranged() and clear else dir.normalized()
-	dir = (dir+_avoid(game)).limit_length(1.0)
+	dir = (dir+neighbors.avoid(target, game.enemies, 9.0, 2.28)).limit_length(1.0)
 	var pos: Vector2 = target.pos
 	target.pos = map.walk(pos,pos+dir*speed(game)*dt)
 	moving = target.pos.distance_squared_to(pos)>0.024
@@ -163,18 +165,6 @@ func _follow(map: Map, point: Vector2) -> Vector2:
 		if path.size() > 1 and target.pos.distance_to(waypoint) < WAYPOINT_RADIUS and map.clear_path(target.pos, path[1], Map.BODY):
 			waypoint = path[1]
 	return target.pos.direction_to(waypoint)
-
-
-func _avoid(game: Combat) -> Vector2:
-	var dir: Vector2 = Vector2.ZERO
-	for other: Combat.Enemy in game.enemies:
-		if other == target:
-			continue
-		var diff: Vector2 = target.pos-other.pos
-		var width: float = other.radius+target.radius+9.0
-		if diff.length_squared() < width*width:
-			dir += diff.normalized()*(1.0-diff.length()/width)*2.28
-	return dir
 
 
 func _warn(game: Combat, map: Map, danger: Danger) -> void:

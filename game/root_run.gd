@@ -101,7 +101,7 @@ func restore(data: Variant, checkpoint_id: String) -> void:
 	var saved_earned: Variant = data.get("earned")
 	var saved_banked: Variant = data.get("banked")
 	if saved_earned is Vector2i and saved_banked is Vector2i:
-		earned = saved_earned.clampi(0, 1000)
+		earned = saved_earned.clampi(0, 100000000)
 		banked = saved_banked.clamp(Vector2i.ZERO, earned)
 	var saved_sources: Variant = data.get("collected")
 	if saved_sources is PackedStringArray:

@@ -157,6 +157,8 @@ func _waterfront() -> void:
 	for loc: Vector3 in [base+Vector3(6.96,0,-5.18), Map.world(map.center(Site.EAST))+Vector3(-6.24,0,-8.45),
 			Map.world(map.center(Site.MARKET))+Vector3(0,0,-7.41), Map.world(map.center(Site.PASS))+Vector3(10.49,0,-6.29),
 			Map.world(map.center(Site.FORT))+Vector3(0,0,-8.93), Map.world(map.center(Site.SANCTUARY))+Vector3(-4.84,0,-8.89)]:
+		if map.leg > 0 and not map.room_for(loc, 188.0):
+			continue
 		works.box(loc-UP*1.29,Vector3(6.96,2.26,5.83),kit.slab)
 		works.box(loc-UP*0.17,Vector3(7.11,0.19,6.12),kit.curb)
 		for n: int in 20:
@@ -204,6 +206,10 @@ func _wreckage() -> void:
 	]
 	for i: int in positions.size():
 		var spot: Vector3 = positions[i]+water
+		if map.leg > 0:
+			var feet: Vector2 = Vector2(spot.x, spot.z) / Map.SCALE
+			if map.ground(feet) >= 0 or map.passage(feet, 254.0):
+				continue
 		var wreck: Node3D = kit.model("04g-wreck",spot-UP*1.53,[-0.41,0.48,-0.28,-1.34][i%4],0.83+(i%4)*0.064)
 		wreck.rotation.z = -0.18 if i%2==0 else 0.24
 		var ice: Form = Form.new()

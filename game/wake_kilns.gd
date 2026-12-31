@@ -106,7 +106,7 @@ func _ovens() -> void:
 	for i: int in locations.size():
 		var p: Vector3 = locations[i]
 		var point: Vector2 = Vector2(p.x, p.z) / Map.SCALE
-		if map.passage(point, 185.0):
+		if map.passage(point, 185.0) or (map.leg > 0 and not map.room_for(p, 188.0)):
 			continue
 		_oven(p, 0.79 if i%2 == 0 else -0.61, 0.89 + 0.075 * (i%4))
 	for i: int in [-1,1]:
@@ -221,6 +221,8 @@ func _stock() -> void:
 		var point: Vector3 = Map.world(map.center(place))
 		var off: Vector3 = [Vector3(4.44,0,-2.14),Vector3(-5.96,0,2.88),Vector3(5.96,0,2.74),Vector3(0,0,-5.24)][index]
 		var pos: Vector3 = point+off
+		if map.leg > 0 and not map.room_for(pos, 108.0):
+			continue
 		var turn: float = [-1.12,1.63,-1.55,0.0][index]
 		var desk: Node3D = kit.model("05h-bench",pos,turn,1.11,0.34)
 		desk.scale.x *= 1.36

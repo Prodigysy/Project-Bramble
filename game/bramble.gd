@@ -7,6 +7,7 @@ enum QueenCast { NONE, OPENING, FAN, SUMMON, WITHERING }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, GLOSSARY_BUILD, SETTINGS, HISTORY, HISTORY_RESULT,
 	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE, REFUGE, BANISH, EPILOGUE, EXPEDITION, WAKE_PATH, WAKE_RELIC,
+	BIOME_BRANCH, BIOME_KIT, BIOME_MANUAL, MASTERY, BIOME_TRAVEL,
 }
 
 const GroveMap = preload("res://game/grove_map.gd")
@@ -3231,7 +3232,9 @@ func _show_upgrade_cards() -> void:
 		for offer: RunSkills.Kind in common_offers:
 			if run_skills.ranks[offer] == 0:
 				banish_targets.append(offer)
-		hud.show_card_actions(root_run.rerolls, root_run.banishes if not banish_targets.is_empty() else 0)
+		hud.show_card_actions(root_run.rerolls, root_run.banishes if not banish_targets.is_empty() else 0, level > Growth.LEVEL_CAP)
+	elif level > Growth.LEVEL_CAP:
+		hud.show_card_actions(0, 0, true)
 
 
 func _use_card_action(action: int) -> void:

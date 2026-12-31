@@ -35,7 +35,7 @@ var frontage: Dictionary[Vector3, PackedVector2Array] = {}
 func build(scene: Kit) -> void:
 	kit = scene
 	map = kit.map
-	rng.seed = 713873 + int(map.region) * 389
+	rng.seed = 713873 + int(map.region) * 389 + map.map_seed
 	ink = kit.slab.darkened(0.26)
 	copper = [Color("#66635c"), Color("#925330"), Color("#b38451")][map.region]
 	relic = [Color("#73bed168"), Color("#51d29624"), Color("#a98aff39")][map.region]

@@ -1,5 +1,7 @@
 extends Node3D
 
+const Neighbors = preload("res://game/enemy_neighbors.gd")
+
 const Combat = preload("res://game/bramble.gd")
 const Map = preload("res://game/cradle_map.gd")
 const World = preload("res://game/cradle_world.gd")
@@ -17,6 +19,7 @@ var navigation: Chart = Chart.new()
 var hazards: Hazards
 var heart: Heart
 var units: Dictionary[Combat.Enemy, Unit] = {}
+var neighbors: Neighbors = Neighbors.new()
 var bulbs: Array[Unit] = []
 var roots_left: Array[int] = [1,2]
 var waves: Array[bool] = [false,false]
@@ -219,6 +222,7 @@ func advance(game: Combat, delta: float) -> void:
 				unit.fading = true
 		victory = heart.dying >= 1.0
 	heart.advance(game, hazards, delta)
+	neighbors.rebuild(game.enemies)
 	for target: Combat.Enemy in units.keys():
 		var unit: Unit = units[target]
 		if unit.fading:
@@ -228,7 +232,10 @@ func advance(game: Combat, delta: float) -> void:
 				units.erase(target)
 				continue
 		else:
-			unit.advance(game, map, hazards, delta)
+			var old: Vector2 = target.pos
+			unit.advance(game, map, hazards, delta, neighbors)
+			if neighbors.enabled and target.pos != old:
+				neighbors.moved(target, old)
 			if unit.kind == Kind.CYST and waves[unit.wing] and target.pos.distance_to(player) < 461.0:
 				unit.cooldown -= delta
 				if unit.cooldown <= 0.0:

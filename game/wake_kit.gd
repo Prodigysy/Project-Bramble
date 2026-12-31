@@ -70,7 +70,7 @@ func prepare(layout: Map, light: DirectionalLight3D, environment: Environment) -
 	region = map.region
 	_request_models()
 	contact.shader = preload("res://game/wake_contact.gdshader")
-	rng.seed = 184096 + region * 17819
+	rng.seed = 184096 + region * 17819 + map.map_seed
 	slab = [Color("#54566a"),Color("#534646"),Color("#484361")][region]
 	curb = [Color("#858396"),Color("#75645b"),Color("#8e869f")][region]
 	waterline = [-1.76,-4.56,-1.34][region]

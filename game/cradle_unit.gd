@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Neighbors = preload("res://game/enemy_neighbors.gd")
+
 const Combat = preload("res://game/bramble.gd")
 const Actor = preload("res://game/cradle_actor.gd")
 const World = preload("res://game/cradle_world.gd")
@@ -62,7 +64,7 @@ func pace(game: Combat) -> float:
 	return target.speed * maxf(0.0, ability) * (1.12 if elite else 1.0)
 
 
-func advance(game: Combat, map: Map, hazards: Hazards, delta: float) -> void:
+func advance(game: Combat, map: Map, hazards: Hazards, delta: float, neighbors: Neighbors = Neighbors.new()) -> void:
 	age_status(delta)
 	if kind >= Kind.KNOT:
 		return
@@ -120,23 +122,11 @@ func advance(game: Combat, map: Map, hazards: Hazards, delta: float) -> void:
 		model.stride = 0.0
 		return
 	var old_pos: Vector2 = target.pos
-	var steering: Vector2 = heading + _avoid(game)
+	var steering: Vector2 = heading + neighbors.avoid(target, game.enemies, 6.0, 2.2)
 	target.pos = map.walk(target.pos, target.pos + steering.limit_length(1.0) * pace(game) * delta, 18.0)
 	if old_pos == target.pos and kind == Kind.MOTH:
 		side *= -1.0
 	model.stride = move_toward(model.stride, 1.0 if old_pos != target.pos else 0.0, delta * 6.0)
-
-
-func _avoid(game: Combat) -> Vector2:
-	var result: Vector2 = Vector2.ZERO
-	for other: Combat.Enemy in game.enemies:
-		if other == target:
-			continue
-		var diff: Vector2 = target.pos - other.pos
-		var minimum: float = other.radius + target.radius + 6.0
-		if diff.length_squared() < minimum * minimum:
-			result += diff.normalized() * (1.0 - diff.length() / minimum) * 2.2
-	return result
 
 
 func _release(game: Combat) -> void:

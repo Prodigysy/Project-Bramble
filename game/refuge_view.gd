@@ -1,6 +1,7 @@
 extends Control
 
 signal depart_requested
+signal biome_requested
 signal back_requested
 
 const RefugeDancers = preload("res://game/refuge_dancers.gd")
@@ -37,6 +38,7 @@ var room: RefugeRoom = RefugeRoom.new()
 var actions: Control = Control.new()
 var guide: Guide = Guide.new()
 var interaction: Button
+var biome_button: Button
 var details: ColorRect = ColorRect.new()
 var detail_frame: PanelContainer = PanelContainer.new()
 var root_profile: RootProfile
@@ -98,6 +100,13 @@ func _ready() -> void:
 	altar.pressed.connect(_walk_to.bind(RefugeRoom.Station.ALTAR))
 	actions.add_child(altar)
 	_place(altar, Rect2(0.792, 0.035, 0.175, 0.056))
+
+	biome_button = _button("Поход в биомы", 19)
+	biome_button.tooltip_text = "Подготовить героя 20-го уровня и выбрать биом."
+	biome_button.pressed.connect(biome_requested.emit)
+	biome_button.hide()
+	actions.add_child(biome_button)
+	_place(biome_button, Rect2(0.792, 0.104, 0.175, 0.056))
 
 	var prompt: CenterContainer = CenterContainer.new()
 	prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -377,6 +386,8 @@ func _show_map() -> void:
 	_detail_row("Чертог Сильварии", "Портал открывается после последнего натиска. Победа открывает дорогу в Водоводы.")
 	_detail_row("Корневые водоводы", "Победи Смотрителя и забери реактив за шлюзом.")
 	_detail_row("Колыбель семени", "Разбей наросты в обоих крыльях, чтобы открыть мост.")
+	if biome_button.visible:
+		_detail_action("Подготовиться к биомам", biome_requested.emit)
 	_detail_action("Выбрать героя и выйти", depart_requested.emit)
 
 

@@ -81,12 +81,18 @@ func _init(layout: Map, loadout: Relics) -> void:
 	visited.append(Site.LANDING)
 	cleared.append(Site.LANDING)
 	complete.append(Site.LANDING)
+	if map.leg == 1:
+		complete.append(Site.WATCH)
+	elif map.leg == 2:
+		complete.append(Site.LOCK)
+		visited.append(Site.LOCK)
+		cleared.append(Site.LOCK)
 	_update_guide()
 
 
 func _start(id: Site) -> void:
 	visited.append(id)
-	if id==Site.ARENA:
+	if id == Site.ARENA and map.leg not in [1, 2]:
 		pinned = -1
 		map.sealed = true
 		map.rebuild()
@@ -97,6 +103,12 @@ func _start(id: Site) -> void:
 		groups = 0
 	if region == Region.ARCHIVE and id == Site.WEST:
 		groups = 2
+	if id == Site.ARENA or (map.leg == 1 and id == Site.FOCUS):
+		groups = 3
+	elif map.leg == 2 and id in STASHES:
+		groups = 2
+	elif map.leg in [1, 2] and id in [Site.HALL, Site.WEST, Site.EAST] and (map.map_seed + id) % 2 == 0:
+		groups = 1
 	if groups==0:
 		cleared.append(id)
 		return
@@ -106,18 +118,27 @@ func _start(id: Site) -> void:
 
 func _clear(game: Combat, site: Site) -> void:
 	cleared.append(site)
-	game.root_run.reward("%s_%d" % [Map.CHAPTERS[region],site],3 if site != Site.VAULT else 6)
+	game.root_run.reward("%s_%d" % [map.chapter_key(),site],3 if site != Site.VAULT else 6)
 	var gift: String = ""
-	if site == Site.LOCK:
+	if _exit(site):
+		game._gain_experience(64 + maxi(game.level - 20, 0) * 4)
+		gift = "Охрана разбита. Подойди к метке и нажми E, чтобы идти дальше."
+	elif site == Site.ARENA:
+		gift = "Охрана разбита. Забери награду из казны."
+	elif map.leg == 2 and site in STASHES:
+		gift = "Забери печать из тайника."
+	elif map.leg in [1, 2] and site in [Site.HALL, Site.WEST, Site.EAST, Site.FOCUS, Site.LOCK] and not interactable(site):
+		gift = ""
+	elif site == Site.LOCK:
 		gift = ["Ударь в колокол башни. Мост к весовой опустится.", "В мехах тлеет уголь. Подай воздух в цех.", "Прикоснись к лунной печати. Проявится мост."][region]
 	elif site == Site.WATCH:
 		gift = "Открой последние ворота. Дальше отступить не получится."
 	elif site == Site.HUNT:
 		if trial_left > 0.0:
 			bounty = true
-			game.root_run.reward(Map.CHAPTERS[region] + "_hunt", 10, 2)
+			game.root_run.reward(map.chapter_key() + "_hunt", 10, 2)
 			game._heal_with_feedback(game.max_hp * 0.31)
-			gift = "Охота удалась · против босса этой главы +18% урона."
+			gift = "Охота удалась · +18% урона элите." if map.leg in [1, 2] else "Охота удалась · против босса этой главы +18% урона."
 		else:
 			gift = "Стражи повержены, но время охоты истекло."
 		trial_done = true
@@ -125,7 +146,7 @@ func _clear(game: Combat, site: Site) -> void:
 	elif site in STASHES:
 		gift = "Загляни в тайник. В нём спрятан фрагмент."
 	elif site == Site.HALL:
-		gift = ["Шпили свободны. Выбери причал.","У тигля можно пустить расплав прямо по центру.","Подойди к атласу и нажми E."][region]
+		gift = ["Весовая свободна. Выбери один из двух шпилей.","Нажми E у тигля или перелей оба ковша.","Подойди к атласу и нажми E."][region]
 	elif site == Site.FOCUS:
 		gift = "Путь свободен. Забери реликвию перед боем."
 	elif site == Site.VAULT:
@@ -137,7 +158,19 @@ func _clear(game: Combat, site: Site) -> void:
 	route_timer = 0.0
 
 
+func _exit(site: Site) -> bool:
+	return (map.leg == 1 and site == Site.FOCUS) or (map.leg == 2 and site == Site.WATCH)
+
+
 func label(site: Site) -> String:
+	if _exit(site):
+		return "Перейти на карту %d/3" % (map.leg + 1)
+	if site == Site.ARENA and map.leg in [1, 2]:
+		return "Забрать награду из казны"
+	if site == Site.ARENA and map.leg == 3:
+		return "Выбрать следующий биом"
+	if map.leg == 2 and site in STASHES:
+		return "Взять печать"
 	match site:
 		Site.LOCK:
 			return POSTS[region]
@@ -176,7 +209,7 @@ func _swell(game: Combat, danger: Danger, dt: float) -> void:
 				var p: Vector2 = hero
 				danger.lane(p-Vector2(481,87),p+Vector2(481,87),61.0,1.51,13.0,"Волна прилива",Danger.BELL)
 		Region.KILNS:
-			if map.direct and not (map.first and map.second) and map.roads[1].deck_area.contains(hero) and map.ground(hero) < 0:
+			if map.direct and not (map.first and map.second) and map.on_channel(hero) and map.ground(hero) < 0:
 				danger.disk(hero,87.0,1.17,16.0,"Жёлоб",Danger.FIRE,1.06)
 				surge = 2.67
 			elif not game.enemies.is_empty():
@@ -208,7 +241,7 @@ func advance(game: Combat, danger: Danger, dt: float, units: Dictionary[Combat.E
 			var range_now: float = map.places[i].distance(hero)
 			var arrived: bool = range_now < -17.0
 			if site == Site.ARENA:
-				arrived = map.districts[4].contains(hero, 103.0)
+				arrived = map.districts[4].contains(hero, 52.0 if map.leg in [1, 2] else 103.0)
 			if site not in visited and arrived and map.ground(hero) == map.places[i].land:
 				_start(site)
 				route_timer = 0.0
@@ -221,6 +254,7 @@ func advance(game: Combat, danger: Danger, dt: float, units: Dictionary[Combat.E
 					delay[i] += dt
 					if delay[i]>0.76:
 						remaining[i] -= 1
+						delay[i] = 0.0
 						wave.emit(site,1)
 				else:
 					_clear(game,site)
@@ -231,7 +265,16 @@ func advance(game: Combat, danger: Danger, dt: float, units: Dictionary[Combat.E
 
 func candidates() -> PackedInt32Array:
 	var ids: PackedInt32Array = PackedInt32Array()
-	if victory or map.vigil:
+	if map.leg == 1:
+		ids.append(Site.FOCUS if map.started else Site.LOCK)
+	elif map.leg == 2:
+		if map.final_open:
+			ids.append(Site.WATCH)
+		else:
+			for site: Site in STASHES:
+				if site not in complete:
+					ids.append(site)
+	elif victory or map.vigil:
 		ids.append(Site.ARENA)
 	elif map.final_open:
 		ids.append(Site.WATCH)
@@ -260,6 +303,8 @@ func can_mark(id: int) -> bool:
 	if id < 0 or id >= map.places.size() or map.sealed:
 		return false
 	var site: Site = id as Site
+	if map.leg in [1, 2]:
+		return interactable(site)
 	if site in [Site.EAST, Site.WEST, Site.FOCUS] and Site.HALL not in cleared:
 		return false
 	if site == Site.FOCUS and region == Region.ARCHIVE and map.second and not map.first and Site.EAST not in complete:
@@ -268,6 +313,19 @@ func can_mark(id: int) -> bool:
 
 
 func describe(site: Site) -> String:
+	if _exit(site):
+		return label(site) if site in cleared else "Одолей охрану перехода"
+	if map.leg in [1, 2] and site == Site.ARENA:
+		return "Три волны охраны   ·   12 смолы и Сердце Древа"
+	if map.leg == 2 and site in STASHES:
+		return "Две печати откроют врата. Третья даст защиту и доступ к казне."
+	if map.leg == 1 and site in STASHES:
+		return "Собери три фрагмента для защиты и доступа к казне."
+	if map.leg in [1, 2]:
+		if site == Site.REST:
+			return "Восстановить 43% здоровья"
+		if site == Site.HUNT:
+			return "Три отряда за 32 с  ·  +18% урона элите"
 	match site:
 		Site.HUNT:
 			return "Три отряда за 32 с  ·  +18% урона боссу"
@@ -311,7 +369,7 @@ func _update_guide(units: Dictionary[Combat.Enemy, Unit] = {}) -> void:
 	else:
 		pinned = -1
 	var target: Vector2 = map.approach(focus_site)
-	if focus_site==Site.ARENA and not victory:
+	if focus_site == Site.ARENA and not victory and Site.ARENA not in cleared:
 		target = map.center(Site.ARENA)
 	tracking = false
 	if not map.sealed and left[focus_site] in [1, 2]:
@@ -335,10 +393,12 @@ func _update_guide(units: Dictionary[Combat.Enemy, Unit] = {}) -> void:
 
 
 func interactable(id: Site) -> bool:
-	if id==Site.ARENA:
-		return victory
+	if id == Site.ARENA:
+		return (map.vigil and id not in complete) if map.leg in [1, 2] else victory
 	if id in PASSIVE or id == Site.LANDING or not map.unlocked(id) or map.sealed:
 		return false
+	if map.leg in [1, 2]:
+		return id not in complete and (_exit(id) or (map.leg == 1 and id == Site.LOCK) or id in STASHES or id in [Site.HUNT, Site.ALTAR, Site.VAULT, Site.REST, Site.SANCTUARY])
 	if id==Site.WEST and region==Region.ARCHIVE:
 		return not map.final_open and Site.HALL in complete and not (map.first and map.second)
 	if id in complete:
@@ -381,6 +441,15 @@ func interact(game: Combat) -> void:
 	if site not in cleared:
 		announce.emit("Сначала одолей стражей площадки.")
 		return
+	if site == Site.ARENA:
+		complete.append(site)
+		game.root_run.reward(map.chapter_key() + "_treasury", 12, 1)
+		announce.emit("Казна открыта · +12 смолы и Сердце Древа.")
+		refocus()
+		return
+	if _exit(site):
+		finished = true
+		return
 	if site in [Site.EAST,Site.WEST,Site.FOCUS] and Site.HALL not in cleared:
 		announce.emit("Вернись в начало. Осталась охрана.")
 		return
@@ -400,6 +469,14 @@ func interact(game: Combat) -> void:
 		return
 	if site == Site.LOCK:
 		map.started = true
+		if map.leg == 1:
+			map.first = true
+			map.second = true
+			map.final_open = true
+			complete.append(site)
+			announce.emit("Мосты открыты. Цель · " + map.places[Site.FOCUS].title)
+			refocus()
+			return
 		announce.emit(["Башня ответила. Иди к весам через причал.", "Пламя вернулось. Проверь тигель в разливочном дворе.", "Печать разомкнулась. Найди атлас за мостом."][region])
 	elif site == Site.WATCH:
 		map.vigil = true
@@ -412,9 +489,18 @@ func interact(game: Combat) -> void:
 	elif site in STASHES:
 		finds += 1
 		game._heal_with_feedback(game.max_hp * 0.12)
-		if finds == STASHES.size():
-			game.root_run.reward(Map.CHAPTERS[region] + "_fragments", 15, 2)
-			announce.emit("Талисман собран · до конца главы входящий урон снижен на 15%.")
+		if map.leg == 2 and finds == 2:
+			map.final_open = true
+			announce.emit("Обе печати у тебя. Врата открыты. Третья печать даст защиту.")
+		elif map.leg == 2 and finds == 1:
+			announce.emit("Первая печать. Выбери ещё один тайник.")
+		elif finds == STASHES.size():
+			game.root_run.reward(map.chapter_key() + "_fragments", 15, 2)
+			if map.leg in [1, 2]:
+				map.vigil = true
+				announce.emit("Урон по герою −15%. Казна открыта и отмечена на карте.")
+			else:
+				announce.emit("Талисман собран · до конца главы входящий урон снижен на 15%.")
 		else:
 			announce.emit("Фрагмент талисмана · %d из 3. Ещё один тайник отмечен на карте." % finds)
 	elif site == Site.HUNT:
@@ -432,9 +518,9 @@ func interact(game: Combat) -> void:
 		announce.emit("Подношение принято · весь урон +25% на 110 секунд.")
 	elif site==Site.REST:
 		game._heal_with_feedback(game.max_hp*0.43)
-		announce.emit(["Якорь ослабит прилив. Здоровье восстановлено.","Вода для закалки остудила ожоги.","Лунная вода расширит укрытие при затмении."][region])
+		announce.emit("Здоровье восстановлено." if map.leg in [1, 2] else ["Якорь ослабит прилив. Здоровье восстановлено.","Вода для закалки остудила ожоги.","Лунная вода расширит укрытие при затмении."][region])
 	elif site==Site.VAULT:
-		game.root_run.reward(Map.CHAPTERS[region]+"_cache",9,1)
+		game.root_run.reward(map.chapter_key()+"_cache",9,1)
 		game._heal_with_feedback(game.max_hp*0.18)
 		relics.surge = 90.0
 		announce.emit("Тайник · смола, сердце и +12% урона на 90 секунд.")
@@ -442,12 +528,12 @@ func interact(game: Combat) -> void:
 		if region==Region.KILNS:
 			map.direct = true
 			surge = 0.63
-			announce.emit("Центральный жёлоб открыт. Берегись горячего стекла.")
+			announce.emit("Жёлоб открыт. Берегись горячего стекла.")
 		elif region==Region.ARCHIVE:
 			announce.emit("Найди небесную сферу. Ей подчиняются мосты.")
 		else:
-			announce.emit("В журнале весов упомянут сундук на западе.")
-			game.root_run.reward("harbor_customs",3)
+			announce.emit("В журнале весов есть отметка о судовом сундуке.")
+			game.root_run.reward(map.chapter_key() + "_customs", 3)
 	else:
 		if region==Region.ARCHIVE:
 			announce.emit("В каталоге указан час отлива. Прочти его у купели.")
@@ -469,7 +555,7 @@ func align(side: int) -> void:
 	orbit_pending = false
 	if Site.WEST not in complete:
 		complete.append(Site.WEST)
-	announce.emit("Мост ведёт на балкон. Там есть лунная вода." if side==0 else "На севере открылись полки с тайником и каталог.")
+	announce.emit("Мост открыт. По пути можно найти лунную воду." if side == 0 else "Мост открыт. Найди Большой каталог.")
 	refocus()
 
 
@@ -479,12 +565,12 @@ func take(game: Combat, index: int) -> void:
 	if orbit_pending:
 		align(index)
 		return
-	relics.add(region,index)
+	relics.add(region, index, map.leg == 3)
 	choosing = false
 	map.final_open = true
 	complete.append(Site.FOCUS)
 	game._heal_with_feedback(game.max_hp*0.27)
-	game.root_run.reward(Map.CHAPTERS[region]+"_key",7,1)
+	game.root_run.reward(map.chapter_key()+"_key",7,1)
 	announce.emit(["Осколок линзы найден. Подними флаг у лоцманских врат.","Линза рассеяла жар. Отопри литейные врата.","В купели видна лестница вниз. Найди Зал затмения."][region])
 	refocus()
 
@@ -495,16 +581,28 @@ func refocus() -> void:
 
 
 func objective() -> String:
+	if map.leg > 0:
+		return "%d/3  ·  %s" % [map.leg, _goal_text()]
+	return _goal_text()
+
+
+func _goal_text() -> String:
+	if map.leg == 3 and victory:
+		return "Выход к развилке"
 	if victory:
 		return ["К грузовому подъёмнику","Войди в архив","Спустись на причал"][region]
 	if map.sealed:
 		return Map.TITLES[region]
-	if focus_site in visited and focus_site not in cleared and focus_site != Site.ARENA:
+	if focus_site in visited and focus_site not in cleared and (focus_site != Site.ARENA or map.leg in [1, 2]):
 		if left[focus_site] == 0:
 			return "Идёт подкрепление"
 		return "Зачисти район · %d" % left[focus_site]
 	if pinned >= 0:
 		return map.places[pinned].title
+	if map.leg == 2 and not map.final_open:
+		return "Печати  %d/2" % finds
+	if map.leg in [1, 2]:
+		return map.places[focus_site].title
 	if map.vigil:
 		return map.places[Site.ARENA].title
 	if map.final_open:
@@ -522,7 +620,7 @@ func hint() -> String:
 		if close == Site.ALTAR:
 			return "E   ·   −18% здоровья за +25% урона на 110 с"
 		if close == Site.HUNT:
-			return "E   ·   Охота за 32 с   ·   +18% урона боссу"
+			return "E   ·   Охота за 32 с   ·   +18% урона элите" if map.leg in [1, 2] else "E   ·   Охота за 32 с   ·   +18% урона боссу"
 		if close == Site.SANCTUARY:
 			return "E   ·   Отдых   ·   Восстановить 42% здоровья"
 		return "E   ·   " + label(close as Site)
@@ -534,10 +632,18 @@ func hint() -> String:
 		return "Красная метка ведёт к оставшимся стражам"
 	if pinned >= 0:
 		return describe(pinned as Site)
+	if map.leg == 2 and not map.final_open:
+		return "Собери две печати из трёх   ·   M   Карта"
+	if map.leg == 1:
+		return "Пробейся к переходу   ·   M   Карта" if map.started else "Освободи мост   ·   M   Карта"
 	if map.final_open:
 		return "M   Карта   ·   Иди по золотой нити"
 	if not map.started:
 		return JOURNAL[region]
 	if objectives.size()>1:
+		if map.leg == 3 and region == Region.HARBOR:
+			return "Судовой шпиль ведёт на палубу, якорный даёт путь к якорю."
+		if map.leg == 3 and region == Region.KILNS:
+			return "E у тигля откроет горячий жёлоб. Два ковша остудят стекло."
 		return HINTS[region]
 	return "Иди к цели   ·   M   Карта"

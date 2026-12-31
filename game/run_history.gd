@@ -75,7 +75,7 @@ func _decode(data: Dictionary) -> Record:
 	record.hero = str(data.get("hero", ""))
 	record.specialization = str(data.get("specialization", ""))
 	var level: Variant = data.get("level")
-	if level is int and level > 0 and level <= Skills.Growth.LEVEL_CAP:
+	if level is int and level > 0 and level <= Skills.Growth.BIOME_CAP:
 		record.level = level
 		var skills: Variant = data.get("skills")
 		var ranks: Variant = data.get("skill_ranks")

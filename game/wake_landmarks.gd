@@ -32,12 +32,18 @@ func build(scene: Kit) -> void:
 	map = kit.map
 	accent = [Color("#8ab9d4"), Color("#f27d32"), Color("#9882c7")][map.region]
 	light = [Color("#ffb65025"), Color("#ff762035"), Color("#a6cfff23")][map.region]
-	for site: Site in KEYS:
+	var points: Array[Site] = KEYS.duplicate()
+	if map.leg in [1, 2]:
+		points.append(Site.ARENA)
+	for site: Site in points:
 		var pos: Vector3 = Map.world(map.features[site])
 		var base: Form = Form.new()
 		var tint: Color = light
 		var height: float = 2.25
 		match site:
+			Site.ARENA:
+				height = 2.85
+				tint = Color("#ffc36880")
 			Site.LOCK:
 				_lock(base, pos)
 				height = 4.31

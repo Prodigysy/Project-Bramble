@@ -63,7 +63,12 @@ class District:
 		if not inner.has(margin):
 			var shapes: Array[PackedVector2Array] = Geometry2D.offset_polygon(rim, -margin, Geometry2D.JOIN_MITER)
 			inner[margin] = shapes.front() if not shapes.is_empty() else PackedVector2Array()
-		return Geometry2D.is_point_in_polygon(point, inner[margin])
+		var polygon: PackedVector2Array = inner[margin]
+		if Geometry2D.is_point_in_polygon(point, polygon):
+			return true
+		# В вершине луч может дважды пересечь одно ребро из-за погрешности float.
+		const EPSILON: Vector2 = Vector2(0.03125, 0.0)
+		return Geometry2D.is_point_in_polygon(point + EPSILON, polygon) and Geometry2D.is_point_in_polygon(point - EPSILON, polygon)
 
 	func edge_point(point: Vector2) -> Vector2:
 		var result: Vector2 = rim[0]
@@ -98,6 +103,8 @@ class Road:
 
 
 var region: Region
+var map_seed: int = 0
+var leg: int = 0
 var places: Array[Plaza] = []
 var districts: Array[District] = []
 var roads: Array[Road] = []
@@ -130,6 +137,10 @@ func _init(area: Region = Region.HARBOR) -> void:
 			_archive()
 	if region == Region.ARCHIVE:
 		features[Site.ARENA] = near_shore(center(Site.ARENA), Vector2.DOWN) - Vector2(0, 90)
+	_frame_map()
+
+
+func _frame_map() -> void:
 	spawn = center(Site.LANDING) + Vector2(0, 112)
 	bounds = districts[0].bounds
 	for district: District in districts:
@@ -379,6 +390,33 @@ func _lane(a: int, b: int, p: Vector2, q: Vector2, width: float, curve: float, g
 	edge_a.append_array(edge_b)
 	road.deck_area = District.new(edge_a)
 	roads.append(road)
+
+
+func room_for(location: Vector3, radius: float) -> bool:
+	var point: Vector2 = Vector2(location.x, location.z) / SCALE
+	if passage(point, radius) or ground(point, radius * 0.58) < 0:
+		return false
+	if point.distance_to(spawn) < radius + 133.0 or not _free(point, radius):
+		return false
+	for i: int in features.size():
+		if point.distance_to(features[i]) < radius + 130.0 or point.distance_to(places[i].center) < radius + 76.0:
+			return false
+	return true
+
+
+func chapter_key() -> String:
+	return CHAPTERS[region] if map_seed == 0 else "%s_%d" % [CHAPTERS[region], map_seed]
+
+
+func campaign_title() -> String:
+	return TITLES[region] if leg == 0 else "%s  ·  Карта %d/3" % [TITLES[region], leg]
+
+
+func on_channel(point: Vector2) -> bool:
+	for road: Road in roads:
+		if road.gate == Gate.EITHER and road.deck_area.contains(point):
+			return true
+	return false
 
 
 func opened(gate: Gate) -> bool:

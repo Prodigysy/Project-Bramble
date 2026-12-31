@@ -51,7 +51,7 @@ func common(kind: Skills.Kind, tier: int, icon: Texture2D) -> void:
 	summary(Skills.NAMES[kind], Skills.description(kind, tier))
 
 
-func branch(id: Build.Branch, tier: int, mutation: Build.Fusion, badge: Control) -> void:
+func branch(id: Build.Branch, tier: int, mutation: Build.Fusion, badge: Control, preview: bool = false) -> void:
 	rank = tier
 	maximum = Build.MAX_RANK
 	paired = mutation != Build.Fusion.NONE
@@ -63,7 +63,13 @@ func branch(id: Build.Branch, tier: int, mutation: Build.Fusion, badge: Control)
 	badge.offset_bottom = 131.0
 	badge.pivot_offset = Vector2(29, 29)
 	badge.scale = Vector2.ONE * 1.48
-	summary(Build.BRANCH_NAMES[id], Build.rank_text(id, rank))
+	summary(Build.BRANCH_NAMES[id], Build.rank_text(id, 1 if preview else rank))
+	if preview:
+		var details: PackedStringArray = PackedStringArray()
+		for step: int in range(1, tier + 1):
+			details.append("%d. %s" % [step, Build.rank_text(id, step)])
+		button.tooltip_text = "\n".join(details)
+		button.accessibility_description = button.tooltip_text
 	if paired:
 		var recipe: String = Build.fusion_name(mutation)
 		var effect: String = Build.fusion_text(mutation)

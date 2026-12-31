@@ -5,6 +5,11 @@ const WayfarerSigil = preload("res://game/wayfarer_sigil.gd")
 const EncounterMeter = preload("res://game/encounter_meter.gd")
 const WakeRun = preload("res://game/wake_run.gd")
 const WakeMap = WakeRun.Map
+const Journey = WakeRun.Journey
+const Prep = preload("res://game/biome_preparation.gd")
+const BiomePages = preload("res://game/biome_pages.gd")
+const BiomeCrossing = preload("res://game/biome_crossing.gd")
+const FRESH_BIOME: StringName = &"bramble_new_biome"
 const WakeRelics = WakeRun.Relics
 const CradleRun = preload("res://game/cradle_run.gd")
 const WaterworksRun = preload("res://game/waterworks_run.gd")
@@ -82,6 +87,10 @@ var skill_traces: SkillTraces = SkillTraces.new()
 var waterworks: WaterworksRun
 var cradle: CradleRun
 var wake: WakeRun
+var journey: Journey
+var preparing: Prep
+var biome_pages: BiomePages
+var mastery_draft_level: int = -1
 var wake_relics: WakeRelics = WakeRelics.new()
 var checkpoint: WaterworksCheckpoint = WaterworksCheckpoint.new()
 var checkpoint_id: String = ""
@@ -155,13 +164,24 @@ func _ready() -> void:
 	metrics.hide()
 	run_history = RunHistory.new("user://run_history_3d.cfg")
 	super()
-	if get_tree().root.has_meta(RESUME_WATERWORKS):
+	biome_pages = BiomePages.new(hud)
+	if get_tree().root.has_meta(FRESH_BIOME):
+		preparing = get_tree().root.get_meta(FRESH_BIOME) as Prep
+		get_tree().root.remove_meta(FRESH_BIOME)
+		_depart_prepared()
+	elif get_tree().root.has_meta(RESUME_WATERWORKS):
 		get_tree().root.remove_meta(RESUME_WATERWORKS)
 		if checkpoint.read():
 			checkpoint_id = checkpoint.restore(self)
 			var chapter: int = checkpoint.wake_region()
-			if chapter >= 0:
+			journey = checkpoint.journey
+			if journey != null or chapter >= 0:
+				refuge_progress.unlock_biomes()
 				wake_relics.gifts = checkpoint.data["relics"].duplicate()
+				wake_relics.restore_timers(checkpoint.data.get("relic_timers", PackedFloat64Array()))
+			if journey != null and journey.crossroads:
+				_crossroads(true)
+			elif chapter >= 0:
 				_enter_wake(chapter as WakeMap.Region, false, true)
 			elif checkpoint.in_cradle():
 				_enter_cradle(false)
@@ -211,25 +231,239 @@ func _setup_world() -> void:
 func _pause() -> void:
 	super()
 	if wake != null:
-		hud.show_wake_loadout(wake_relics)
+		hud.show_wake_loadout(wake_relics, journey.summary() if journey != null else "")
+
+
+func _show_refuge() -> void:
+	preparing = null
+	super()
+	hud.refuge_view.biome_button.visible = refuge_progress.biomes_open
+
+
+func _prepare_hero() -> void:
+	_show_hero_selection(true)
+	hud.subtitle.text = "Поход в биомы   ·   Выбери героя для подготовки на %d-м уровне" % Growth.LEVEL_CAP
+
+
+func _prepare_branch() -> void:
+	menu = Menu.BIOME_BRANCH
+	biome_pages.branches(preparing)
+
+
+func _prepare_skills() -> void:
+	if preparing.manual:
+		menu = Menu.BIOME_MANUAL
+		biome_pages.manual(preparing)
+	else:
+		menu = Menu.BIOME_KIT
+		biome_pages.kits(preparing)
+
+
+func _prepare_path() -> void:
+	if preparing.chosen.size() != RunSkills.SLOT_COUNT:
+		return
+	menu = Menu.WAKE_PATH
+	biome_pages.path(preparing.route, true, suspended_run or checkpoint.read())
+
+
+func _prepare_choice(index: int) -> void:
+	if menu == Menu.HERO_SELECT:
+		if index < 0 or index >= hero_choices.size():
+			_leave_hero_selection()
+			return
+		preparing.hero = hero_choices[index]
+		_prepare_branch()
+	elif menu == Menu.BIOME_BRANCH:
+		var options: Array[Branch] = preparing.available()
+		if index == Prep.BACK:
+			if preparing.branches.is_empty():
+				_prepare_hero()
+			else:
+				preparing.branches.clear()
+				_prepare_branch()
+		elif index >= 0 and index < options.size():
+			preparing.branches.append(options[index])
+			if preparing.branches.size() == 2:
+				_prepare_skills()
+			else:
+				_prepare_branch()
+	elif menu == Menu.BIOME_KIT:
+		if index == Prep.BACK:
+			preparing.branches.pop_back()
+			_prepare_branch()
+		elif index == Prep.MANUAL:
+			preparing.manual = true
+			_prepare_skills()
+		elif index >= 0 and index < Prep.KITS.size():
+			preparing.chosen = Prep.kit(index)
+			_prepare_path()
+	elif menu == Menu.BIOME_MANUAL:
+		if index == Prep.BACK:
+			preparing.manual = false
+			_prepare_skills()
+		elif index == Prep.ACCEPT:
+			_prepare_path()
+		elif index in RunSkills.Kind.values():
+			preparing.toggle(index as RunSkills.Kind)
+			biome_pages.manual(preparing, index)
+	elif menu == Menu.WAKE_PATH:
+		if index == Prep.BACK:
+			_prepare_skills()
+		elif index in [0, 1]:
+			preparing.route.choose(index)
+			if run_started:
+				get_tree().root.set_meta(FRESH_BIOME, preparing)
+				if get_tree().reload_current_scene() != OK:
+					get_tree().root.remove_meta(FRESH_BIOME)
+					preparing.route.start(preparing.route.run_seed)
+					_prepare_path()
+			else:
+				_depart_prepared()
+
+
+func _depart_prepared() -> void:
+	journey = preparing.route
+	hero = preparing.hero
+	hero_data = Heroes.profile(hero)
+	run_started = true
+	root_run.start(root_profile)
+	max_hp = hero_data.health + root_run.bonus(RootKind.VITALITY)
+	hp = max_hp
+	level = Growth.LEVEL_CAP
+	xp = 0
+	mutated = true
+	run_skills.set_level(level)
+	for rank: int in ClassBuild.MAX_RANK:
+		for branch: Branch in preparing.branches:
+			class_build.add_rank(hero, branch)
+		for skill: RunSkills.Kind in preparing.chosen:
+			_equip_common(skill)
+	preparing = null
+	_enter_wake(journey.region as WakeMap.Region)
+
+
+func _crossroads(restored: bool = false) -> void:
+	menu = Menu.WAKE_PATH
+	var saved: bool = true
+	if not restored:
+		var key: String = "cradle" if journey.region < 0 else WakeMap.CHAPTERS[journey.region]
+		root_run.settle(root_profile, "cradle" if wake == null else wake.map.chapter_key())
+		var next: String = checkpoint.save(self, key, wake_relics.gifts, journey, wake_relics.timers())
+		saved = not next.is_empty()
+		if saved:
+			checkpoint_id = next
+	biome_pages.path(journey, false, false, saved)
+	screen_effects.queue_redraw()
+
+
+func _end_journey() -> void:
+	if journey.completed == 0:
+		var ending: String = "Командование принято" if refuge_progress.ending == "command" else "Отказ от власти"
+		_complete_run(true, "Сердце повержено · " + ending, "Колыбель семени")
+	else:
+		_complete_run(true, "Пройдено биомов · %d" % journey.completed, WakeMap.TITLES[journey.region], _biome_summary())
+	checkpoint.clear_if_current(checkpoint_id)
+	checkpoint_id = ""
+
+
+func _biome_summary() -> String:
+	var info: PackedStringArray = PackedStringArray()
+	if not wake_relics.gifts.is_empty():
+		info.append("Реликвии · " + wake_relics.description())
+	var mastery: String = journey.summary()
+	if not mastery.is_empty():
+		info.append(mastery)
+	return "\n".join(info)
+
+
+func _biome_input(event: InputEventKey) -> bool:
+	if menu == Menu.UPGRADE and level == mastery_draft_level and event.is_action_pressed("ui_cancel"):
+		_choose(HUD.MASTERY_BACK)
+		return true
+	if menu not in [Menu.BIOME_BRANCH, Menu.BIOME_KIT, Menu.BIOME_MANUAL, Menu.MASTERY, Menu.WAKE_PATH]:
+		return false
+	if event.is_action_pressed("ui_cancel"):
+		if preparing != null:
+			_choose(Prep.BACK)
+		return true
+	if menu == Menu.BIOME_MANUAL:
+		return false
+	var code: Key = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
+	var digit: int = int(code) - (KEY_KP_1 if code >= KEY_KP_1 and code <= KEY_KP_5 else KEY_1)
+	var count: int = 2
+	if menu == Menu.BIOME_BRANCH:
+		count = preparing.available().size()
+	elif menu == Menu.BIOME_KIT:
+		count = Prep.KITS.size()
+	elif menu == Menu.MASTERY:
+		count = 4
+	if digit < 0 or digit >= count:
+		return false
+	_choose(digit)
+	return true
+
+
+func _level_limit() -> int:
+	if stage == Stage.WAKE and journey != null:
+		return journey.level_limit()
+	return super()
+
+
+func _xp_goal() -> int:
+	if stage == Stage.WAKE and journey != null:
+		return Growth.biome_goal(level) if level < _level_limit() else 0
+	return super()
+
+
+func _offer_upgrade() -> void:
+	if stage == Stage.WAKE and journey != null and level > Growth.LEVEL_CAP:
+		move_finger = -1
+		touch_axis = Vector2.ZERO
+		menu = Menu.MASTERY
+		biome_pages.mastery(journey, level)
+		return
+	super()
 
 
 func _choose(index: int) -> void:
+	if menu == Menu.BIOME_TRAVEL:
+		return
+	if menu == Menu.REFUGE and index == HUD.REFUGE_BIOMES:
+		if refuge_progress.biomes_open:
+			preparing = Prep.new()
+			preparing.route.start(rng.randi_range(1, Journey.MAX_SEED))
+			_prepare_hero()
+		return
+	if preparing != null:
+		_prepare_choice(index)
+		return
 	if menu == Menu.EPILOGUE:
 		if index in [0, 1]:
 			refuge_progress.complete_story(index == 0)
-			_finish(true)
-		elif index == 2:
-			menu = Menu.WAKE_PATH
-			hud.show_harbor_path()
+			journey = Journey.new()
+			journey.start(rng.randi_range(1, Journey.MAX_SEED))
+			_crossroads()
 		return
 	if menu == Menu.WAKE_PATH:
 		if index in [0, 1]:
-			refuge_progress.complete_story(index == 0)
-			_enter_wake(WakeMap.Region.HARBOR)
-		else:
-			menu = Menu.EPILOGUE
-			hud.show_epilogue()
+			journey.choose(index)
+			_enter_wake(journey.region as WakeMap.Region)
+		elif index == Prep.BACK:
+			_end_journey()
+		return
+	if menu == Menu.UPGRADE and level == mastery_draft_level and index == HUD.MASTERY_BACK:
+		_offer_upgrade()
+		return
+	if menu == Menu.MASTERY:
+		if index == 3:
+			if mastery_draft_level == level:
+				_show_upgrade_cards()
+			else:
+				mastery_draft_level = level
+				super._offer_upgrade()
+		elif index in [0, 1, 2]:
+			journey.ranks[index] += 1
+			_resume_play()
 		return
 	if menu == Menu.EXPEDITION:
 		if index in [0, 1, 2]:
@@ -296,6 +530,7 @@ func _physics_process(delta: float) -> void:
 		waterworks.set_animating(menu == Menu.NONE)
 	if cradle != null:
 		if cradle.victory and menu == Menu.NONE and stage == Stage.CRADLE:
+			refuge_progress.unlock_biomes()
 			menu = Menu.EPILOGUE
 			hud.show_epilogue()
 			screen_effects.queue_redraw()
@@ -303,6 +538,10 @@ func _physics_process(delta: float) -> void:
 		hud.build_panel.visible = not cradle.navigation.expanded
 		cradle.world.dust.speed_scale = 1.0 if menu == Menu.NONE else 0.0
 	if wake != null:
+		if journey != null and not journey.crossroads and wake.route.victory and menu == Menu.NONE and stage == Stage.WAKE:
+			wake.gems_into_hero(self)
+			journey.advance()
+			_crossroads()
 		wake.navigation.visible = menu == Menu.NONE
 		hud.build_panel.visible = not wake.navigation.expanded
 		wake.world.breeze.speed_scale = 1.0 if menu == Menu.NONE else 0.0
@@ -364,7 +603,9 @@ func _wake_input(event: InputEventKey) -> bool:
 	if (event.keycode == KEY_F10 or event.physical_keycode == KEY_F10) and _can_travel_from_grove():
 		_show_expedition()
 		return true
-	if menu in [Menu.EXPEDITION, Menu.WAKE_RELIC, Menu.WAKE_PATH]:
+	if _biome_input(event):
+		return true
+	if menu in [Menu.EXPEDITION, Menu.WAKE_RELIC]:
 		if event.is_action_pressed("ui_cancel") and menu != Menu.WAKE_RELIC:
 			_choose(3 if menu == Menu.EXPEDITION else 2)
 			return true
@@ -385,9 +626,19 @@ func _wake_input(event: InputEventKey) -> bool:
 	wake.route.interact(self)
 	if wake.route.choosing:
 		menu = Menu.WAKE_RELIC
-		hud.show_wake_choice(wake.region, wake.route.orbit_pending)
+		var owned: int = -1
+		if journey != null and wake_relics.has_region(wake.region):
+			owned = 0 if wake.region * 2 in wake_relics.gifts else 1
+		hud.show_wake_choice(wake.region, wake.route.orbit_pending, owned)
 	elif wake.route.finished:
-		if wake.region == WakeMap.Region.ARCHIVE:
+		if journey != null:
+			wake.gems_into_hero(self)
+			journey.advance()
+			if journey.crossroads:
+				_crossroads()
+			else:
+				_enter_wake(wake.region)
+		elif wake.region == WakeMap.Region.ARCHIVE:
 			_finish(true)
 		else:
 			_enter_wake((wake.region + 1) as WakeMap.Region, wake.practice)
@@ -447,7 +698,9 @@ func _finish(won: bool) -> void:
 		var summary: String = "Реликвии · " + wake_relics.description() if not wake_relics.gifts.is_empty() else ""
 		if wake.practice:
 			result = "Пробный переход · " + result
-		_complete_run(won, result, WakeMap.TITLES[wake.region], summary, wake.practice)
+		if journey != null:
+			summary = _biome_summary()
+		_complete_run(won, result, wake.map.campaign_title(), summary, wake.practice)
 		if not wake.practice:
 			checkpoint.clear_if_current(checkpoint_id)
 			checkpoint_id = ""
@@ -518,6 +771,15 @@ func _quick_wake(area: WakeMap.Region) -> void:
 
 
 func _enter_wake(area: WakeMap.Region, quick: bool = false, restored: bool = false) -> void:
+	var cover: BiomeCrossing
+	if journey != null:
+		menu = Menu.BIOME_TRAVEL
+		hud.overlay.hide()
+		cover = BiomeCrossing.new(hud.throne_font, area, journey.leg)
+		hud.add_child(cover)
+		cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		await get_tree().process_frame
+		await get_tree().process_frame
 	if cradle != null:
 		root_run.settle(root_profile, "cradle")
 		cradle.navigation.hide()
@@ -527,7 +789,7 @@ func _enter_wake(area: WakeMap.Region, quick: bool = false, restored: bool = fal
 		cradle = null
 	if wake != null:
 		if not quick:
-			root_run.settle(root_profile, WakeMap.CHAPTERS[wake.region])
+			root_run.settle(root_profile, wake.map.chapter_key())
 		wake.leave()
 		wake = null
 	if mira_prologue != null:
@@ -557,20 +819,22 @@ func _enter_wake(area: WakeMap.Region, quick: bool = false, restored: bool = fal
 	hud.minimap.hide()
 	hud.build_panel.show()
 	wake = WakeRun.new()
-	wake.enter(self, world.world_key, world.world_environment.environment, area, wake_relics, quick)
+	wake.enter(self, world.world_key, world.world_environment.environment, area, wake_relics, quick, journey)
 	_resume_play()
 	if restored:
-		wake.announce(WakeMap.TITLES[area] + " · забег продолжен")
-	elif not quick and not checkpoint_id.is_empty():
-		var saved: String = checkpoint.save(self, WakeMap.CHAPTERS[area], wake_relics.gifts)
+		wake.announce(wake.map.campaign_title() + " · забег продолжен")
+	elif not quick and (journey != null or not checkpoint_id.is_empty()):
+		var saved: String = checkpoint.save(self, WakeMap.CHAPTERS[area], wake_relics.gifts, journey, wake_relics.timers())
 		if saved.is_empty():
 			wake.announce("Не удалось сохранить вход. Доступно предыдущее сохранение.")
 		else:
 			checkpoint_id = saved
-			wake.announce("%s · глава %d · забег сохранён" % [WakeMap.TITLES[area], area + 4])
+			wake.announce(wake.map.campaign_title() + " · забег сохранён")
 	_update_camera()
 	_refresh_hud(true)
 	_sync_presentation()
+	if cover != null:
+		cover.fade()
 
 
 func _enter_cradle(from_waterworks: bool = true) -> void:
@@ -709,12 +973,18 @@ func _enemy_impact(enemy: Enemy, amount: float, direction: Vector2, critical: bo
 
 func _update_combat_stats() -> void:
 	super()
+	if stage == Stage.WAKE and journey != null:
+		var cooldown: float = 1.0 - journey.tempo(journey.ranks[1])
+		combat_stats.interval *= cooldown
+		combat_stats.dash *= cooldown
 	if stage == Stage.WAKE and WakeRelics.Gift.SHELTER in wake_relics.gifts:
 		combat_stats.dash *= 0.74
 
 
 func _hurt(damage: float, source: String = "") -> void:
 	if stage == Stage.WAKE and _can_take_damage():
+		if journey != null:
+			damage *= journey.danger_scale() * (1.0 - journey.armor(journey.ranks[2]))
 		if wake_relics.block():
 			invulnerable = 0.7
 			wake.announce("Узел спасателя · удар отражён")
@@ -745,7 +1015,8 @@ func _limit_field_damage(enemy: Enemy, amount: float) -> float:
 
 func _field_damage_factor(enemy: Enemy) -> float:
 	if stage == Stage.WAKE:
-		return wake.multiplier(self, enemy)
+		var scale_bonus: float = 1.0 + journey.power(journey.ranks[0]) if journey != null else 1.0
+		return wake.multiplier(self, enemy) * scale_bonus
 	return waterworks.damage_factor(enemy, player) if stage == Stage.WATERWORKS else 1.0
 
 
@@ -781,6 +1052,8 @@ func _refresh_hud(snap: bool = false) -> void:
 	if wake != null and stage == Stage.WAKE:
 		var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
 		hud.update_run(int(time + throne_time), wake.route.objective(), wake.notice(), aim_mode)
+		if journey != null and level == _level_limit() and level < Growth.BIOME_CAP:
+			hud.xp_text.text = "До перехода"
 	if cradle != null and stage == Stage.CRADLE:
 		var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
 		hud.update_run(int(time + throne_time), cradle.objective(), cradle.notice(), aim_mode)
@@ -1323,7 +1596,7 @@ func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
 
 
 func _draw_projected_combat() -> void:
-	if menu in [Menu.EPILOGUE, Menu.EXPEDITION, Menu.WAKE_PATH, Menu.WAKE_RELIC]:
+	if menu in [Menu.EPILOGUE, Menu.EXPEDITION, Menu.WAKE_PATH, Menu.WAKE_RELIC, Menu.BIOME_BRANCH, Menu.BIOME_KIT, Menu.BIOME_MANUAL, Menu.MASTERY, Menu.BIOME_TRAVEL]:
 		return
 	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.MIRA_PROLOGUE, Menu.GLOSSARY, Menu.GLOSSARY_BUILD, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT, Menu.REFUGE]:
 		return

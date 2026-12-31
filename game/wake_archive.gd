@@ -194,6 +194,8 @@ func _stacks() -> void:
 	var turns: Array[float] = [-1.34,1.47,-0.75,0.46,0.0,1.35,0.05,-1.37,-1.74,1.49]
 	for i: int in ids.size():
 		var origin: Vector3 = Map.world(map.center(ids[i]))+offsets[i]
+		if map.leg > 0 and not map.room_for(origin, 180.0):
+			continue
 		var desk: Form = Form.new()
 		var turn: float = turns[i]
 		var outward: Vector3 = Z.rotated(UP,turn)

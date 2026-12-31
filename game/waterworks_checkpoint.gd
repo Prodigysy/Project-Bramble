@@ -8,6 +8,8 @@ const RunSkills = preload("res://game/run_skills.gd")
 const WakeMap = preload("res://game/wake_map.gd")
 const WakeRelics = preload("res://game/wake_relics.gd")
 
+const Journey = preload("res://game/biome_journey.gd")
+
 const VERSION: int = 1
 const FILE: String = "user://waterworks_checkpoint.cfg"
 
@@ -15,6 +17,7 @@ var path: String
 var data: Dictionary = {}
 var build: ClassBuild
 var skills: RunSkills
+var journey: Journey
 
 
 func _init(file_path: String = FILE) -> void:
@@ -25,6 +28,7 @@ func read() -> bool:
 	data.clear()
 	build = null
 	skills = null
+	journey = null
 	var config: ConfigFile = ConfigFile.new()
 	if config.load(path) != OK or config.get_value("checkpoint", "version", 0) != VERSION:
 		return false
@@ -35,19 +39,23 @@ func read() -> bool:
 	var chapter: Variant = snapshot.get("chapter", "waterworks")
 	if not chapter is String:
 		return false
-	if chapter not in ["waterworks", "cradle"]:
-		var index: int = WakeMap.CHAPTERS.find(chapter)
-		if index<0 or not WakeRelics.valid(snapshot.get("relics"),index):
+	var index: int = WakeMap.CHAPTERS.find(chapter)
+	var procedural: bool = snapshot.has("journey")
+	if index >= 0:
+		if not WakeRelics.valid(snapshot.get("relics"), WakeMap.TITLES.size() if procedural else index):
 			return false
+	elif chapter not in ["waterworks", "cradle"] or (procedural and chapter != "cradle"):
+		return false
+	var cap: int = Combat.Growth.BIOME_CAP if procedural else Combat.LEVEL_CAP
 	var hero_id: Variant = snapshot.get("hero")
 	var hp: Variant = snapshot.get("hp")
 	var maximum: Variant = snapshot.get("max_hp")
 	var level: Variant = snapshot.get("level")
 	var limit: Variant = snapshot.get("level_cap", Combat.Growth.GROVE_LIMIT)
 	var checkpoint_id: Variant = snapshot.get("id")
-	if not hero_id is int or hero_id not in Heroes.Kind.values() or not level is int or level < 1 or level > Combat.LEVEL_CAP:
+	if not hero_id is int or hero_id not in Heroes.Kind.values() or not level is int or level < 1 or level > cap:
 		return false
-	if not limit is int or limit < level or limit > Combat.LEVEL_CAP or not snapshot.get("xp", 0) is int:
+	if not limit is int or limit < level or limit > cap or not snapshot.get("xp", 0) is int:
 		return false
 	if not hp is float or not maximum is float or not is_finite(hp) or not is_finite(maximum) or hp <= 0.0 or maximum < hp:
 		return false
@@ -57,6 +65,19 @@ func read() -> bool:
 	skills = _read_skills(snapshot.get("skills"), snapshot.get("skill_ranks"), snapshot.get("skill_timers"), snapshot.get("spore_kills"), level)
 	if build == null or skills == null:
 		return false
+	if procedural:
+		var candidate: Journey = Journey.new()
+		if not candidate.restore(snapshot.journey, index, level) or limit != candidate.level_limit():
+			return false
+		if chapter == "cradle" and not WakeRelics.valid(snapshot.get("relics"), 0):
+			return false
+		var timers: Variant = snapshot.get("relic_timers", PackedFloat64Array())
+		if not timers is PackedFloat64Array or timers.size() not in [0, 4]:
+			return false
+		for seconds: float in timers:
+			if not is_finite(seconds) or seconds < 0.0 or seconds > 120.0:
+				return false
+		journey = candidate
 	data = snapshot
 	return true
 
@@ -66,8 +87,12 @@ func caption() -> String:
 		return ""
 	var kind: Heroes.Kind = data["hero"] as Heroes.Kind
 	var index: int = wake_region()
+	if journey != null and journey.crossroads:
+		return "Выбор биома · " + Heroes.profile(kind).name
 	if index>=0:
 		var short_name: String = ["Гавань","Печи","Архив"][index]
+		if journey != null:
+			short_name += " %d/3" % journey.leg
 		return short_name+" · "+Heroes.profile(kind).name
 	return "Колыбель · " + Heroes.profile(kind).name if in_cradle() else "Продолжить · " + Heroes.profile(kind).name
 
@@ -80,7 +105,7 @@ func wake_region() -> int:
 	return WakeMap.CHAPTERS.find(data.get("chapter","waterworks"))
 
 
-func save(game: Combat, chapter: String = "waterworks", relics: PackedInt32Array = PackedInt32Array()) -> String:
+func save(game: Combat, chapter: String = "waterworks", relics: PackedInt32Array = PackedInt32Array(), route: Journey = null, relic_timers: PackedFloat64Array = PackedFloat64Array()) -> String:
 	var branches: PackedInt32Array = PackedInt32Array()
 	var branch_ranks: PackedInt32Array = PackedInt32Array()
 	for branch: ClassBuild.Branch in game.class_build.selected:
@@ -123,6 +148,10 @@ func save(game: Combat, chapter: String = "waterworks", relics: PackedInt32Array
 		"spore_kills": game.run_skills.spore_kills,
 		"damage": game.skill_damage.duplicate(),
 	}
+	if route != null:
+		snapshot.journey = route.snapshot()
+		snapshot.relic_timers = relic_timers.duplicate()
+		snapshot.level_cap = route.level_limit()
 	var config: ConfigFile = ConfigFile.new()
 	config.set_value("checkpoint", "version", VERSION)
 	config.set_value("checkpoint", "run", snapshot)
@@ -135,6 +164,7 @@ func save(game: Combat, chapter: String = "waterworks", relics: PackedInt32Array
 		push_warning("Не удалось сохранить забег · %s" % error_string(result))
 		return ""
 	data = snapshot
+	journey = route
 	return checkpoint_id
 
 

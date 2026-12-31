@@ -23,8 +23,18 @@ var surge: float = 0.0
 var previous: float = 0.0
 
 
-func add(region: int, side: int) -> void:
+func add(region: int, side: int, replace: bool = false) -> void:
 	var gift: int = region*2+side
+	if region < 0 or region >= 3 or side not in [0, 1]:
+		return
+	if replace and has_region(region):
+		var other: int = gifts.find(region * 2 + 1 - side)
+		if other >= 0:
+			gifts[other] = gift
+			if region == 0:
+				empowered = 0.0
+				guard = 0.0
+		return
 	if not has_region(region) and gift>=0 and gift<TITLES.size():
 		gifts.append(gift)
 
@@ -44,6 +54,18 @@ func damage(ratio: float, hero_ratio: float) -> float:
 	if surge > 0.0:
 		bonus += 0.12
 	return 1.0+bonus
+
+
+func timers() -> PackedFloat64Array:
+	return PackedFloat64Array([guard, empowered, surge, previous])
+
+
+func restore_timers(values: PackedFloat64Array) -> void:
+	if values.size() == 4:
+		guard = values[0]
+		empowered = values[1]
+		surge = values[2]
+		previous = values[3]
 
 
 func tick(delta: float, cooldown: float) -> void:

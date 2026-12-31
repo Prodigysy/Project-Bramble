@@ -12,6 +12,7 @@ var shard_found: bool = false
 var amulet_trace: bool = false
 var reagent: bool = false
 var ending: String = ""
+var biomes_open: bool = false
 var unlocked_heroes: Array[Heroes.Kind] = STARTING_ROSTER.duplicate()
 
 
@@ -28,6 +29,7 @@ func load_state() -> void:
 	reagent = config.get_value("evidence", "reagent", false) == true
 	var result: Variant = config.get_value("evidence", "ending", "")
 	ending = result if result in ["command", "refuse"] else ""
+	biomes_open = not ending.is_empty() or config.get_value("evidence", "biomes", false) == true
 	unlocked_heroes = STARTING_ROSTER.duplicate()
 	for kind: int in config.get_value("roster", "unlocked", PackedInt32Array()):
 		if kind >= 0 and kind < Heroes.profiles.size() and not unlocked_heroes.has(kind):
@@ -62,7 +64,14 @@ func recover_reagent() -> void:
 		_save()
 
 
+func unlock_biomes() -> void:
+	if not biomes_open:
+		biomes_open = true
+		_save()
+
+
 func complete_story(take_command: bool) -> void:
+	biomes_open = true
 	reagent = true
 	ending = "command" if take_command else "refuse"
 	_save()
@@ -74,6 +83,7 @@ func _save() -> void:
 	config.set_value("evidence", "amulet_trace", amulet_trace)
 	config.set_value("evidence", "reagent", reagent)
 	config.set_value("evidence", "ending", ending)
+	config.set_value("evidence", "biomes", biomes_open)
 	config.set_value("roster", "unlocked", PackedInt32Array(unlocked_heroes))
 	var pending: String = path + ".tmp"
 	var result: Error = config.save(pending)

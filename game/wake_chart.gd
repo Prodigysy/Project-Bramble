@@ -119,6 +119,8 @@ func _landmarks(areas: Array[Rect2]) -> void:
 		var target: bool = index in objectives or index == pinned
 		var active: bool = map.unlocked(site) and (not map.sealed or place.land == 4)
 		var optional: bool = site in [Site.MARKET, Site.RUINS, Site.COVE, Site.REST, Site.VAULT, Site.SANCTUARY, Site.ALTAR, Site.HUNT]
+		if map.leg in [1, 2] and site == Site.ARENA:
+			optional = true
 		var used: bool = index in done
 		var big: bool = (site <= Site.ARENA or site in [Site.WATCH, Site.LOCK])
 		var special: bool = active and optional and not used
@@ -172,7 +174,7 @@ func _draw() -> void:
 		draw_rect(bounds.grow(12.0), Color(INK, 0.62))
 		draw_rect(bounds.grow(12.0), Color(BRASS, 0.52), false, 1.0)
 		bounds = bounds.grow_individual(-17, -40, -17, -70)
-		_label(Map.TITLES[map.region], Vector2(size.x*0.5, bounds.position.y - 30), 23, BRASS)
+		_label(map.campaign_title(), Vector2(size.x*0.5, bounds.position.y - 30), 23, BRASS)
 		var info: String = choices.get(hovered, guide)
 		var action: String = "ЛКМ   Выбрать цель"
 		if choices.is_empty():
@@ -180,7 +182,10 @@ func _draw() -> void:
 		elif pinned >= 0 and (hovered < 0 or hovered == pinned):
 			action = "ЛКМ по цели   Снять"
 		_label(info, Vector2(size.x*0.5, bounds.end.y + 32), 17, PARCHMENT)
-		_label("Фрагменты %d/3    ·    + Источник    ·    ! Охота    ·    * Алтарь    ·    %s    ·    M Закрыть" % [finds, action], Vector2(size.x*0.5, bounds.end.y + 56), 15, MINT)
+		var loot: String = "Печати" if map.leg == 2 else "Фрагменты"
+		if map.leg in [1, 2]:
+			loot = "Казна · " + loot.to_lower()
+		_label("%s %d/3    ·    + Источник    ·    ! Охота    ·    * Алтарь    ·    %s    ·    M Закрыть" % [loot, finds, action], Vector2(size.x*0.5, bounds.end.y + 56), 15, MINT)
 	else:
 		draw_rect(bounds, Color(INK,0.74))
 		draw_rect(bounds, Color(BRASS,0.65), false, 1.0)

@@ -1,5 +1,7 @@
 extends Node3D
 
+const Neighbors = preload("res://game/enemy_neighbors.gd")
+
 const Combat = preload("res://game/bramble.gd")
 const Unit = preload("res://game/wake_unit.gd")
 const Chief = preload("res://game/wake_chief.gd")
@@ -12,6 +14,8 @@ const Kilns = preload("res://game/wake_kilns.gd")
 const Archive = preload("res://game/wake_archive.gd")
 const Chart = preload("res://game/wake_chart.gd")
 const Route = preload("res://game/wake_route.gd")
+const Layout = preload("res://game/biome_layout.gd")
+const Journey = preload("res://game/biome_journey.gd")
 const Meter = preload("res://game/encounter_meter.gd")
 const Relics = Route.Relics
 const Map = Kit.Map
@@ -23,6 +27,7 @@ const Kind = Unit.Kind
 
 var map: Map
 var region: Region
+var depth: int = 0
 var world: Kit = Kit.new()
 var navigation: Chart = Chart.new()
 var danger: Danger
@@ -32,6 +37,7 @@ var streets: Streets = Streets.new()
 var chief: Chief
 var relics: Relics
 var units: Dictionary[Combat.Enemy, Unit] = {}
+var neighbors: Neighbors = Neighbors.new()
 var harbor: Harbor
 var kilns: Kilns
 var archive: Archive
@@ -51,13 +57,17 @@ var exit_timer: float = 0.0
 var previous: Vector2
 
 
-func enter(game: Combat, light: DirectionalLight3D, environment: Environment, area: Region, items: Relics, quick: bool) -> void:
+func enter(game: Combat, light: DirectionalLight3D, environment: Environment, area: Region, items: Relics, quick: bool, voyage: Journey = null) -> void:
 	game.add_child(self)
 	add_child(world)
 	region = area
 	relics = items
 	practice = quick
-	map = Map.new(area)
+	if voyage != null:
+		depth = voyage.depth()
+		map = Layout.new(area, voyage.map_seed(), voyage.leg)
+	else:
+		map = Map.new(area)
 	world.prepare(map,light,environment)
 	var quays: Quays = Quays.new()
 	quays.build(world)
@@ -89,9 +99,11 @@ func enter(game: Combat, light: DirectionalLight3D, environment: Environment, ar
 	hero = map.spawn
 	previous = hero
 	strength = clampf(0.13+0.0435*game.level,0.27,1.0)
+	if voyage != null:
+		strength *= voyage.life_scale()
 	game.invulnerable = maxf(1.37,game.invulnerable)
 	_sync(game,0.0)
-	announce(Map.TITLES[region]+"  ·  "+("Пробный переход" if quick else "Глава %d" % (region+4)))
+	announce(map.campaign_title() if depth > 0 else Map.TITLES[region]+"  ·  "+("Пробный переход" if quick else "Глава %d" % (region+4)))
 
 
 func _props() -> void:
@@ -172,12 +184,22 @@ func _wave(site: Site, number: int, game: Combat) -> void:
 		total = 4 + (region % 2)
 	elif site in [Site.LOCK, Site.WATCH, Site.HUNT]:
 		total = 4 + number
+	var formation: int = 0
+	if depth > 0:
+		formation = hash([map.map_seed, site, number]) % 108
+		if formation % 4 == 1 or (depth >= 7 and formation % 3 == 2):
+			total += 1
 	var center: Vector2 = map.center(site)
 	for i: int in total:
 		var ranged: bool = ((i+site+number)%3==0) or (region==Region.ARCHIVE and i==1)
+		if depth > 0:
+			ranged = (i + formation) % (2 + formation % 3) == 0
 		var type: Kind = (region*3+int(ranged)) as Kind
 		var elite: bool = i == 0 and ((number == 1 and site in [Site.VAULT, Site.FOCUS, Site.WATCH]) or site == Site.EAST or (site == Site.HUNT and number == 2))
-		var point: Vector2 = _free_spot(center,206.0 if ranged else 162.0,TAU*i/total+site*0.48+number*0.39,35.0)
+		if depth > 0 and i == 0:
+			elite = elite or (site == Site.ARENA and number > 0) or (number == 1 and site in Route.STASHES) or (depth > 3 and formation % 5 == 0)
+		var heading: float = TAU*i/total+site*0.48+number*0.39 + formation * 0.37
+		var point: Vector2 = _free_spot(center,206.0 if ranged else 162.0,heading,35.0)
 		_spawn(game,type,site,point,elite)
 		route.left[site] += 1
 		danger.flash(point,Map.TINT[region],0.74)
@@ -225,15 +247,15 @@ func reward(game: Combat, enemy: Combat.Enemy) -> void:
 	unit.fading = true
 	if unit.chief:
 		game.invulnerable = maxf(game.invulnerable,4.0)
-		game.root_run.reward(Map.CHAPTERS[region]+"_boss",21+region*4,3+region)
+		game.root_run.reward(map.chapter_key()+"_boss",21+region*4,3+region)
 		game._heal_with_feedback(game.max_hp*0.33)
 		announce(Catalog.NAMES[unit.kind]+" повержен")
 		return
-	if unit.site != Site.ARENA:
+	if unit.site != Site.ARENA or map.leg in [1, 2]:
 		route.left[unit.site] = maxi(0,route.left[unit.site]-1)
 	game._add_gem(enemy.pos,22 if unit.elite else 15,13.0 if unit.elite else 0.0)
 	if unit.elite:
-		game.root_run.reward("%s_elite_%d"%[Map.CHAPTERS[region],unit.site],4)
+		game.root_run.reward("%s_elite_%d"%[map.chapter_key(),unit.site],4)
 	danger.flash(enemy.pos,Catalog.CREST[region],0.77)
 
 
@@ -242,6 +264,8 @@ func multiplier(game: Combat, target: Combat.Enemy) -> float:
 	var scale_effect: float = relics.damage(target.hp/target.max_hp,game.hp/game.max_hp)
 	if unit == null:
 		return scale_effect
+	if map.leg in [1, 2] and route.bounty and unit.elite:
+		scale_effect *= 1.18
 	if unit.chief:
 		return scale_effect * chief.multiplier() * (1.18 if route.bounty else 1.0) * (1.25 if route.blessing > 0 else 1.0)
 	return scale_effect * unit.multiplier(game.player) * (1.25 if route.blessing > 0 else 1.0)
@@ -284,7 +308,7 @@ func _defeated(game: Combat, dt: float) -> void:
 	if exit_timer>=1.32 and not route.victory:
 		route.victory = true
 		route.refocus()
-		announce(["Забери линзу на грузовом подъёмнике.","Страница с картой укажет дорогу к архиву.","Час отлива настал. Лодка ждёт."][region])
+		announce("Путь свободен. Выбери следующий биом или вернись домой." if map.leg == 3 else ["Забери линзу на грузовом подъёмнике.","Страница с картой укажет дорогу к архиву.","Час отлива настал. Лодка ждёт."][region])
 
 
 func advance(game: Combat, dt: float) -> void:
@@ -298,10 +322,14 @@ func advance(game: Combat, dt: float) -> void:
 			chief.advance(game,dt)
 		else:
 			_defeated(game,dt)
+	neighbors.rebuild(game.enemies)
 	for target: Combat.Enemy in units.keys():
 		var unit: Unit = units[target]
 		if not unit.fading and not unit.chief:
-			unit.advance(game,map,danger,dt)
+			var old: Vector2 = target.pos
+			unit.advance(game,map,danger,dt, neighbors)
+			if neighbors.enabled and target.pos != old:
+				neighbors.moved(target, old)
 		unit.pose(hero,dt)
 		if unit.dying>=1.0:
 			unit.model.queue_free()
@@ -348,11 +376,11 @@ func _sync(game: Combat, dt: float) -> void:
 			archive.advance(dt)
 	var boss: bool = chief!=null and chief.alive()
 	treasure.visible = Site.VAULT not in route.complete
-	lens.visible = Site.FOCUS in route.cleared and not map.final_open
+	lens.visible = map.leg != 2 and Site.FOCUS in route.cleared and not map.final_open
 	if lens.visible:
 		lens.position = Map.world(map.approach(Site.FOCUS),1.81+0.16*sin(clock*2.7))
 		lens.rotation.y = clock*1.41
-	marker.visible = not boss and route.focus_site!=Site.ARENA and route.focus_site in route.cleared
+	marker.visible = not boss and (route.focus_site != Site.ARENA or map.leg in [1, 2]) and route.focus_site in route.cleared
 	if route.victory:
 		marker.visible = true
 	if marker.visible:
