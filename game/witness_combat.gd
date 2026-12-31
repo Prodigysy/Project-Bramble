@@ -297,7 +297,9 @@ func _bite(g: Game, target: Game.Enemy) -> void:
 	var hunting: bool = hunt_left > 0.0 and target == quarry
 	var boost: bool = hunting and first_bite and fusion == Fusion.QUARRY
 	var power: float = g.combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR
-	power *= 1.12 if hunting else 0.68
+	power *= 1.24 if hunting else 0.78
+	if hunting and (g._is_elite(target) or target.kind == Game.Foe.HEALER):
+		power *= 1.5
 	power *= 1.45 if r[Branch.FANG] == 3 else (1.2 if r[Branch.FANG] > 0 else 1.0)
 	if boost:
 		g.class_effects.cues.fusion(Fusion.QUARRY, companion, target.pos, 65.0)
@@ -400,7 +402,12 @@ func _whip(g: Game) -> void:
 		if guarding and fusion == Fusion.OLD_GROWTH:
 			g.class_effects.cues.fusion(Fusion.OLD_GROWTH, g.player, endpoint, 52.0)
 			target.frost_slow = maxf(target.frost_slow, 0.94)
-		g._damage_enemy(g.enemies.find(target), base + extra, g.hero_data.attack, true, extra, g._class_source(Branch.BRIAR))
+		var joined: bool = (g._is_elite(target) or target.kind == Game.Foe.HEALER) and companion.distance_to(endpoint) <= target.radius + 53.0
+		var nearby: Game.Enemy = g._nearest_class_target(endpoint, 79.0, target)
+		g._damage_enemy(g.enemies.find(target), base * (1.85 if joined else 1.0) + extra, g.hero_data.attack, true, extra, g._class_source(Branch.BRIAR))
+		if nearby != null and nearby in g.enemies and g.get_viewport().get_visible_rect().has_point(g._project_position(nearby.pos)):
+			g.class_effects.pulse(Art.BRIAR, endpoint, nearby.pos, 9.0, 0.23)
+			g._damage_enemy(g.enemies.find(nearby), base * 0.65, g.hero_data.attack, false)
 	_thicket(g, endpoint)
 
 
@@ -448,7 +455,8 @@ func _sweep(g: Game) -> void:
 				g.class_effects.cues.fusion(Fusion.GATE, g.player, g.player + g.aim, radius)
 			enemy.frost_slow = maxf(enemy.frost_slow, 0.68)
 		var hp: float = enemy.hp
-		g._damage_enemy(i, base * strength, g.hero_data.attack, true, base * (strength - 1.0), g._class_source(Branch.TEMPER) if r[Branch.TEMPER] > 0 else g.hero_data.skill)
+		var finisher: float = 1.93 if third and (g._is_elite(enemy) or enemy.kind == Game.Foe.HEALER) else 1.0
+		g._damage_enemy(i, base * strength * finisher, g.hero_data.attack, true, base * finisher * (strength - 1.0), g._class_source(Branch.TEMPER) if r[Branch.TEMPER] > 0 else g.hero_data.skill)
 		if enemy.hp < hp and enemy.kind not in [Game.Foe.BARREL, Game.Foe.ROOT]:
 			hits += 1
 	var sign_value: float = -1.0 if g.primary_serial % 2 == 0 else 1.0
@@ -545,6 +553,8 @@ func _cut(g: Game) -> void:
 			continue
 		var critical: bool = crit and (enemy == target or fusion == Fusion.SHEARS)
 		var hit: float = power if enemy == target or critical else base * (1.0 if r[Branch.CROSSCUT] == 3 else 0.53)
+		if critical and (g._is_elite(enemy) or enemy.kind == Game.Foe.HEALER):
+			hit *= 1.76
 		var before: float = enemy.hp
 		g._damage_enemy(index, hit, g.hero_data.attack, true, 0.0, "", critical)
 		if enemy.hp >= before or enemy.kind in [Game.Foe.BARREL, Game.Foe.ROOT]:

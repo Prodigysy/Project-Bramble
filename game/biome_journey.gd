@@ -4,6 +4,15 @@ const Growth = preload("res://game/run_progression.gd")
 const Map = preload("res://game/wake_map.gd")
 const MAPS: int = 3
 const MAX_SEED: int = 2147483646
+enum Path { POWER, TEMPO, ARMOR }
+const UNLOCKS: Array[int] = [3, 7, 12]
+const STATS: Array[String] = ["Урон", "Откат атаки и рывка", "Получаемый урон"]
+const TRAITS: Array[String] = ["Раскол", "Режущий след", "Панцирь"]
+const RUPTURE_DAMAGE: Array[float] = [0.0, 74.0, 106.0, 143.0]
+const TRAIL_DAMAGE: Array[float] = [0.0, 110.0, 167.0, 228.0]
+const SHIELD_TIME: Array[float] = [0.0, 9.0, 7.0, 5.0]
+const SHIELD_REDUCTION: float = 0.60
+const RUPTURE_INTERVAL: float = 2.0
 const MASTERIES: Array[String] = ["Натиск", "Темп", "Закалка"]
 
 var run_seed: int = 0
@@ -73,13 +82,18 @@ func level_limit() -> int:
 
 
 func life_scale() -> float:
-	var steps: int = maxi(0, depth() - 1)
-	return 1.0 + 0.075 * mini(steps, 9) + 0.032 * maxi(0, steps - 9)
+	var steps: int = clampi(depth() - 1, 0, Growth.LAST_GROWTH_MAP - 1)
+	return 1.0 + 0.075 * mini(steps, Growth.FAST_MAPS) + 0.032 * maxi(0, steps - Growth.FAST_MAPS)
 
 
 func danger_scale() -> float:
-	var steps: int = maxi(0, depth() - 1)
-	return 1.0 + 0.022 * mini(steps, 15) + 0.006 * maxi(0, steps - 15)
+	var steps: int = clampi(depth() - 1, 0, Growth.LAST_GROWTH_MAP - 1)
+	var middle: int = clampi(steps - Growth.FAST_MAPS, 0, 15)
+	return 1.0 + 0.022 * mini(steps, Growth.FAST_MAPS) + 0.038 * middle + 0.010 * maxi(0, steps - Growth.FAST_MAPS - 15)
+
+
+func pressure() -> int:
+	return int(completed >= 1) + int(completed >= 3) + int(completed >= 6)
 
 
 func power(rank: int) -> float:
@@ -94,14 +108,62 @@ func armor(rank: int) -> float:
 	return 0.56 * rank / (rank + 12.0)
 
 
-func effect(index: int, increase: int = 0) -> String:
-	var n: int = ranks[index] + increase
+func allocated() -> int:
+	var points: int = 0
+	for rank: int in ranks:
+		points += rank
+	return points
+
+
+func grade(index: int, increase: int = 0) -> int:
+	var rank: int = ranks[index] + increase
+	return int(rank >= UNLOCKS[0]) + int(rank >= UNLOCKS[1]) + int(rank >= UNLOCKS[2])
+
+
+func trait_text(index: int, tier: int) -> String:
 	match index:
-		0:
-			return "+%.1f%% к урону" % (100.0 * power(n))
-		1:
-			return "−%.1f%% к откату" % (100.0 * tempo(n))
-	return "−%.1f%% к урону по герою" % (100.0 * armor(n))
+		Path.POWER:
+			return "Три удара по одной цели вызывают взрыв на %d урона. Раз в %d с." % [int(RUPTURE_DAMAGE[tier]), int(RUPTURE_INTERVAL)]
+		Path.TEMPO:
+			return "Рывок оставляет след. Он наносит %d урона и замедляет мелких врагов." % int(TRAIL_DAMAGE[tier])
+	return "После %d с без урона следующий удар по герою слабее на %d%%." % [int(SHIELD_TIME[tier]), roundi(SHIELD_REDUCTION * 100.0)]
+
+
+func modifier(index: int, increase: int = 0) -> String:
+	var value: float = percent(index, increase)
+	if value <= 0.0:
+		return "0%"
+	var number: String = ("%.2f" % value).trim_suffix("0").trim_suffix(".0") if ranks[index] > 45 else ("%.1f" % value).trim_suffix(".0")
+	number = number.replace(".", ",")
+	return ("+" if index == Path.POWER else "−") + number + "%"
+
+
+func change(index: int) -> String:
+	return "%s   %s → %s" % [STATS[index], modifier(index), modifier(index, 1)]
+
+
+func details() -> String:
+	var lines: PackedStringArray = PackedStringArray()
+	for i: int in MASTERIES.size():
+		if ranks[i] < 1:
+			continue
+		var tier: int = grade(i)
+		lines.append("%s %d  ·  %s %s" % [MASTERIES[i], ranks[i], STATS[i], modifier(i)])
+		if tier > 0:
+			lines.append("%s. %s" % [TRAITS[i], trait_text(i, tier)])
+		if tier < UNLOCKS.size():
+			lines.append("Ранг %d  ·  %s" % [UNLOCKS[tier], TRAITS[i] if tier == 0 else "Усиление приёма"])
+	return "\n".join(lines)
+
+
+func percent(index: int, increase: int = 0) -> float:
+	var rank: int = ranks[index] + increase
+	match index:
+		Path.POWER:
+			return power(rank) * 100.0
+		Path.TEMPO:
+			return tempo(rank) * 100.0
+	return armor(rank) * 100.0
 
 
 func summary() -> String:

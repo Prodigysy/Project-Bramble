@@ -79,6 +79,18 @@ func branch(id: Build.Branch, tier: int, mutation: Build.Fusion, badge: Control,
 		button.accessibility_description += " Мутация «%s». %s" % [recipe, effect]
 
 
+func mastery(heading: String, change: String, trait_name: String, effect: String, tier: int, symbol: int) -> void:
+	sigil = symbol
+	maximum = 3
+	rank = tier
+	_copy(heading, 151, 29, 22, Thorns.IVORY, true)
+	_copy(change, 179, 25, 17, accent, true)
+	_copy(trait_name, 219, 32, 18, Thorns.IVORY if tier > 0 else Thorns.GOLD, true)
+	_copy(effect, 251, 91, 17, Thorns.PALE)
+	button.accessibility_name += ". " + heading
+	button.accessibility_description = "%s. %s. %s" % [change, trait_name, effect]
+
+
 func reward(heading: String, description: String, symbol: int) -> void:
 	sigil = symbol
 	summary(heading, description)

@@ -10,6 +10,7 @@ const Prep = preload("res://game/biome_preparation.gd")
 const Moves = preload("res://game/refuge_moves.gd")
 const Haven = preload("res://game/biome_haven.gd")
 const BiomePages = preload("res://game/biome_pages.gd")
+const Training = BiomePages.Training
 const BiomeCrossing = preload("res://game/biome_crossing.gd")
 const FRESH_BIOME: StringName = &"bramble_new_biome"
 const WakeRelics = WakeRun.Relics
@@ -95,6 +96,7 @@ var charting: Journey
 var preparing: Prep
 var biome_pages: BiomePages
 var mastery_draft_level: int = -1
+var training: Training
 var wake_relics: WakeRelics = WakeRelics.new()
 var checkpoint: WaterworksCheckpoint = WaterworksCheckpoint.new()
 var checkpoint_id: String = ""
@@ -233,7 +235,7 @@ func _setup_world() -> void:
 func _pause() -> void:
 	super()
 	if wake != null:
-		hud.show_wake_loadout(wake_relics, journey.summary() if journey != null else "")
+		hud.show_wake_loadout(wake_relics, journey.summary() if journey != null else "", journey.details() if journey != null else "")
 		if journey != null:
 			var loot: Vector2i = root_run.earned - root_run.banked
 			hud.show_hauled_loot(loot, RootProfile.Bonds.GIFTS[journey.region], journey.cargo)
@@ -282,6 +284,10 @@ func _open_atlas(new_hero: bool = false) -> void:
 func _choose_route(index: int) -> void:
 	if index == Prep.BACK:
 		_show_refuge()
+	elif index == Training.OPEN and charting != null and charting == haven.expedition and charting.allocated() > 0:
+		menu = Menu.RETRAIN
+		training = Training.new(charting)
+		training.open(hud)
 	elif index == Prep.FINISH and haven.expedition != null:
 		_end_journey()
 	elif index == Prep.CHANGE and haven.expedition != null:
@@ -301,6 +307,23 @@ func _choose_route(index: int) -> void:
 			preparing.route.start(charting.run_seed, charting.skip_first)
 			preparing.route.choose(index)
 			_prepare_hero()
+
+
+func _retrain(index: int) -> void:
+	if index == Training.APPLY:
+		if not training.ready():
+			return
+		var previous: PackedInt32Array = journey.ranks
+		journey.ranks = training.preview.ranks.duplicate()
+		if not _write_home_checkpoint():
+			journey.ranks = previous
+			training.save_failed()
+			return
+	elif index != Training.BACK:
+		training.change(index)
+		return
+	training = null
+	_open_atlas()
 
 
 func _leave_hero_selection() -> void:
@@ -416,11 +439,16 @@ func _depart_prepared() -> void:
 func _save_home() -> void:
 	if not haven.store(root_run, root_profile):
 		return
+	haven.saved = _write_home_checkpoint()
+
+
+func _write_home_checkpoint() -> bool:
 	var key: String = "cradle" if journey.region < 0 else WakeMap.CHAPTERS[journey.region]
 	var next: String = checkpoint.save(self, key, wake_relics.gifts, journey, wake_relics.timers())
-	if not next.is_empty():
-		checkpoint_id = next
-		haven.saved = true
+	if next.is_empty():
+		return false
+	checkpoint_id = next
+	return true
 
 
 func _crossroads(restored: bool = false) -> void:
@@ -476,6 +504,16 @@ func _biome_summary() -> String:
 
 
 func _biome_input(event: InputEventKey) -> bool:
+	if menu == Menu.RETRAIN:
+		if event.is_action_pressed("ui_cancel"):
+			_choose(Training.BACK)
+			return true
+		var key: Key = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
+		var path: int = int(key) - (KEY_KP_1 if key >= KEY_KP_1 and key <= KEY_KP_3 else KEY_1)
+		if path in [0, 1, 2]:
+			_choose(path + (Training.DECREASE if event.shift_pressed else 0))
+			return true
+		return false
 	if menu == Menu.UPGRADE and level == mastery_draft_level and event.is_action_pressed("ui_cancel"):
 		_choose(HUD.MASTERY_BACK)
 		return true
@@ -510,6 +548,12 @@ func _level_limit() -> int:
 	return super()
 
 
+func _surplus_map() -> int:
+	if stage == Stage.WAKE:
+		return Growth.LEVEL_CAP + journey.depth() if journey != null and not journey.crossroads else 0
+	return super()
+
+
 func _xp_goal() -> int:
 	if stage == Stage.WAKE and journey != null:
 		return Growth.biome_goal(level) if level < _level_limit() else 0
@@ -539,6 +583,9 @@ func _choose(index: int) -> void:
 		return
 	if preparing != null:
 		_prepare_choice(index)
+		return
+	if menu == Menu.RETRAIN:
+		_retrain(index)
 		return
 	if menu == Menu.WAKE_PATH:
 		_choose_route(index)
@@ -1047,6 +1094,8 @@ func _move_across_field(origin: Vector2, target: Vector2, delta: float) -> Vecto
 
 func _start_dash(direction: Vector2) -> void:
 	super(direction)
+	if wake != null and wake.mastery != null and journey.grade(Journey.Path.TEMPO) > 0:
+		class_effects.dash_tracked = true
 	if root_run.step >= 0:
 		moves.leave(self)
 		class_effects.dash_tracked = true
@@ -1057,6 +1106,8 @@ func _finish_class_dash() -> void:
 		super()
 	if root_run.step >= 0:
 		moves.land(self)
+	if wake != null and wake.mastery != null:
+		wake.mastery.land(self)
 
 
 func _update_enemies(delta: float) -> void:
@@ -1075,6 +1126,8 @@ func _update_enemies(delta: float) -> void:
 
 
 func _enemy_impact(enemy: Enemy, amount: float, direction: Vector2, critical: bool, direct: bool, guarded: bool) -> void:
+	if stage == Stage.WAKE and wake.mastery != null:
+		wake.mastery.impact(self, enemy)
 	if stage == Stage.WATERWORKS:
 		waterworks.sync_health(enemy)
 	if direction.is_zero_approx():
@@ -1111,9 +1164,13 @@ func _hurt(damage: float, source: String = "") -> void:
 			damage *= 0.85
 		if WakeRelics.Gift.QUENCH in wake_relics.gifts:
 			damage *= 0.83
+		if wake.mastery != null and wake.mastery.guarded:
+			damage *= 1.0 - Journey.SHIELD_REDUCTION
 	var before: float = hp
 	super(damage, source)
 	if hp < before:
+		if stage == Stage.WAKE and wake.mastery != null:
+			wake.mastery.hurt(self)
 		feedback.hurt(skill_stage.surface_point(player), before - hp)
 
 
@@ -1170,8 +1227,10 @@ func _refresh_hud(snap: bool = false) -> void:
 	hud.set_waterworks_available(_can_travel_from_grove())
 	if wake != null and stage == Stage.WAKE:
 		var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
+		if wake.mastery != null and wake.mastery.guarded:
+			aim_mode = "Панцирь  ·  " + aim_mode
 		hud.update_run(int(time + throne_time), wake.route.objective(), wake.notice(), aim_mode)
-		if journey != null and level == _level_limit() and level < Growth.BIOME_CAP:
+		if journey != null and level == _level_limit() and level < Growth.BIOME_CAP and not hud.refining:
 			hud.xp_text.text = "До перехода"
 	if cradle != null and stage == Stage.CRADLE:
 		var aim_mode: String = "Автоприцел" if auto_aim or touch_controls else "Прицел мышью"
@@ -1688,7 +1747,7 @@ func _resize_pool(pool: Array[MeshInstance3D], count: int) -> void:
 
 
 func _draw_projected_combat() -> void:
-	if menu in [Menu.EPILOGUE, Menu.EXPEDITION, Menu.WAKE_PATH, Menu.WAKE_RELIC, Menu.BIOME_BRANCH, Menu.BIOME_KIT, Menu.BIOME_MANUAL, Menu.MASTERY, Menu.BIOME_TRAVEL]:
+	if menu in [Menu.EPILOGUE, Menu.EXPEDITION, Menu.WAKE_PATH, Menu.WAKE_RELIC, Menu.BIOME_BRANCH, Menu.BIOME_KIT, Menu.BIOME_MANUAL, Menu.MASTERY, Menu.BIOME_TRAVEL, Menu.RETRAIN]:
 		return
 	if menu in [Menu.HOME, Menu.HERO_SELECT, Menu.MIRA_PROLOGUE, Menu.GLOSSARY, Menu.GLOSSARY_BUILD, Menu.SETTINGS, Menu.HISTORY, Menu.HISTORY_RESULT, Menu.REFUGE]:
 		return

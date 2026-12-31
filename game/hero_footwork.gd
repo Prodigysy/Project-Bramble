@@ -111,6 +111,8 @@ func _step(rig: Skeleton3D, leg: Leg, unit: float, dt: float) -> void:
 	var drop: float = height - shift.y
 	var sole: float = toe.y * unit + drop
 	var ground: float = minf(sole - TOE[hero], start.y + drop - CONTACT[hero])
+	if hero == Heroes.Kind.GARRUK:
+		ground = start.y + drop - CONTACT[hero]
 	var plant: float = 1.0 - smoothstep(0.010, 0.088, ground)
 	var backward: float = 0.5 * (1.0 - direction.z)
 	var along: float = (address.z + 0.065) * lerpf(1.0, LENGTH[hero], plant)
@@ -123,6 +125,8 @@ func _step(rig: Skeleton3D, leg: Leg, unit: float, dt: float) -> void:
 	target.y += drop
 	var contact_height: float = maxf(CONTACT[hero], TOE[hero] + (start.y - toe.y * unit))
 	target.y = lerpf(target.y, contact_height, plant * 0.75)
+	if hero == Heroes.Kind.GARRUK:
+		target.y += 0.045 * smoothstep(0.016, 0.091, ground)
 	var resting: Vector3 = start - shift + Vector3.UP * height
 	var desired: Vector3 = resting.lerp(target, weight)
 	var pivot_lift: float = maxf(0.0, leg.side * pivot_step)

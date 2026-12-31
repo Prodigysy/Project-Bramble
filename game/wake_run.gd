@@ -15,6 +15,7 @@ const Archive = preload("res://game/wake_archive.gd")
 const Chart = preload("res://game/wake_chart.gd")
 const Route = preload("res://game/wake_route.gd")
 const Layout = preload("res://game/biome_layout.gd")
+const Mastery = preload("res://game/biome_mastery.gd")
 const Journey = preload("res://game/biome_journey.gd")
 const Meter = preload("res://game/encounter_meter.gd")
 const Relics = Route.Relics
@@ -28,6 +29,7 @@ const Kind = Unit.Kind
 var map: Map
 var region: Region
 var depth: int = 0
+var mastery: Mastery
 var world: Kit = Kit.new()
 var navigation: Chart = Chart.new()
 var danger: Danger
@@ -65,6 +67,7 @@ func enter(game: Combat, light: DirectionalLight3D, environment: Environment, ar
 	practice = quick
 	if voyage != null:
 		depth = voyage.depth()
+		mastery = Mastery.new(voyage)
 		map = Layout.new(area, voyage.map_seed(), voyage.leg)
 	else:
 		map = Map.new(area)
@@ -217,6 +220,8 @@ func _start_boss(game: Combat) -> void:
 	var spot: Vector2 = _free_spot(map.center(Site.ARENA),92.0,-PI*0.5,121.0,230.0)
 	var unit: Unit = _spawn(game,type,Site.ARENA,spot)
 	chief = Chief.new(unit,map,danger,Site.REST in route.complete,Site.REST in route.complete)
+	if mastery != null:
+		chief.pressure = mastery.route.pressure()
 	chief.summon.connect(_reinforce.bind(game))
 	chief.warning.connect(announce)
 	announce(["Звон колокола поднимет волну. Перешагни её рывком.","После двойного удара откроется топка.","Затмение · ищи светлый круг у Архивариуса."][region])
@@ -316,6 +321,8 @@ func advance(game: Combat, dt: float) -> void:
 	notice_left = maxf(0.0,notice_left-dt)
 	hero = game.player
 	relics.tick(dt,game.dash_cooldown)
+	if mastery != null:
+		mastery.advance(game, dt)
 	route.advance(game,danger,dt,units)
 	if chief!=null:
 		if chief.alive():

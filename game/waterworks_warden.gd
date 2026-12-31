@@ -180,7 +180,7 @@ func advance(delta: float, player: Vector3) -> void:
 		State.FLOOD:
 			var previous_head: float = wave_head
 			wave_head = lerpf(HEAD_Z, END_Z, 1.0 - remaining / FLOOD_TIME)
-			if not hit_this_attack and absf(player.x - LANE_X[lane]) <= WAVE_HALF_WIDTH and player.z >= previous_head - WAVE_LENGTH and player.z <= wave_head:
+			if not hit_this_attack and absf(player.x - LANE_X[lane]) <= WAVE_HALF_WIDTH and player.z >= maxf(HEAD_Z, previous_head - WAVE_LENGTH) and player.z <= wave_head:
 				hit_this_attack = true
 				damage_requested.emit(24.0, true)
 			if remaining <= 0.0:

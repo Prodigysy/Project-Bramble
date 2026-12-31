@@ -7,7 +7,7 @@ enum QueenCast { NONE, OPENING, FAN, SUMMON, WITHERING }
 enum Menu {
 	NONE, HOME, HERO_SELECT, GLOSSARY, GLOSSARY_BUILD, SETTINGS, HISTORY, HISTORY_RESULT,
 	UPGRADE, REPLACE_SKILL, PAUSE, RESULT, ALTAR_REWARD, MIRA_PROLOGUE, REFUGE, BANISH, EPILOGUE, EXPEDITION, WAKE_PATH, WAKE_RELIC,
-	BIOME_BRANCH, BIOME_KIT, BIOME_MANUAL, MASTERY, BIOME_TRAVEL,
+	BIOME_BRANCH, BIOME_KIT, BIOME_MANUAL, MASTERY, BIOME_TRAVEL, RETRAIN,
 }
 
 const GroveMap = preload("res://game/grove_map.gd")
@@ -61,7 +61,7 @@ const CRAWLER_PACK_RADIUS: float = 76.0
 const CRAWLER_PACK_ALLIES: int = 2
 const CRAWLER_PACK_DAMAGE_FACTOR: float = 0.50
 const GOLEM_START := 115.0
-const SHOOTER_WINDUP: float = 0.32
+const SHOOTER_WINDUP: float = 0.42
 const SHOOTER_RANGE: float = 440.0
 const SHOOTER_HIT_SOURCE: String = "Выстрел стрелка"
 const GOLEM_WINDUP: float = 0.95
@@ -91,7 +91,7 @@ const WAVES := [
 	{"until": 205.0, "name": "Последний натиск", "interval": 1.12, "count": 3, "cap": 65, "shooters": 0.35},
 ]
 const PLAYER_RADIUS := 13.0
-const MIRA_FLASK_RANGE: float = 375.0
+const MIRA_FLASK_RANGE: float = 400.0
 const INK := Color("#101520")
 const GOLD := Color("#efc67a")
 const MINT := Color("#68e0b9")
@@ -120,7 +120,7 @@ const Art = ClassEffects.Art
 const Seed = ClassEffects.Seed
 const Branch = ClassBuild.Branch
 const Fusion = ClassBuild.Fusion
-const PICKUP_RANGE := 92.0
+const PICKUP_RANGE: float = 104.0
 const DRILL_BONUS: float = 0.03
 const QUEEN_HEALTH: float = 14000.0
 
@@ -150,6 +150,7 @@ class Enemy:
 	var frost_mark: bool = false
 	var frost_slow: float = 0.0
 	var guard_break: float = 0.0
+	var spore_ready_at: float = 0.0
 	var thorn_ready_at: float = 0.0
 	var sword_ready_at: float = 0.0
 	var venom_left: float = 0.0
@@ -207,6 +208,7 @@ class Shot:
 	var ignore_until: float = 0.0
 	var loop_target: Enemy
 	var class_center: bool = false
+	var precision: bool = false
 	var class_edge: float = 0.0
 	var dart_effect: bool = false
 	var cast_offset: Vector3 = Vector3.ZERO
@@ -236,6 +238,7 @@ class Gem:
 	var pos: Vector2
 	var value: int
 	var healing: float
+	var attracted: bool = false
 
 	func _init(origin: Vector2, amount: int, recovery: float) -> void:
 		pos = origin
@@ -266,6 +269,8 @@ class AcidPool:
 	var tick_left := 0.0
 	var damage: float
 	var damage_skill: String = ""
+	var splash: float = 0.0
+	var dissolves_shot: bool = false
 	var growth: float = 0.0
 	var max_radius: float = 0.0
 	var strength: float = 0.0
@@ -351,6 +356,7 @@ var volley_pending: bool = false
 var amber_target: Enemy
 var amber_hits: int = 0
 var dash_mark_target: Enemy
+var dart_ready: bool = false
 var acid_casts: int = 0
 var carrier_ready: float = 0.0
 var sword_angle: float = 0.0
@@ -635,11 +641,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		touch_axis = ((event.position - touch_origin) / 62.0).limit_length()
 
 
+func _progression_hint() -> String:
+	var limit: int = _level_limit()
+	if level >= limit and not root_run.id.is_empty() and _surplus_map() > 0:
+		return "За каждые %d XP сверх предела получаешь 1 ед. смолы. За карту — до %d ед." % [Growth.resin_cost(level), Growth.resin_limit(level)]
+	if limit == Growth.GROVE_LIMIT:
+		if class_build.fusion == ClassBuild.Fusion.NONE:
+			return "Роща  ·  Развей две ветки до III ранга, чтобы получить мутацию. Предел — уровень %d." % limit
+		return "Роща  ·  На %d-м уровне откроется третий слот и пробуждение общих навыков." % (limit + 1)
+	if limit == Growth.WATERWORKS_LIMIT:
+		return "Водоводы  ·  Усиливай общие навыки до III ранга. На %d-м уровне откроется четвёртый слот." % (limit + 1)
+	if limit == Growth.LEVEL_CAP:
+		return "Колыбель  ·  После победы над Сердцем карта биомов откроется в убежище." if level < limit else ""
+	return "На этой карте доступен уровень %d. Каждый путь мастерства даёт приём на 3-м ранге." % limit
+
+
 func _pause() -> void:
 	menu = Menu.PAUSE
 	move_finger = -1
 	touch_axis = Vector2.ZERO
-	hud.show_pause(hero_data, _specialization(), level, int(time + throne_time), root_run.earned, touch_controls)
+	hud.show_pause(hero_data, _specialization(), level, int(time + throne_time), root_run.earned, touch_controls, _progression_hint())
 
 
 func _choose(index: int) -> void:
@@ -977,7 +998,7 @@ func _update_player(delta: float) -> void:
 		return
 	var attack_position: Vector2 = mouse_position
 	if aiming_automatically:
-		var target_range: float = 400.0 if hero == Heroes.Kind.MIRA else INF
+		var target_range: float = MIRA_FLASK_RANGE if hero == Heroes.Kind.MIRA else INF
 		var target: Enemy = _visible_target(target_range)
 		if target == null:
 			primary_windup = 0.0
@@ -1013,6 +1034,8 @@ func _update_player(delta: float) -> void:
 		Heroes.Kind.LON, Heroes.Kind.SWORDSMAN, Heroes.Kind.ASSASSIN:
 			witness.attack(self)
 	primary_windup = 0.0
+	if run_skills.gale_left > 0.0 and run_skills.ranks[RunSkills.Kind.GALE] > 0:
+		fire_cooldown /= 1.0 + RunSkills.GALE_BONUS
 	fire_cooldown = maxf(0.0, fire_cooldown - release)
 
 
@@ -1085,12 +1108,13 @@ func _start_dash(direction: Vector2) -> void:
 	breakthrough_rank = run_skills.ranks[RunSkills.Kind.BREAKTHROUGH]
 	breakthrough_contacts.clear()
 	volley_pending = run_skills.ranks[RunSkills.Kind.VOLLEY] > 0
-	sunder_ready = run_skills.ranks[RunSkills.Kind.SUNDER] == Growth.MAX_RANK
+	sunder_ready = run_skills.ranks[RunSkills.Kind.SUNDER] > 0
 	if run_skills.ranks[RunSkills.Kind.SPORES] == Growth.MAX_RANK:
 		run_skills.spore_kills = mini(RunSkills.SPORE_KILLS, run_skills.spore_kills + 2)
 		class_effects.pulse(Art.SPORES, player, player, 35.0, 0.3)
-	if run_skills.ranks[RunSkills.Kind.GALE] == Growth.MAX_RANK:
-		run_skills.gale_left = RunSkills.GALE_TIMES[Growth.MAX_RANK]
+	var gale_rank: int = run_skills.ranks[RunSkills.Kind.GALE]
+	if gale_rank > 0:
+		run_skills.gale_left = RunSkills.GALE_TIMES[gale_rank]
 		class_effects.pulse(Art.GALE, player, player, 52.0, 0.46)
 	_start_class_dash()
 	if run_skills.ranks[RunSkills.Kind.MINE] > 0:
@@ -1130,7 +1154,7 @@ func _fire_darts() -> void:
 		if converge != null and (index == 0 or index == count - 1):
 			_arc_dart(player, converge, null, combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR * 0.47, Branch.FEATHER, null, signf(deviation))
 			continue
-		var critical: bool = rng.randf() * 100.0 < float(combat_stats.crit)
+		var critical: bool = rng.randf() * 100.0 < float(combat_stats.crit) or (center and dart_ready)
 		var damage: float = combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR * (1.0 if center else 0.66)
 		if critical:
 			damage *= combat_stats.crit_multiplier
@@ -1145,12 +1169,14 @@ func _fire_darts() -> void:
 		shot.dart_effect = true
 		shot.critical = critical
 		shot.class_center = center
+		shot.precision = center
 		if not center and mutation == Fusion.FLANKS:
 			shot.class_edge = signf(deviation)
 		shot.damage_skill = hero_data.attack if center else _class_source(Branch.FEATHER)
 		shot.returns = mutated
-		shot.bonus_pierces = 1 if feather == 3 else 0
+		shot.bonus_pierces = int(center) + int(feather == 3)
 		shots.append(shot)
+	dart_ready = false
 	if class_effects.shadow_ready and dash_time <= 0.0:
 		_fire_shadow()
 
@@ -1442,6 +1468,8 @@ func _start_class_dash() -> void:
 		class_effects.shadow_ready = false
 		class_effects.shadow_left = 0.0
 		dash_mark_target = amber_target if amber_hits >= 2 else null
+		dart_ready = true
+		invulnerable = maxf(invulnerable, dash_time + 0.32)
 	elif hero == Heroes.Kind.GARRUK:
 		if class_build.fusion == Fusion.SIEGE_RAM and class_effects.dash_charged:
 			invulnerable = maxf(invulnerable, dash_time + 0.30)
@@ -1637,6 +1665,7 @@ func _reset_class_effects() -> void:
 	amber_target = null
 	amber_hits = 0
 	dash_mark_target = null
+	dart_ready = false
 	acid_casts = 0
 	carrier_ready = 0.0
 	if hero == Heroes.Kind.VESPER:
@@ -1965,6 +1994,8 @@ func _update_flasks(delta: float) -> void:
 
 func _add_acid(position: Vector2) -> void:
 	var pool: AcidPool = AcidPool.new(position, combat_stats.radius, combat_stats.duration, combat_stats.damage)
+	pool.splash = combat_stats.damage * 2.45
+	pool.dissolves_shot = true
 	var mycelium: int = class_build.active_rank(Branch.MYCELIUM)
 	var mutation: ClassBuild.Fusion = class_build.fusion
 	if mycelium > 0 or mutation in [Fusion.BOIL, Fusion.CARRIER, Fusion.BOG]:
@@ -2134,6 +2165,8 @@ func _update_acid(delta: float) -> void:
 		if pool.tick_left > 0.0:
 			continue
 		pool.tick_left += 0.31
+		var splash: float = pool.splash
+		pool.splash = 0.0
 		for index: int in range(enemies.size() - 1, -1, -1):
 			var enemy: Enemy = enemies[index]
 			if not _hit_segment(enemy.pos, pool.pos, pool.end, pool.radius + enemy.radius):
@@ -2145,7 +2178,7 @@ func _update_acid(delta: float) -> void:
 				_acid_class_contact(enemy, pool)
 			var before: float = enemy.hp
 			if pool.damage_skill.is_empty():
-				_damage_enemy(index, pool.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR, hero_data.attack)
+				_damage_enemy(index, (pool.damage + splash) * Heroes.BASIC_ATTACK_DAMAGE_FACTOR, hero_data.attack)
 			else:
 				_damage_enemy(index, pool.damage, pool.damage_skill, false)
 			if enemy.hp < before:
@@ -2341,6 +2374,9 @@ func _update_grove(delta: float) -> void:
 		return
 	if time >= float(WAVES[wave_index].until):
 		wave_index += 1
+		for gem: Gem in gems:
+			if gem.healing == 0.0 and player.distance_squared_to(gem.pos) < 510.0 * 510.0:
+				gem.attracted = true
 		spawn_cooldown = 0.0
 		_announce(WAVES[wave_index].name)
 	var wave: Dictionary = WAVES[wave_index]
@@ -2444,7 +2480,7 @@ func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 		Foe.ROGACH:
 			enemy = Enemy.new(kind, spot, 125.0 + time * 0.25, 23.0, 100.0)
 		Foe.HEALER:
-			enemy = Enemy.new(kind, spot, 750.0, 22.0, 0.0)
+			enemy = Enemy.new(kind, spot, 650.0, 22.0, 0.0)
 		_:
 			enemy = Enemy.new(kind, spot, QUEEN_HEALTH, 35, 0)
 	if stage == Stage.GROVE and wave_index == WAVES.size() - 1 and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER, Foe.GUARDIAN]:
@@ -2522,7 +2558,7 @@ func _update_enemies(delta: float) -> void:
 				if not direction.is_zero_approx():
 					enemy.attack_direction = direction
 				enemy.bite_sequence += 1
-				_hurt(8.0, "Укус ползуна")
+				_hurt(7.0 if wave_index < 2 else 8.0, "Укус ползуна")
 				enemy.attack = 0.56
 				continue
 			if _start_enemy_windup(enemy, direction, distance):
@@ -2593,8 +2629,8 @@ func _start_enemy_windup(enemy: Enemy, direction: Vector2, distance: float) -> b
 func _resolve_enemy_attack(enemy: Enemy) -> void:
 	match enemy.kind:
 		Foe.SHOOTER:
-			_enemy_burst(enemy.pos, enemy.attack_direction.angle(), 1, 0.0, 380.0, 11.0, SHOOTER_HIT_SOURCE)
-			enemy.attack = 1.05
+			_enemy_burst(enemy.pos, enemy.attack_direction.angle(), 1, 0.0, 350.0, 11.0, SHOOTER_HIT_SOURCE)
+			enemy.attack = 1.24
 		Foe.GOLEM:
 			sweep_pos = enemy.pos
 			sweep_direction = enemy.attack_direction
@@ -2662,6 +2698,15 @@ func _enemy_burst(origin: Vector2, angle: float, count: int, spread: float, spee
 		shots.append(shot)
 
 
+func _dissolve_shot(start: Vector2, end: Vector2) -> bool:
+	for pool: AcidPool in acid_pools:
+		if pool.dissolves_shot and not pool.strip and _hit_segment(pool.pos, start, end, pool.radius):
+			pool.dissolves_shot = false
+			attack_effects.add_impact(AttackEffects.Kind.ACID_SPLASH, end, Vector2.RIGHT, 28.0)
+			return true
+	return false
+
+
 func _update_shots(delta: float) -> void:
 	for index in range(shots.size() - 1, -1, -1):
 		var shot := shots[index]
@@ -2697,7 +2742,9 @@ func _update_shots(delta: float) -> void:
 		else:
 			shot.pos += shot.velocity * delta
 		if shot.hostile:
-			if stage == Stage.THRONE and _pillar_hit(previous, shot.pos, 23.0) >= 0:
+			if hero == Heroes.Kind.MIRA and _dissolve_shot(previous, shot.pos):
+				shots.remove_at(index)
+			elif stage == Stage.THRONE and _pillar_hit(previous, shot.pos, 23.0) >= 0:
 				shots.remove_at(index)
 			elif _hit_segment(player, previous, shot.pos, PLAYER_RADIUS + 4.0):
 				if _block_class_shot(shot):
@@ -2723,7 +2770,10 @@ func _update_shots(delta: float) -> void:
 				if (shot.class_center or shot.class_edge != 0.0) and _class_hittable(enemy):
 					extra = _class_dart_hit(shot, enemy)
 				var critical_hit: bool = shot.critical or extra > 0.0
-				_damage_enemy(enemy_index, shot.power + extra, shot.damage_skill, not shot.secondary, extra, _class_source(Branch.AMBER), critical_hit, shot.velocity)
+				var direct: float = shot.power
+				if shot.precision and shot.source_position.distance_squared_to(enemy.pos) >= Heroes.PRECISION_RANGE * Heroes.PRECISION_RANGE:
+					direct *= 1.5
+				_damage_enemy(enemy_index, direct + extra, shot.damage_skill, not shot.secondary, extra, _class_source(Branch.AMBER), critical_hit, shot.velocity)
 				if shot.loop_target != null and _class_hittable(shot.loop_target):
 					_arc_dart(enemy.pos, shot.loop_target, enemy, shot.power * 1.12, Branch.RICOCHET)
 					shot.loop_target = null
@@ -2775,11 +2825,11 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 		class_effects.sundering_left = 0.30
 	if sunder_rank > 0 and enemy.kind == Foe.GUARDIAN:
 		damage *= 1.0 + RunSkills.SUNDER_BONUS
-	if sunder_rank == Growth.MAX_RANK and sunder_ready and primary and _is_elite(enemy) and damage > 0.0:
+	if sunder_rank > 0 and sunder_ready and primary and _is_elite(enemy) and damage > 0.0:
 		sunder_ready = false
-		enemy.guard_break = 3.0
+		enemy.guard_break = maxf(enemy.guard_break, float(sunder_rank))
 		class_effects.pulse(Art.BREAK, player, enemy.pos, enemy.radius + 22.0, 0.46)
-	if sunder_rank >= 2 and enemy.guard_break > 0.0:
+	if sunder_rank > 0 and enemy.guard_break > 0.0:
 		damage *= 1.25
 	var after_sunder: float = damage
 	var spores_ready: bool = run_skills.spore_kills >= RunSkills.SPORE_KILLS
@@ -2857,6 +2907,9 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 			dash_cooldown = maxf(0.0, dash_cooldown - stolen * 0.06)
 		_heal(stolen)
 	if primary:
+		if run_skills.ranks[RunSkills.Kind.SPORES] > 0 and not spores_ready and enemy.hp > 0.0 and _is_elite(enemy) and time + throne_time >= enemy.spore_ready_at:
+			enemy.spore_ready_at = time + throne_time + RunSkills.SPORE_INTERVAL
+			run_skills.spore_kills += 1
 		if spores_ready and run_skills.ranks[RunSkills.Kind.SPORES] > 0:
 			run_skills.spore_kills = 0
 			spore_pending = true
@@ -2964,12 +3017,12 @@ func _apply_chain() -> void:
 			_trigger_pins(target.pos, combat_stats.damage * Heroes.BASIC_ATTACK_DAMAGE_FACTOR, class_build.fusion == Fusion.SCREEN)
 		origin = target.pos
 		_damage_enemy(target_index, RunSkills.CHAIN_DAMAGE, RunSkills.NAMES[RunSkills.Kind.CHAIN], false)
-	if rank == Growth.MAX_RANK and _class_hittable(visited[0]):
+	if (rank == Growth.MAX_RANK or (rank > 0 and visited.size() == 1)) and _class_hittable(visited[0]):
 		var first: int = enemies.find(visited[0])
 		if first >= 0:
 			var start: Vector2 = player if visited.size() == 1 else origin
 			class_effects.pulse(Art.BOLT, start, visited[0].pos, 15.0, 0.38, 0.10)
-			_damage_enemy(first, RunSkills.CHAIN_DAMAGE, RunSkills.NAMES[RunSkills.Kind.CHAIN], false)
+			_damage_enemy(first, RunSkills.SOLO_DAMAGE[rank], RunSkills.NAMES[RunSkills.Kind.CHAIN], false)
 
 
 func _orbit_point(index: int) -> Vector2:
@@ -3168,7 +3221,8 @@ func _collect(delta: float) -> void:
 		mutated = true
 		_update_combat_stats()
 		_announce(hero_data.seal)
-	var pickup_range: float = PICKUP_RANGE * root_run.factor(RootKind.MAGNET)
+	var long_reach: bool = hero == Heroes.Kind.VESPER or hero == Heroes.Kind.MIRA
+	var pickup_range: float = (150.0 if long_reach else PICKUP_RANGE) * root_run.factor(RootKind.MAGNET)
 	if run_skills.ranks[RunSkills.Kind.GALE] == Growth.MAX_RANK and run_skills.gale_left > 0.0:
 		pickup_range *= 2.0
 	for index in range(gems.size() - 1, -1, -1):
@@ -3184,8 +3238,12 @@ func _collect(delta: float) -> void:
 			if gem.healing > 0.0:
 				_heal_with_feedback(gem.healing)
 			gems.remove_at(index)
-		elif distance < pickup_range:
-			gem.pos = gem.pos.move_toward(player, 400.0 * delta * root_run.factor(RootKind.PULL))
+		else:
+			if not gem.attracted:
+				var collected_by_lynx: bool = hero == Heroes.Kind.LON and gem.healing == 0.0 and witness.companion.distance_squared_to(gem.pos) < 70.0 * 70.0
+				gem.attracted = distance < pickup_range or collected_by_lynx
+			if gem.attracted:
+				gem.pos = gem.pos.move_toward(player, 440.0 * delta * root_run.factor(RootKind.PULL))
 	var required: int = _xp_goal()
 	if required == 0:
 		xp = 0
@@ -3195,6 +3253,7 @@ func _collect(delta: float) -> void:
 	xp -= required
 	level += 1
 	if level >= _level_limit():
+		root_run.collect_surplus(_surplus_map(), level, xp)
 		xp = 0
 	_update_combat_stats()
 	_offer_upgrade()
@@ -3291,12 +3350,18 @@ func _level_limit() -> int:
 
 
 func _xp_goal() -> int:
-	return Growth.goal(level) if level < _level_limit() else 0
+	return Growth.chapter_goal(level, _level_limit())
 
 
 func _gain_experience(amount: int) -> void:
 	if level < _level_limit():
 		xp += amount
+	else:
+		root_run.collect_surplus(_surplus_map(), level, amount)
+
+
+func _surplus_map() -> int:
+	return _level_limit()
 
 
 func _enter_throne() -> void:
@@ -3621,7 +3686,13 @@ func _refresh_hud(snap: bool = false) -> void:
 		active_skill = ClassBuild.fusion_name(class_build.fusion)
 	elif class_build.active_rank(Branch.STRIP) > 0:
 		active_skill = ClassBuild.BRANCH_NAMES[Branch.STRIP]
-	hud.update_player(hero_data, hp, max_hp, level, xp, _xp_goal(), dash_cooldown, snap, active_skill, combat_stats.dash)
+	var goal: int = _xp_goal()
+	var surplus: int = -1
+	if goal == 0 and not root_run.id.is_empty():
+		var map_id: int = _surplus_map()
+		if map_id > 0:
+			surplus = root_run.overflow if map_id == root_run.overflow_map else 0
+	hud.update_player(hero_data, hp, max_hp, level, xp, goal, dash_cooldown, snap, active_skill, combat_stats.dash, surplus)
 	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
 	if stage in [Stage.WATERWORKS, Stage.CRADLE, Stage.WAKE]:
 		return

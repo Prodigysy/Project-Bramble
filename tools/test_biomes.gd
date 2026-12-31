@@ -8,6 +8,9 @@ const Site = Map.Site
 const Haven = preload("res://game/biome_haven.gd")
 const Lessons = preload("res://game/refuge_lessons.gd")
 const Growth = Journey.Growth
+const Training = preload("res://game/biome_training.gd")
+const RootRun = preload("res://game/root_run.gd")
+const Skills = RootRun.Skills
 
 var checked: int = 0
 var failed: int = 0
@@ -18,6 +21,10 @@ var world: Map
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var batches: int = clampi(int(args[0]), 1, 200) if not args.is_empty() else 2
+	_growth()
+	_training()
+	_surplus()
+	_leech()
 	_homecoming()
 	for sample: int in batches:
 		_journey(92831 + sample * 4157)
@@ -174,3 +181,115 @@ func _layout() -> void:
 	world.rebuild()
 	_check(world.available(world.center(Site.ARENA), 112.0), "boss spawn")
 	_path(world.center(Site.ARENA), Site.ARENA)
+
+
+func _growth() -> void:
+	var total: int = 0
+	for level: int in range(1, Growth.GROVE_LIMIT):
+		var needed: int = Growth.chapter_goal(level, Growth.GROVE_LIMIT)
+		_check(needed > 0 and needed >= Growth.goal(level - 1), "grove costs")
+		_check(Growth.chapter_goal(level, Growth.WATERWORKS_LIMIT) <= Growth.goal(Growth.GROVE_LIMIT), "catch up in canals")
+		total += needed
+	_check(total == 1130, "grove XP budget")
+	for chapter: int in [Growth.GROVE_LIMIT, Growth.WATERWORKS_LIMIT, Growth.LEVEL_CAP]:
+		_check(Growth.chapter_goal(chapter, chapter) == 0, "chapter cap")
+		_check(Growth.slots(chapter) == 2 + int(chapter > 12) + int(chapter > 16), "skill slots")
+	_check(Growth.rank_limit(12) == 2 and Growth.rank_limit(13) == 3, "awakened skills")
+	var path: Journey = Journey.new()
+	path.start(4567)
+	path.choose(0)
+	for n: int in range(Growth.BIOME_CAP - Growth.LEVEL_CAP):
+		path.ranks.fill(n)
+		var tier: int = int(n >= 3) + int(n >= 7) + int(n >= 12)
+		for index: int in Journey.MASTERIES.size():
+			_check(path.grade(index) == tier, "trait grade")
+			_check(path.percent(index, 1) > path.percent(index) and path.modifier(index, 1) != path.modifier(index), "visible mastery change")
+		_check(Growth.biome_goal(Growth.LEVEL_CAP + n) > 0, "biome XP budget")
+	_check(Growth.biome_goal(Growth.BIOME_CAP) == 0 and path.armor(79) < 1 and path.tempo(79) < 1, "late limits")
+	path.completed = 23
+	_check(path.depth() == Growth.LAST_GROWTH_MAP and path.level_limit() == Growth.BIOME_CAP, "last growth map")
+	var life: float = path.life_scale()
+	var danger: float = path.danger_scale()
+	path.completed = 100
+	_check(is_equal_approx(path.life_scale(), life) and is_equal_approx(path.danger_scale(), danger), "plateau")
+
+
+func _surplus() -> void:
+	var run: RootRun = RootRun.new()
+	run.collect_surplus(12, 12, 1000)
+	_check(run.earned == Vector2i.ZERO, "no surplus outside a run")
+	run.id = "surplus"
+	for map_id: int in [12, 16, 20, 21, 22, 89, 90, 91]:
+		var limit: int = map_id if map_id <= 20 else Growth.biome_limit(map_id - 20)
+		var cost: int = Growth.resin_cost(limit)
+		var maximum: int = Growth.resin_limit(limit)
+		var before: Vector2i = run.earned
+		run.collect_surplus(map_id, limit, cost - 1)
+		_check(run.overflow == cost - 1 and run.earned == before, "partial surplus")
+		var saved: RootRun = RootRun.new()
+		saved.restore(run.snapshot(), run.id)
+		saved.collect_surplus(map_id, limit, 1)
+		_check(saved.earned == before + Vector2i.RIGHT, "saved surplus")
+		saved.collect_surplus(map_id, limit, cost * 10)
+		run.restore(saved.snapshot(), saved.id)
+		run.collect_surplus(map_id, limit, cost)
+		_check(run.earned == before + Vector2i(maximum, 0), "surplus once per map")
+		if map_id == 20:
+			run.banked = run.earned
+	var bank: Vector2i = run.banked
+	var cargo: Vector2i = run.earned - bank
+	_check(run.forfeit() == cargo and run.earned == bank, "risk only unbanked surplus")
+	var legacy: Dictionary = run.snapshot()
+	legacy.erase("overflow_map")
+	legacy.erase("overflow")
+	var restored: RootRun = RootRun.new()
+	restored.restore(legacy, run.id)
+	_check(restored.overflow == 0 and restored.earned == bank, "legacy chest")
+
+
+func _leech() -> void:
+	var skills: Skills = Skills.new()
+	var dice: RandomNumberGenerator = RandomNumberGenerator.new()
+	dice.seed = 749837
+	var offers: int = 0
+	for attempt: int in 2000:
+		if Skills.Kind.LEECH in skills.candidates(dice, 2):
+			offers += 1
+	_check(offers >= 200 and offers <= 400, "leech offer rate")
+	for rank: int in range(1, 4):
+		skills.set_level(13)
+		_check(skills.select(Skills.Kind.LEECH), "leech rank")
+		skills.tick(1.0)
+		_check(is_equal_approx(skills.leech(10.0), 10.0 * Skills.LEECH_RATES[rank]), "leech ratio")
+		skills.tick(1.0)
+		var full: float = skills.leech(10000.0)
+		_check(is_equal_approx(full, Skills.LEECH_LIMITS[rank]) and is_zero_approx(skills.leech(10000.0)), "leech burst cap")
+		skills.tick(0.5)
+		_check(is_equal_approx(skills.leech(10000.0), full * 0.5), "leech recovery")
+
+
+func _training() -> void:
+	var route: Journey = Journey.new()
+	route.start(2395)
+	for completed: int in [0, 1, 2, 3, 5, 6, 12, 27]:
+		route.completed = completed
+		var stage: int = int(completed >= 1) + int(completed >= 3) + int(completed >= 6)
+		_check(route.pressure() == stage, "late patterns")
+	for points: int in range(Growth.BIOME_CAP - Growth.LEVEL_CAP + 1):
+		route.ranks = PackedInt32Array([points, 0, 0])
+		var plan: Training = Training.new(route)
+		_check(not plan.ready() and plan.available() == 0, "unchanged allocation")
+		plan.change(2)
+		plan.change(Training.DECREASE + 2)
+		_check(plan.preview.ranks == route.ranks, "empty point guard")
+		plan.change(Training.CLEAR)
+		_check(not plan.ready() and plan.available() == points, "reclaim points")
+		for threshold: int in [3, 7, 12, Growth.BIOME_CAP - Growth.LEVEL_CAP]:
+			plan.change(Training.ADVANCE + 1)
+			_check(plan.preview.ranks[1] == mini(points, threshold), "next trait")
+			_check(plan.preview.allocated() + plan.available() == points, "fixed budget")
+		_check(plan.ready() == (points > 0) and route.ranks[0] == points, "uncommitted preview")
+		for step: int in points:
+			plan.change(Training.DECREASE + 1)
+			plan.change(0)
+		_check(not plan.ready() and plan.preview.ranks == route.ranks, "original allocation")

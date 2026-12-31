@@ -90,6 +90,8 @@ var message := Label.new()
 var health_bar := Meter.new()
 var xp_bar := Meter.new()
 var last_level := 0
+var refining: bool = false
+var previous_resin: int = -1
 var overlay := ColorRect.new()
 var home_screen: ColorRect = ColorRect.new()
 var home_actions: Control = Control.new()
@@ -207,8 +209,8 @@ func _setup_run_panels() -> void:
 	waterworks_button.text = "В Водоводы   [F9]"
 	waterworks_button.tooltip_text = "Переход без сохранения. Герой и навыки останутся.\nВернуться в рощу в этом забеге нельзя."
 	waterworks_button.position = Vector2(24, 625)
-	expedition_button.text = "Главы 4–6   [F10]"
-	expedition_button.tooltip_text = "Переход в выбранную главу с готовым билдом 20-го уровня.\nПробный переход не меняет сохранение."
+	expedition_button.text = "Проба биомов   [F10]"
+	expedition_button.tooltip_text = "Войти в биом с готовым билдом 20-го уровня.\nПробный переход не меняет сохранение."
 	expedition_button.position = Vector2(24, 570)
 	for travel: Button in [waterworks_button, expedition_button]:
 		travel.size = Vector2(204, 46)
@@ -265,7 +267,7 @@ func toggle_map_overlay() -> void:
 		map_overlay.queue_redraw()
 
 
-func update_player(data: Heroes.Profile, health: float, max_health: float, level: int, xp: int, xp_goal: int, dash_cooldown: float, snap: bool, active_skill: String, cooldown: float) -> void:
+func update_player(data: Heroes.Profile, health: float, max_health: float, level: int, xp: int, xp_goal: int, dash_cooldown: float, snap: bool, active_skill: String, cooldown: float, surplus: int = -1) -> void:
 	status.visible = not overlay.visible
 	if hero_name.text != data.name:
 		hero_name.text = data.name
@@ -279,6 +281,20 @@ func update_player(data: Heroes.Profile, health: float, max_health: float, level
 	crest.set_state(level, low, dash_cooldown, cooldown)
 	health_text.text = "%d / %d HP" % [ceili(health), ceili(max_health)]
 	health_bar.set_fill(health / max_health, snap)
+	var resin: int = -1
+	if surplus >= 0:
+		var cost: int = RunSkills.Growth.resin_cost(level)
+		resin = floori(float(surplus) / cost)
+		if resin < RunSkills.Growth.resin_limit(level):
+			xp = surplus % cost
+			xp_goal = cost
+	refining = surplus >= 0 and xp_goal > 0
+	if resin != previous_resin:
+		level_text.text = "Смола +%d" % resin if resin > 0 else ("Смола" if resin == 0 else "Опыт")
+		xp_text.add_theme_color_override("font_color", Thorns.GOLD if resin >= 0 else EXPERIENCE)
+		xp_bar.tint = Color("#e89a38") if resin >= 0 else Color("#35cfae")
+		xp_bar.channel.set_shader_parameter("tint", xp_bar.tint)
+		xp_bar.queue_redraw()
 	if xp_goal > 0:
 		xp_text.text = "%d / %d XP" % [mini(xp, xp_goal), xp_goal]
 	elif level == RunSkills.Growth.GROVE_LIMIT:
@@ -286,8 +302,9 @@ func update_player(data: Heroes.Profile, health: float, max_health: float, level
 	elif level == RunSkills.Growth.WATERWORKS_LIMIT:
 		xp_text.text = "До Колыбели"
 	else:
-		xp_text.text = "Максимум"
-	xp_bar.set_fill(1.0 if xp_goal == 0 else float(xp) / xp_goal, snap or level != last_level)
+		xp_text.text = "Лимит карты" if resin >= 0 else "Максимум"
+	xp_bar.set_fill(1.0 if xp_goal == 0 else float(xp) / xp_goal, snap or level != last_level or previous_resin != resin)
+	previous_resin = resin
 	last_level = level
 	var skill_status: String = "готово" if dash_cooldown <= 0.0 else ("%.1f с" % maxf(0.1, dash_cooldown)).replace(".", ",")
 	skill_text.text = "Пробел   %s  ·  %s" % [active_skill, skill_status]
@@ -715,7 +732,7 @@ func show_hero_selection(heroes: Array[Heroes.Profile]) -> void:
 	roster.add_theme_constant_override("v_separation", 13)
 	roster.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	group.add_child(roster)
-	var panel: PanelContainer = Thorns.panel(Vector2(400, 467))
+	var panel: PanelContainer = Thorns.panel(Vector2(400, 494))
 	group.add_child(panel)
 	var card: VBoxContainer = Thorns.column(panel, 7)
 	for index: int in heroes.size():
@@ -839,7 +856,7 @@ func show_history(runs: Array[RunHistory.Record]) -> void:
 
 
 func show_expedition() -> void:
-	_page("За Колыбелью", "Пробный переход   ·   Герой 20-го уровня с готовым билдом", true)
+	_page("За Колыбелью", "Пробный переход   ·   Готовый герой 20-го уровня   ·   Без сохранения добычи", true)
 	var row: HBoxContainer = Thorns.row(sheet, 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var clues: Array[String] = [
@@ -898,9 +915,11 @@ func show_wake_choice(region: int, rotation: bool, owned: int = -1) -> void:
 	_open_options()
 
 
-func show_wake_loadout(loadout: WakeRelics, mastery: String = "") -> void:
+func show_wake_loadout(loadout: WakeRelics, mastery: String = "", details: String = "") -> void:
 	if not mastery.is_empty():
-		Thorns.label(sheet, mastery, 17, Thorns.GOLD, false, true)
+		var meter: Label = Thorns.label(sheet, mastery, 17, Thorns.GOLD, false, true)
+		meter.tooltip_text = details
+		meter.mouse_filter = Control.MOUSE_FILTER_STOP
 	if loadout.gifts.is_empty():
 		return
 	Thorns.rule(sheet)
@@ -942,8 +961,8 @@ func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
 	_open_options()
 
 
-func show_pause(data: Heroes.Profile, specialization: String, level: int, elapsed: int, loot: Vector2i, touch: bool) -> void:
-	_page("Пауза")
+func show_pause(data: Heroes.Profile, specialization: String, level: int, elapsed: int, loot: Vector2i, touch: bool, progress: String = "") -> void:
+	_page("Пауза", progress)
 	var sections: HBoxContainer = Thorns.row(sheet, 18)
 	var actions: VBoxContainer = Thorns.column(sections, 12)
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1013,7 +1032,7 @@ func show_draft(level: int, hero: Heroes.Profile, branches: Array[ClassBuild.Bra
 		elif build.selected.size() == 1:
 			hint = "Выбери пару для ветки «%s». Обе ветки третьего ранга откроют мутацию." % ClassBuild.BRANCH_NAMES[build.selected[0]]
 		else:
-			hint = "Повысь ранг ветки" if branches.size() == 1 else "Улучши одну из двух веток"
+			hint = "Улучши последнюю ветку, чтобы получить мутацию" if branches.size() == 1 and build.ranks[branches[0]] == ClassBuild.MAX_RANK - 1 else "Развей обе ветки до III ранга, чтобы получить мутацию"
 	var cards: HBoxContainer = _draft("Уровень %d" % level, hint)
 	for branch: ClassBuild.Branch in branches:
 		var rank: int = build.ranks[branch] + 1
@@ -1121,7 +1140,7 @@ func show_settings(window_mode: String, aim_mode: String, levels: PackedFloat32A
 		names.insert(4, "Роща → Водоводы")
 		shortcuts.insert(4, "F9")
 	if expedition_button.pressed.has_connections():
-		names.insert(5, "Роща → главы 4–6")
+		names.insert(5, "Проба биомов")
 		shortcuts.insert(5, "F10")
 	for index: int in names.size():
 		var key: HBoxContainer = Thorns.row(keys, 16)

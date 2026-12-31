@@ -10,12 +10,15 @@ const Map = Game.WakeMap
 const Region = Map.Region
 const Site = Map.Site
 const Menu = Base.Menu
+const Skill = Base.RunSkills.Kind
 const STEP: float = 1.0 / 60.0
 const MAX_TICKS: int = 60 * 720
 
 var game: Game
 var sample: int = 0
 var kit: int = 1
+var custom: Array[Skill] = []
+var focus: int = -1
 var target: int = 0
 var count: int = 1
 var tick: int = 0
@@ -46,6 +49,23 @@ func _run() -> void:
 		printerr("Expected hero (-1 for all), sample, kit, preferred biome and biome count.")
 		quit(2)
 		return
+	if args.size() > 5 and args[5] != "-":
+		for value: String in args[5].split(","):
+			if not Skill.has(value) or Skill[value] in custom:
+				printerr("Unknown or duplicate skill " + value)
+				quit(2)
+				return
+			custom.append(Skill[value] as Skill)
+		if custom.size() != Base.RunSkills.SLOT_COUNT:
+			printerr("Pass four distinct skill names.")
+			quit(2)
+			return
+	if args.size() > 6:
+		if not args[6].is_valid_int() or int(args[6]) not in [-1, 0, 1, 2]:
+			printerr("Expected mastery rotation (-1) or focus (0, 1, 2).")
+			quit(2)
+			return
+		focus = int(args[6])
 	var errors: int = 0
 	for hero: Kind in Kind.values():
 		if hero_id >= 0 and hero != hero_id:
@@ -100,7 +120,16 @@ func _play(hero: Kind) -> void:
 			game._choose(game.hero_choices.find(hero))
 			game._choose(sample % 5)
 			game._choose((sample + 1) % 4)
-			game._choose(kit)
+			if custom.is_empty():
+				game._choose(kit)
+			else:
+				game._choose(Game.Prep.MANUAL)
+				for skill: Skill in custom:
+					game._choose(skill)
+				game._choose(Game.Prep.ACCEPT)
+				if game.preparing == null or game.preparing.chosen != custom:
+					error = "Incorrect skill selection"
+					break
 			game._choose(Game.Prep.ACCEPT)
 		var secured: Vector2i = game.root_run.banked
 		for leg: int in range(1, 4):
@@ -128,7 +157,7 @@ func _play(hero: Kind) -> void:
 	if game.hp <= 0.0 and (game.root_run.earned != game.root_run.banked or game.checkpoint.read() or game.root_profile.bonds.lost_region != seen[-1]):
 		error = "Incorrect loss"
 	print("PLAYTEST ", JSON.stringify({
-		"hero": game.hero_data.name, "sample": sample, "kit": kit, "areas": records,
+		"hero": game.hero_data.name, "sample": sample, "kit": kit if custom.is_empty() else -1, "focus": focus, "areas": records,
 		"fusion": Build.fusion_name(game.class_build.fusion), "skills": game.run_skills.equipped_text(),
 		"damage": game.skill_damage, "level": game.level, "hp": game.hp, "max_hp": game.max_hp,
 		"resin": game.root_profile.resin, "hearts": game.root_profile.hearts, "gifts": game.root_profile.bonds.gifts,
@@ -181,7 +210,7 @@ func _leg() -> void:
 		if game.hp <= 0.0 or game.menu in [Menu.RESULT, Menu.BIOME_TRAVEL, Menu.REFUGE]:
 			break
 		if game.menu == Menu.MASTERY:
-			game._choose((game.level + 1) % 3)
+			game._choose(focus if focus >= 0 else (game.level + 1) % 3)
 		if game.menu == Menu.UPGRADE:
 			game._choose(0)
 		if game.menu == Menu.REPLACE_SKILL:
@@ -274,7 +303,11 @@ func _drive(goal: Vector2) -> Vector2:
 
 
 func _unsafe(pos: Vector2, mark: Run.Danger.Mark) -> bool:
-	return mark.damage > 0.0 and mark.windup - mark.age < 0.72 and mark.contains(pos) and (not mark.fired or mark.lifetime > 0.38)
+	if mark.windup - mark.age >= 0.72 or not mark.contains(pos):
+		return false
+	if mark.damage <= 0.0:
+		return mark.type == Run.Danger.Shape.LANE and mark.caster != null
+	return not mark.fired or mark.lifetime > 0.38
 
 
 func _axis(goal: Vector2, combat: bool) -> Vector2:

@@ -2,6 +2,7 @@ extends RefCounted
 
 const Profile = preload("res://game/root_profile.gd")
 const NodeKind = Profile.NodeKind
+const Growth = preload("res://game/run_progression.gd")
 const Skills = preload("res://game/run_skills.gd")
 
 var id: String = ""
@@ -15,6 +16,8 @@ var step: int = -1
 var lesson: int = 0
 var inspired: bool = false
 var elite_count: int = 0
+var overflow_map: int = 0
+var overflow: int = 0
 var collected: PackedStringArray = []
 
 
@@ -28,6 +31,8 @@ func start(profile: Profile) -> void:
 	earned = Vector2i.ZERO
 	banked = Vector2i.ZERO
 	elite_count = 0
+	overflow_map = 0
+	overflow = 0
 	collected.clear()
 	prepare(profile)
 
@@ -68,6 +73,20 @@ func reward(source: String, resin: int, hearts: int = 0) -> void:
 	earned += Vector2i(resin, hearts)
 
 
+func collect_surplus(map_id: int, level: int, amount: int) -> void:
+	if map_id <= 0 or amount <= 0 or id.is_empty():
+		return
+	if overflow_map != map_id:
+		overflow_map = map_id
+		overflow = 0
+	var cost: int = Growth.resin_cost(level)
+	var paid: int = floori(float(overflow) / cost)
+	overflow = mini(overflow + amount, cost * Growth.resin_limit(level))
+	var units: int = floori(float(overflow) / cost)
+	if units > paid:
+		earned.x += units - paid
+
+
 func elite() -> void:
 	if elite_count < 5 and not id.is_empty():
 		elite_count += 1
@@ -95,6 +114,7 @@ func snapshot() -> Dictionary:
 		"excluded": PackedInt32Array(excluded), "earned": earned, "banked": banked,
 		"step": step, "lesson": lesson, "inspired": inspired,
 		"collected": collected.duplicate(), "elite_count": elite_count,
+		"overflow_map": overflow_map, "overflow": overflow,
 	}
 
 
@@ -133,6 +153,11 @@ func restore(data: Variant, checkpoint_id: String) -> void:
 	var saved_sources: Variant = data.get("collected")
 	if saved_sources is PackedStringArray:
 		collected = saved_sources.duplicate()
+	var chapter: Variant = data.get("overflow_map")
+	var progress: Variant = data.get("overflow")
+	if chapter is int and progress is int:
+		overflow_map = maxi(0, chapter)
+		overflow = clampi(progress, 0, Growth.resin_cost(overflow_map) * Growth.resin_limit(overflow_map))
 	var saved_elites: Variant = data.get("elite_count")
 	if saved_elites is int:
 		elite_count = clampi(saved_elites, 0, 5)

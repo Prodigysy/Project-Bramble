@@ -2,6 +2,7 @@ extends RefCounted
 
 enum Kind { VESPER, GARRUK, MIRA, LON, SWORDSMAN, ASSASSIN }
 
+const PRECISION_RANGE: float = 150.0
 const BASIC_ATTACK_DAMAGE_FACTOR: float = 1.0 / 3.0
 const LYNX_ALERT: float = 570.0
 
@@ -54,12 +55,12 @@ static func _build_profiles() -> Array[Profile]:
 	vesper.portrait_path = "res://art/ui/hero-portraits/vesper.png"
 	vesper.portrait_region = Rect2(51.0, 0.0, 396.0, 208.0)
 	vesper.attack = "Теневой дротик"
-	vesper.attack_description = "Стреляет дротиками с дистанции."
-	vesper.skill_description = "Быстрый рывок в сторону движения с неуязвимостью на время рывка."
+	vesper.attack_description = "Прямой дротик пробивает цель и бьёт на 50%% сильнее с расстояния от %d. Опыт притягивается издалека." % int(PRECISION_RANGE)
+	vesper.skill_description = "Неуязвимость на время рывка и ещё 0,32 с. Следующий прямой дротик наносит критический удар."
 	vesper.health = 120.0
 	vesper.speed = 252.0
 	vesper.armor = 0.0
-	vesper.cooldown = 5.0
+	vesper.cooldown = 4.5
 	vesper.color = Color("#efc67a")
 	vesper.skill = "Рывок"
 	vesper.seal = "Дротики возвращаются бумерангами"
@@ -74,7 +75,7 @@ static func _build_profiles() -> Array[Profile]:
 	garruk.skill_description = "Таранит врагов на пути. Первое попадание за рывок восстанавливает здоровье."
 	garruk.health = 170.0
 	garruk.speed = 228.0
-	garruk.armor = 3.0
+	garruk.armor = 2.0
 	garruk.cooldown = 6.0
 	garruk.color = Color("#e9a16b")
 	garruk.skill = "Таран"
@@ -86,12 +87,12 @@ static func _build_profiles() -> Array[Profile]:
 	mira.portrait_path = "res://art/ui/hero-portraits/mira.png"
 	mira.portrait_region = Rect2(51.0, 0.0, 396.0, 208.0)
 	mira.attack = "Гнилостная колба"
-	mira.attack_description = "Бросает колбы. Лужи замедляют врагов и наносят урон, пока те стоят в кислоте."
+	mira.attack_description = "Колба бьёт при падении. Лужа обжигает, замедляет и гасит один снаряд. Опыт притягивается издалека."
 	mira.skill_description = "Уходит рывком и взрывает все активные лужи. Без луж навык работает как рывок."
-	mira.health = 105.0
-	mira.speed = 242.0
+	mira.health = 110.0
+	mira.speed = 248.0
 	mira.armor = 0.0
-	mira.cooldown = 6.5
+	mira.cooldown = 5.5
 	mira.color = Color("#89dfcd")
 	mira.skill = "Подрыв"
 	mira.seal = "Лужи расширяются и сильнее замедляют"
@@ -102,9 +103,9 @@ static func _build_profiles() -> Array[Profile]:
 	lon.portrait_path = "res://art/ui/hero-portraits/lon.res"
 	lon.portrait_region = Rect2(0, 0, 420, 222)
 	lon.attack = "Терновая плеть"
-	lon.attack_description = "Бьёт корнями издали. Рысь сама атакует видимых врагов в радиусе %d. Рядом с рысью Лон получает на 18%% меньше урона." % int(LYNX_ALERT)
+	lon.attack_description = "Плеть бьёт две цели. Рядом с рысью сильнее против элиты. Рысь собирает опыт и охотится в радиусе %d." % int(LYNX_ALERT)
 	lon.skill = "Охота"
-	lon.skill_description = "Отскакивает и на 4 с посылает рысь за целью на расстоянии до 495. На время охоты Лон теряет её защиту."
+	lon.skill_description = "На 4 с посылает рысь за целью в радиусе 495. На охоте укус сильнее, рядом с Лоном рысь снижает урон по нему на 18%."
 	lon.health = 115.0
 	lon.speed = 239.0
 	lon.armor = 0.0
@@ -118,7 +119,7 @@ static func _build_profiles() -> Array[Profile]:
 	swordsman.portrait_path = "res://art/ui/hero-portraits/swordsman.res"
 	swordsman.portrait_region = Rect2(0, 0, 454, 239)
 	swordsman.attack = "Смена гарды"
-	swordsman.attack_description = "Чередует широкие удары. Каждое попадание в серии даёт заряд ярости, максимум пять."
+	swordsman.attack_description = "Чередует широкие удары. Третий удар сильнее по элите и боссам. Серия копит до пяти зарядов ярости."
 	swordsman.skill = "Прорыв"
 	swordsman.skill_description = "Рывок расходует ярость. Каждый заряд ускоряет и усиливает один следующий удар."
 	swordsman.health = 150.0
@@ -134,7 +135,7 @@ static func _build_profiles() -> Array[Profile]:
 	assassin.portrait_path = "res://art/ui/hero-portraits/assassin.res"
 	assassin.portrait_region = Rect2(0, 0, 408, 215)
 	assassin.attack = "Парный рез"
-	assassin.attack_description = "Каждый третий удар по одной цели критический. Убийство критом или крит по боссу лечит."
+	assassin.attack_description = "Каждый третий удар по одной цели критический. Крит сильнее по элите и боссам. Крит по боссу или добивание критом лечит."
 	assassin.skill = "Подмена"
 	assassin.skill_description = "Проскальзывает мимо врагов. Первый удар за следующие 2 с гарантированно критический."
 	assassin.health = 110.0
@@ -151,38 +152,38 @@ static func combat_stats(kind: Kind, level: int, seal: bool) -> Stats:
 	stats.dash = profile(kind).cooldown
 	match kind:
 		Kind.VESPER:
-			stats.interval = 0.74 - 0.012 * mini(level - 1, 10)
-			stats.damage = 36.0 + 8.5 * (level - 1)
+			stats.interval = 0.70 - 0.012 * mini(level - 1, 10)
+			stats.damage = 41.0 + 8.8 * (level - 1)
 			stats.crit = 10
-			stats.crit_multiplier = 1.65
+			stats.crit_multiplier = 2.0
 		Kind.GARRUK:
 			stats.interval = 0.76
 			stats.radius = 121.0
 			stats.angle = 120
-			stats.damage = 86.0 + level * 10.0
+			stats.damage = 86.0 + level * 9.0
 			stats.ram = 105.0 + 12.0 * level
-			stats.heal = 8.0
+			stats.heal = 6.0
 		Kind.MIRA:
-			stats.interval = 1.22
-			stats.radius = 79.0 if seal else 61.0
-			stats.slow = 29.0 if seal else 19.0
+			stats.interval = 0.99
+			stats.radius = 93.0 if seal else 76.0
+			stats.slow = 35.0 if seal else 26.0
 			stats.duration = 2.0
-			stats.damage = 13.0 + level * 3.1
+			stats.damage = 20.0 + level * 3.2
 			stats.burst_radius = 96.0
 			stats.burst = 72.0 + level * 7.0
 		Kind.LON:
-			stats.interval = 0.85
+			stats.interval = 0.80
 			stats.radius = 392.0
-			stats.damage = 33.0 + 6.8 * level
+			stats.damage = 41.0 + 6.9 * level
 		Kind.SWORDSMAN:
 			stats.interval = 0.63
 			stats.radius = 101.0
 			stats.angle = 130
-			stats.damage = 62.0 + 8.0 * level
+			stats.damage = 66.0 + 8.0 * level
 		Kind.ASSASSIN:
 			stats.interval = 0.35
-			stats.radius = 74.0
-			stats.angle = 100
+			stats.radius = 83.0
+			stats.angle = 112
 			stats.crit_multiplier = 2.15
-			stats.damage = 25.0 + 4.4 * level
+			stats.damage = 30.0 + 4.5 * level
 	return stats

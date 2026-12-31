@@ -24,6 +24,7 @@ var map: Map
 var danger: Danger
 var stage: int = 1
 var sequence: int = 0
+var pressure: int = 0
 var pattern: Pattern
 var stagger: float = 0.0
 var wind_down: float = 0.0
@@ -73,7 +74,7 @@ func caption() -> String:
 	if stagger>0.0:
 		return "Фаза %d · подкрепление" % stage
 	if body.windup>0.0:
-		return CAPTIONS[pattern]
+		return CAPTIONS[pattern] + (" · дважды" if _has_follow_up() else "")
 	if open>0.0:
 		return "Уязвимость · %.1f с" % open
 	return ["Солёный панцирь","Тяжёлая броня","Крылья ночи"][map.region]
@@ -234,4 +235,31 @@ func _commit(game: Combat) -> void:
 			pause = 1.94
 		Pattern.JETS:
 			pause = 1.79
+	if _has_follow_up():
+		_return_strike(game.player)
+		pause = maxf(pause, 1.76)
 	body.cooldown = pause-(stage-1)*0.143
+
+
+func _has_follow_up() -> bool:
+	return stage + pressure > 3 and pattern in [Pattern.BROADSIDE, Pattern.JETS, Pattern.WINGS]
+
+
+func _return_strike(player: Vector2) -> void:
+	var caster: Combat.Enemy = body.target
+	match pattern:
+		Pattern.BROADSIDE:
+			warning.emit("Отлив · встань между кольцами")
+			danger.ring(caster.pos, 312.0, 423.0, 1.07, 20.0, "Отлив", Danger.BELL, caster)
+			danger.ring(caster.pos, 157.0, 238.0, 1.88, 20.0, "Отлив", Danger.BELL, caster)
+		Pattern.JETS:
+			warning.emit("Обратный жар · перейди в погасший жёлоб")
+			var side: Vector2 = body.face.orthogonal()
+			for i: int in range(-2, 2):
+				var center: Vector2 = body.dest + side * (i + 0.5) * 195.0
+				danger.lane(center - body.face * 841.0, center + body.face * 841.0, 42.0, 1.19, 20.0, "Обратный жар", Danger.FIRE, caster)
+		Pattern.WINGS:
+			warning.emit("Росчерк · выйди из перекрестия")
+			for turn: int in [-1, 1]:
+				var diagonal: Vector2 = body.face.rotated(turn * PI * 0.25) * 406.0
+				danger.lane(player - diagonal, player + diagonal, 42.0, 1.09, 21.0, "Росчерк Архивариуса", Danger.STARS, caster)

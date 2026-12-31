@@ -5,6 +5,7 @@ const Thorns = HUD.Thorns
 const Map = preload("res://game/wake_map.gd")
 const Journey = preload("res://game/biome_journey.gd")
 const Prep = preload("res://game/biome_preparation.gd")
+const Training = preload("res://game/biome_training.gd")
 const Heroes = Prep.Heroes
 const Build = Prep.Build
 const Skills = Prep.Skills
@@ -139,7 +140,16 @@ func path(route: Journey, caption: String, current: bool, can_switch: bool, bond
 			"Уклоняйся от искр. Остуди стекло или рискни пройти через раскалённый жёлоб.",
 			"Не стой в следах звёзд. Поверни небесную сферу, чтобы проявить мост.",
 		][id]
+		if route.pressure() > 0:
+			art.tooltip_text += "\n" + [
+				"За бортовым залпом следует отлив. Между кольцами остаётся проход.",
+				"После выброса жара вспыхивают соседние желоба. Перейди в погасший.",
+				"После взмаха крыльев появится перекрестие. Выйди из него.",
+			][id]
+			art.button.tooltip_text = art.tooltip_text
 	var note: String = "После босса ты вернёшься в убежище. При гибели теряется добыча текущего биома."
+	if route.pressure() > 0:
+		note = ["", "Новые атаки в III фазе.", "Новые атаки со II фазы.", "Новые атаки с I фазы."][route.pressure()] + "   При гибели теряется добыча текущего биома."
 	Thorns.label(ui.sheet, note, 18, Thorns.PALE, false, true)
 	var actions: HBoxContainer = Thorns.row(ui.sheet, 16)
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -147,6 +157,8 @@ func path(route: Journey, caption: String, current: bool, can_switch: bool, bond
 	if can_switch:
 		ui._action(actions, Prep.CHANGE, "Другой герой" if current else "К текущему билду", 258, false, 46)
 		if current:
+			if route.allocated() > 0:
+				ui._action(actions, Training.OPEN, "Мастерство", 208, false, 46)
 			ui._action(actions, Prep.FINISH, "Завершить забег", 254, false, 46)
 	ui._open_options()
 
@@ -179,12 +191,21 @@ func confirm(prep: Prep, overwrite: bool) -> void:
 
 
 func mastery(route: Journey, level: int) -> void:
-	var cards: HBoxContainer = ui._draft("Уровень %d  ·  Мастерство" % level, "Усиление останется до конца забега, в том числе в следующем биоме.")
+	var cards: HBoxContainer = ui._draft("Уровень %d  ·  Мастерство" % level, "На 3-м ранге открывается приём. На 7-м и 12-м он становится сильнее.")
 	var signs: Array[int] = [Sigil.EDGE, Sigil.HASTE, Sigil.ARMOR]
 	var tints: Array[Color] = [Thorns.ROSE, Thorns.JADE, Thorns.GOLD]
-	var text: Array[String] = ["Усиливает все атаки и навыки.", "Ускоряет атаки и откат способности героя.", "Снижает урон от всех противников."]
 	for i: int in Journey.MASTERIES.size():
+		var tier: int = route.grade(i, 1)
+		var heading: String = Journey.TRAITS[i]
+		if tier == 0:
+			heading += "  ·  с ранга %d" % Journey.UNLOCKS[0]
+		elif tier > route.grade(i):
+			heading += "  ·  Новый приём" if tier == 1 else "  ·  Усиление"
+		elif tier < Journey.UNLOCKS.size():
+			heading += "  ·  %s с ранга %d" % ["II" if tier == 1 else "III", Journey.UNLOCKS[tier]]
+		else:
+			heading += "  ·  III"
 		var card: HUD.UpgradeCard = ui._offer(cards, 3, tints[i], "Ранг %d" % (route.ranks[i] + 1))
-		card.reward(Journey.MASTERIES[i], text[i] + "\n\n" + route.effect(i, 1).replace(".", ","), signs[i])
+		card.mastery(Journey.MASTERIES[i], route.change(i), heading, route.trait_text(i, maxi(1, tier)), tier, signs[i])
 	ui._action(ui.sheet, 3, "Улучшить или сменить навык", 407, false, 46)
 	ui._open_options()
