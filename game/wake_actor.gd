@@ -1,5 +1,7 @@
 extends Node3D
 
+const ImpactPivot = preload("res://game/impact_pivot.gd")
+
 const Catalog = preload("res://game/wake_bestiary.gd")
 const Kit = preload("res://game/wake_kit.gd")
 const Kind = Catalog.Kind
@@ -8,6 +10,7 @@ const Map = Kit.Map
 const UP: Vector3 = Vector3.UP
 const STRIKE_TIME: float = 1.0
 
+var recoil: ImpactPivot = ImpactPivot.new()
 var kind: Kind
 var model: Node3D
 var animation: AnimationPlayer
@@ -36,7 +39,8 @@ func prepare(kit: Kit, type: Kind, elite: bool) -> void:
 	edge = Catalog.CREST[kit.region] if not elite else Color("#ffb852")
 	clock = kit.rng.randf()*TAU
 	model = kit.resource(Catalog.KEYS[kind]).instantiate() as Node3D
-	add_child(model)
+	add_child(recoil)
+	recoil.add_child(model)
 	animation = model.find_child("*AnimationPlayer*",true,false) as AnimationPlayer
 	animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	for clip: StringName in [&"Idle",&"Travel"]:

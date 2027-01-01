@@ -1,5 +1,6 @@
 extends SkeletonModifier3D
 
+const Gestures = preload("res://game/hero_gestures.gd")
 const Footwork = preload("res://game/hero_footwork.gd")
 const Steering = preload("res://game/hero_steering.gd")
 const Heroes = preload("res://game/heroes.gd")
@@ -7,6 +8,7 @@ const Crescent = preload("res://game/garruk_crescent.gd")
 const Bracer = preload("res://game/vesper_bracer.gd")
 const LOWER_BODY: Array[String] = ["Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"]
 var feet: Footwork = Footwork.new()
+var gestures: Gestures
 var steering: Steering
 var hero: Heroes.Kind
 var animator: AnimationPlayer
@@ -17,6 +19,7 @@ var dash_name: StringName
 var tracks: Dictionary[int, int] = {}
 var moving: bool = false
 var rate: float = 1.0
+var cadence: float = 1.0
 var phase: float = 0.0
 var stride: float = 0.0
 var crescent: MeshInstance3D
@@ -99,12 +102,13 @@ func _process_modification() -> void:
 	var layered: bool = striking or (clip == dash_name and hero == Heroes.Kind.GARRUK) or (clip == &"Recall" and hero == Heroes.Kind.LON)
 	if clip == run_name:
 		phase = time
-	elif layered and moving:
-		phase = fposmod(phase + dt * rate, run.length)
+	elif (layered and moving) or stride > 0.0:
+		phase = fposmod(phase + dt * cadence * (1.0 if moving else stride), run.length)
+	cadence = lerpf(cadence, rate, 1.0 - exp(-dt * 19.0))
 	stride = move_toward(stride, 1.0 if moving and (layered or clip == run_name) else 0.0, dt * 10.0)
 	if layered:
 		blend_out = 1.0
-	elif clip == run_name:
+	elif clip == run_name or (stride > 0.0 and clip != dash_name):
 		blend_out = move_toward(blend_out, 0.0, dt * 6.0)
 	else:
 		blend_out = 0.0
@@ -121,6 +125,8 @@ func _process_modification() -> void:
 		_twist(rig, "Head", Vector3(-lean * 0.74, upper * 0.52, roll * 0.69))
 		if hero == Heroes.Kind.MIRA:
 			_leap(rig, dt)
+		if gestures != null and not gestures.chest.is_zero_approx():
+			_gesture(rig, 0.34 if rush else (0.72 if striking else 1.0))
 	if hero != Heroes.Kind.VESPER and (clip == &"Idle" or clip == &"Ready"):
 		var breath: float = sin(t * TAU)
 		_twist(rig, "Spine01", Vector3(-1.3 * breath, 1.65 * cos(t * TAU), 0.0))
@@ -178,6 +184,16 @@ func _process_modification() -> void:
 			accessory.transform = Transform3D(basis.scaled(Vector3.ONE * unit * 0.205), grip - basis.y * unit * 0.055)
 	if crescent != null and crescent.visible:
 		_sync_crescent(rig, t, striking, clip == dash_name, dt)
+
+
+func _gesture(rig: Skeleton3D, weight: float) -> void:
+	var pose: Vector3 = gestures.chest * weight
+	_twist(rig, "Spine01", pose)
+	_twist(rig, "Head", Vector3(-pose.x * 0.61, -pose.y * 0.58, -pose.z * 0.42))
+	if not gestures.left.is_zero_approx():
+		_reach(rig, "Left", gestures.left, minf(0.65, gestures.left.length()) * weight)
+	if not gestures.right.is_zero_approx():
+		_reach(rig, "Right", gestures.right, minf(0.59, gestures.right.length()) * weight)
 
 
 func _support(rig: Skeleton3D, side: String, grip: Vector3, pole: Vector3, amount: float) -> void:

@@ -1,5 +1,7 @@
 extends Node3D
 
+const ImpactPivot = preload("res://game/impact_pivot.gd")
+
 enum Kind { BITER, MOTH, GARDENER, KNOT, CYST, HEART }
 
 const Form = preload("res://game/cradle_mesh.gd")
@@ -21,6 +23,7 @@ const TIP: Color = Color("#a3efc759")
 const GOLD: Color = Color("#faab3b40")
 const CROWNS: Array[float] = [0.83, 1.24, 3.17, 1.95, 2.24, 5.12]
 
+var recoil: ImpactPivot = ImpactPivot.new()
 var kind: Kind
 var material: ShaderMaterial
 var body: Node3D = Node3D.new()
@@ -44,7 +47,8 @@ var last_flash: float = 0.0
 func make(type: Kind, finish: ShaderMaterial, enraged: bool = false) -> void:
 	kind = type
 	elite = enraged
-	add_child(body)
+	add_child(recoil)
+	recoil.add_child(body)
 	var model: Node3D = MODELS[kind].instantiate() as Node3D
 	body.add_child(model)
 	var shell: MeshInstance3D = model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D

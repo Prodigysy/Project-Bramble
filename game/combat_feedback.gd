@@ -1,5 +1,6 @@
 extends MultiMeshInstance3D
 
+const ImpactPivot = preload("res://game/impact_pivot.gd")
 const Combat = preload("res://game/bramble.gd")
 const Numbers = preload("res://game/combat_numbers.gd")
 const Foe = Combat.Foe
@@ -20,6 +21,7 @@ const CHEST: Dictionary[int, float] = {
 
 enum Form { FLASH, DROP, ASH, SPARK, SMOKE, STAIN, SHIELD, WOUND }
 
+var reactions: Array[ImpactPivot] = []
 var numbers: Numbers = Numbers.new()
 var ink: ShaderMaterial = ShaderMaterial.new()
 var clock: float = 0.0
@@ -48,6 +50,10 @@ func _ready() -> void:
 
 func clear() -> void:
 	numbers.clear()
+	for pivot: ImpactPivot in reactions:
+		if is_instance_valid(pivot):
+			pivot.clear()
+	reactions.clear()
 	clock = maxf(clock, expires + 0.01)
 	deaths_this_step = 0
 	_reset_slots()
@@ -62,6 +68,14 @@ func _reset_slots() -> void:
 
 func advance(delta: float) -> void:
 	numbers.advance(delta)
+	for i: int in range(reactions.size() - 1, -1, -1):
+		var pivot: ImpactPivot = reactions[i]
+		if not is_instance_valid(pivot):
+			reactions.remove_at(i)
+			continue
+		pivot.advance(delta)
+		if pivot.duration <= 0.0:
+			reactions.remove_at(i)
 	deaths_this_step = 0
 	if multimesh.visible_instance_count == 0:
 		return
@@ -69,6 +83,22 @@ func advance(delta: float) -> void:
 	if clock >= expires:
 		_reset_slots()
 	ink.set_shader_parameter(&"combat_time", clock)
+
+
+func react(pivot: ImpactPivot, enemy: Combat.Enemy, direction: Vector2, amount: float, critical: bool, guarded: bool) -> void:
+	if pivot == null:
+		return
+	var finish: bool = enemy.hp <= 0.0
+	var mass: float = clampf(19.0 / maxf(enemy.radius, 1.0), 0.27, 1.14)
+	var power: float = 0.52 + minf(0.61, 2.8 * amount / maxf(1.0, enemy.max_hp))
+	var heavy: bool = critical or amount >= 0.32 * enemy.max_hp
+	if critical:
+		power += 0.45
+	if guarded:
+		power *= 0.42
+	pivot.kick(direction, power * mass, heavy, finish)
+	if pivot not in reactions:
+		reactions.append(pivot)
 
 
 func _emit(form: Form, point: Vector3, angle: float, height: float, size: float, travel: float, tint: Color, life: float) -> void:

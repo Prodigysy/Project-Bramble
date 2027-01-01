@@ -1,5 +1,7 @@
 extends Node3D
 
+const ImpactPivot = preload("res://game/impact_pivot.gd")
+
 signal damage_requested(amount: float, flood: bool)
 signal defeated
 
@@ -37,6 +39,7 @@ const VENT_WARNING: float = 0.86
 const VENT_BURST: float = 0.42
 const JET_TIME: float = 0.48
 
+var recoil: ImpactPivot = ImpactPivot.new()
 var hp: float = HEALTH
 var max_hp: float = HEALTH
 var state: State = State.DORMANT
@@ -84,7 +87,8 @@ func _ready() -> void:
 	collision.position.y = 1.4
 	body.add_child(collision)
 	body.add_child(presentation)
-	figure = FittedModel.add(presentation, WARDEN_MODEL, Vector3.ZERO, Vector3(2.84, 3.04, 1.70), true)
+	presentation.add_child(recoil)
+	figure = FittedModel.add(recoil, WARDEN_MODEL, Vector3.ZERO, Vector3(2.84, 3.04, 1.70), true)
 	_bind_figure()
 	bellows = _block(presentation, Vector3(0.0, 1.80, -0.83), Vector3(0.68, 0.70, 0.19), copper)
 	pressure.albedo_color = Color("#cf893e")

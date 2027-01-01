@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const ImpactPivot = preload("res://game/impact_pivot.gd")
+
 signal damage_requested(amount: float, flood: bool)
 signal defeated(kind: Kind)
 signal shoal_hit
@@ -27,6 +29,7 @@ const WIDTH: Array[float] = [1.35, 0.53, 1.8, 0.65]
 const DAMAGE: Array[float] = [11.0, 10.0, 16.0, 8.0]
 const WINDUP: Array[float] = [0.72, 0.94, 0.86, 0.28]
 
+var recoil: ImpactPivot = ImpactPivot.new()
 var kind: Kind
 var state: State = State.READY
 var hp: float
@@ -70,12 +73,13 @@ func setup(species: Kind, spawn_point: Vector3) -> void:
 	shape.position.y = 0.59
 	add_child(shape)
 	add_child(visual)
+	visual.add_child(recoil)
 	match kind:
 		Kind.CLAW:
-			figure = FittedModel.add(visual, CLAW_MODEL, Vector3.ZERO, Vector3(1.48, 1.13, 1.90), true)
+			figure = FittedModel.add(recoil, CLAW_MODEL, Vector3.ZERO, Vector3(1.48, 1.13, 1.90), true)
 			_prepare_pose(&"Breathe", &"Rake", SHELL_CONTACT)
 		Kind.SPITTER:
-			figure = FittedModel.add(visual, SPITTER_MODEL, Vector3.ZERO, Vector3(0.98, 1.55, 0.75), true)
+			figure = FittedModel.add(recoil, SPITTER_MODEL, Vector3.ZERO, Vector3(0.98, 1.55, 0.75), true)
 			_prepare_pose(SPITTER_IDLE, SPITTER_CAST, SPITTER_CONTACT)
 			throat = MeshInstance3D.new()
 			var glow: SphereMesh = SphereMesh.new()
@@ -88,7 +92,7 @@ func setup(species: Kind, spawn_point: Vector3) -> void:
 			throat.material_override = bile
 			throat.position = Vector3(0, 1.13, 0.22)
 			throat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			visual.add_child(throat)
+			recoil.add_child(throat)
 			throat.hide()
 			spray = MeshInstance3D.new()
 			var stream: CylinderMesh = CylinderMesh.new()
@@ -109,7 +113,7 @@ func setup(species: Kind, spawn_point: Vector3) -> void:
 			visual.add_child(spray)
 			spray.hide()
 		Kind.MATRIARCH:
-			figure = FittedModel.add(visual, MATRIARCH_MODEL, Vector3.ZERO, Vector3(2.40, 1.65, 2.65), true)
+			figure = FittedModel.add(recoil, MATRIARCH_MODEL, Vector3.ZERO, Vector3(2.40, 1.65, 2.65), true)
 			_prepare_pose(&"Breathe", &"Crush", SHELL_CONTACT)
 			matriarch_surfaces = figure.find_children("*", "MeshInstance3D", true, false)
 			exposed_glow = StandardMaterial3D.new()

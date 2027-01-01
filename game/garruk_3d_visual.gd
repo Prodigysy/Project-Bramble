@@ -196,7 +196,7 @@ func sync_pose(moving: bool, swinging: bool, ramming: bool, fallen: bool, pace: 
 func set_animating(enabled: bool) -> void:
 	animating = enabled
 	if animator != null:
-		animator.speed_scale = (moving_rate if clip == WARRIOR_RUN else 1.0) if enabled else 0.0
+		animator.speed_scale = (motion.cadence if clip == WARRIOR_RUN and motion != null else 1.0) if enabled else 0.0
 
 
 func play_death() -> void:
@@ -231,7 +231,7 @@ func play_death() -> void:
 func _play(next_clip: StringName, duration: float = 0.0, blend: float = 0.08, restart: bool = false) -> void:
 	if clip == next_clip and not restart:
 		return
-	var resume_run: bool = next_clip == WARRIOR_RUN and clip in [WARRIOR_SWING, WARRIOR_RAM]
+	var resume_run: bool = next_clip == WARRIOR_RUN and (motion.stride > 0.0 or clip in [WARRIOR_SWING, WARRIOR_RAM])
 	clip = next_clip
 	var speed: float = animator.get_animation(clip).length / duration if duration > 0.0 else 1.0
 	animator.play(clip, blend, speed)

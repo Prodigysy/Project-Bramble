@@ -1,10 +1,13 @@
 extends Node3D
 
+const ImpactPivot = preload("res://game/impact_pivot.gd")
+
 const IDLE: StringName = &"idle"
 const CHARGE: StringName = &"charge"
 const BRAKE: StringName = &"charge_brake"
 const GREENHOUSE_WARD: Shader = preload("res://game/greenhouse_ward.gdshader")
 
+var recoil: ImpactPivot = ImpactPivot.new()
 var animator: AnimationPlayer
 var figure: Node3D
 var figure_scale: float
@@ -24,7 +27,8 @@ func setup(scene: PackedScene, model_scale: float, movement: StringName, attack:
 	var model: Node3D = scene.instantiate() as Node3D
 	if model == null:
 		return false
-	add_child(model)
+	add_child(recoil)
+	recoil.add_child(model)
 	figure = model
 	figure_scale = model_scale
 	model.scale = Vector3.ONE * model_scale
@@ -51,6 +55,7 @@ func setup(scene: PackedScene, model_scale: float, movement: StringName, attack:
 
 
 func spawn_at(spot: Vector3) -> void:
+	recoil.clear()
 	position = spot
 	show()
 	last_bite = 0
@@ -65,7 +70,15 @@ func spawn_at(spot: Vector3) -> void:
 	animator.seek(randf() * length, true)
 
 
+func collapse() -> void:
+	animator.pause()
+	set_overlay(null)
+	if greenhouse_mark != null:
+		greenhouse_mark.hide()
+
+
 func release() -> void:
+	recoil.clear()
 	hide()
 	animator.stop()
 

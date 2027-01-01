@@ -1,10 +1,13 @@
 extends Node3D
 
+const ImpactPivot = preload("res://game/impact_pivot.gd")
+
 const MAGIC: Shader = preload("res://game/sylvaria_magic.gdshader")
 const MODEL: PackedScene = preload("res://art/enemies/sylvaria/sylvaria.glb")
 const SCALE: float = 3.0
 const STRIDE: float = 87.85
 
+var recoil: ImpactPivot = ImpactPivot.new()
 var animator: AnimationPlayer
 var surfaces: Array[Node]
 var magic_parts: Array[MeshInstance3D] = []
@@ -44,7 +47,8 @@ static func thorn_mesh() -> ArrayMesh:
 func _ready() -> void:
 	var figure: Node3D = MODEL.instantiate() as Node3D
 	figure.scale = Vector3.ONE * SCALE
-	add_child(figure)
+	add_child(recoil)
+	recoil.add_child(figure)
 	_build_contact_shadow()
 	surfaces = figure.find_children("*", "MeshInstance3D", true, false)
 	animator = figure.find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -100,6 +104,7 @@ func _build_contact_shadow() -> void:
 
 
 func reset() -> void:
+	recoil.clear()
 	placed = false
 	hide()
 	if animator != null:

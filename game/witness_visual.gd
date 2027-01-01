@@ -154,7 +154,7 @@ func sync_pose(moving: bool, attack: int, winding: bool, dash: bool, ready: bool
 		animator.speed_scale = 1.18
 	elif current not in [&"Strike", &"Return", &"Recall"] or not animator.is_playing():
 		_play(&"Run" if moving else (&"Ready" if ready else &"Idle"), 0.12)
-		animator.speed_scale = motion.rate if moving else 1.0
+		animator.speed_scale = motion.cadence if moving else 1.0
 	if right != null:
 		var phase: float = animator.current_animation_position
 		var sweeping: bool = current in [&"Strike", &"Return"] and animator.is_playing()

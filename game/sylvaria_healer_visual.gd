@@ -1,11 +1,15 @@
 extends Node3D
 
+const ImpactPivot = preload("res://game/impact_pivot.gd")
+
 const MODEL: PackedScene = preload("res://art/enemies/sylvaria/grove-healer.glb")
 const POSE: Shader = preload("res://game/sylvaria_healer_pose.gdshader")
 const SIGIL: Shader = preload("res://game/sylvaria_healing.gdshader")
 const MAGIC: Shader = preload("res://game/sylvaria_magic.gdshader")
 const FittedModel = preload("res://game/fitted_model.gd")
 
+var recoil: ImpactPivot = ImpactPivot.new()
+var subject: int = 0
 var figure: Node3D
 var pose_material: ShaderMaterial = ShaderMaterial.new()
 var seal_material: ShaderMaterial = ShaderMaterial.new()
@@ -16,7 +20,8 @@ var gather_pose: float = 0.0
 
 
 func _ready() -> void:
-	figure = FittedModel.add(self, MODEL, Vector3.ZERO, Vector3(1.05, 1.64, 1.05), true)
+	add_child(recoil)
+	figure = FittedModel.add(recoil, MODEL, Vector3.ZERO, Vector3(1.05, 1.64, 1.05), true)
 	for node: Node in figure.find_children("*", "MeshInstance3D", true, false):
 		var surface: MeshInstance3D = node as MeshInstance3D
 		var bark: StandardMaterial3D = surface.get_active_material(0) as StandardMaterial3D

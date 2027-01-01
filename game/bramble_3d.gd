@@ -23,12 +23,14 @@ const LevelResolution = preload("res://game/level_resolution.gd")
 const CAMERA_PITCH_DEGREES: float = 50.0
 const THRONE_CAMERA_PITCH_DEGREES: float = 44.0
 const CAMERA_DISTANCE: float = 21.63
+const Gestures = preload("res://game/hero_gestures.gd")
 const Steering = preload("res://game/hero_steering.gd")
 const THRONE_CAMERA_LEAD: float = 36.0
 const THRONE_INTRO_CAMERA_LEAD: float = 272.0
 const THRONE_PORTAL_FADE: float = 1.05
 const STRESS_FOES: int = 65
 const HIT_FADE_LEVELS: int = 6
+const ImpactPivot = preload("res://game/impact_pivot.gd")
 const CombatFeedback = preload("res://game/combat_feedback.gd")
 const SkillMarks = preload("res://game/witness_marks.gd")
 const Garruk3DVisual = preload("res://game/garruk_3d_visual.gd")
@@ -109,6 +111,7 @@ var wayfarer: Node3D
 var placeholder_actor: Node3D = Node3D.new()
 var garruk_actor: Garruk3DVisual = Garruk3DVisual.new()
 var steering: Steering = Steering.new()
+var gestures: Gestures = Gestures.new()
 var female_actors: Dictionary[Heroes.Kind, QuaterniusHeroVisual] = {}
 var witness_actor: WitnessVisual
 var lynx: WitnessVisual
@@ -1136,6 +1139,46 @@ func _enemy_impact(enemy: Enemy, amount: float, direction: Vector2, critical: bo
 	if enemy.district == GroveEncounters.District.GREENHOUSE:
 		origin.y += world.greenhouse_floor_height
 	feedback.hit(enemy, origin, direction, amount, critical, direct, guarded, time + throne_time)
+	if direct and hero in [Heroes.Kind.GARRUK, Heroes.Kind.SWORDSMAN, Heroes.Kind.ASSASSIN]:
+		gestures.connect_hit(primary_serial, critical or enemy.hp <= 0.0)
+	if enemy.hp <= 0.0:
+		var model: BrambleEnemyVisual = animated_enemies.get(enemy)
+		if model != null and feedback.deaths_this_step <= 8:
+			model.collapse()
+			feedback.react(model.recoil, enemy, direction, amount, critical, guarded)
+	elif direct or critical:
+		feedback.react(_hit_pivot(enemy), enemy, direction, amount, critical, guarded)
+
+
+func _hit_pivot(enemy: Enemy) -> ImpactPivot:
+	if stage == Stage.WATERWORKS:
+		if enemy == waterworks.warden_target:
+			return waterworks.level.warden.recoil
+		var foe: WaterworksRun.Foe = waterworks.targets.get(enemy)
+		if foe == null:
+			return null
+		return foe.crawler.recoil if foe.crawler != null else foe.recoil
+	if stage == Stage.CRADLE:
+		var unit: CradleRun.Unit = cradle.units.get(enemy)
+		if cradle.heart != null:
+			if cradle.heart.body.target == enemy:
+				unit = cradle.heart.body
+			elif cradle.heart.link != null and cradle.heart.link.target == enemy:
+				unit = cradle.heart.link
+		return unit.model.recoil if unit != null else null
+	if stage == Stage.WAKE:
+		var target: WakeRun.Unit = wake.units.get(enemy)
+		if wake.chief != null and wake.chief.body.target == enemy:
+			target = wake.chief.body
+		return target.model.recoil if target != null else null
+	if enemy == queen and sylvaria != null:
+		return sylvaria.recoil
+	if enemy.kind == Foe.HEALER:
+		for healer: SylvariaHealerVisual in throne_healer_models:
+			if healer.visible and healer.subject == enemy.get_instance_id():
+				return healer.recoil
+	var model: BrambleEnemyVisual = animated_enemies.get(enemy)
+	return model.recoil if model != null else null
 
 
 func _update_combat_stats() -> void:
@@ -1172,9 +1215,11 @@ func _hurt(damage: float, source: String = "") -> void:
 		if stage == Stage.WAKE and wake.mastery != null:
 			wake.mastery.hurt(self)
 		feedback.hurt(skill_stage.surface_point(player), before - hp)
+		gestures.flinch = 0.28
 
 
 func _clear_arena_effects() -> void:
+	gestures.clear()
 	moves.clear()
 	super()
 	if stage != Stage.WON:
@@ -1385,6 +1430,7 @@ func _sync_presentation(delta: float = 0.0) -> void:
 
 
 func _sync_actor(delta: float) -> void:
+	gestures.advance(class_effects.cues, delta)
 	var next_position: Vector3 = skill_stage.surface_point(player)
 	var displacement: Vector3 = next_position - actor.position
 	displacement.y = 0.0
@@ -1419,6 +1465,7 @@ func _sync_actor(delta: float) -> void:
 	if using_garruk:
 		if garruk_actor.motion != null:
 			garruk_actor.motion.steering = steering
+			garruk_actor.motion.gestures = gestures
 			garruk_actor.motion.technique = class_build.active_rank(Branch.HOOK) > 0
 			garruk_actor.motion.guard = class_effects.charge / _stance_threshold()
 			garruk_actor.motion.accent = class_build.active_rank(Branch.RIFT) > 0
@@ -1426,6 +1473,7 @@ func _sync_actor(delta: float) -> void:
 	elif female_model != null:
 		if female_model.motion != null:
 			female_model.motion.steering = steering
+			female_model.motion.gestures = gestures
 			female_model.motion.technique = class_build.active_rank(Branch.FEATHER) > 0 if hero == Heroes.Kind.VESPER else class_build.active_rank(Branch.RETORT) > 0
 			female_model.motion.accent = primary_serial % 2 == 1
 		female_model.sync_pose(moving, ranged_attack_started, dash_time > 0.0, stage == Stage.LOST, pace)
@@ -1446,6 +1494,7 @@ func _sync_witness(delta: float, moving: bool, pace: float) -> void:
 		witness_actor.setup(hero)
 	if witness_actor.motion != null:
 		witness_actor.motion.steering = steering
+		witness_actor.motion.gestures = gestures
 	witness_actor.sync_pose(moving, primary_serial, primary_windup > 0.0, dash_time > 0.0, witness.rage >= 4 or witness.charged > 0, witness.charged > 0, pace, witness.recall_left > 0.0)
 	if hero == Heroes.Kind.LON:
 		if lynx == null:
@@ -1602,6 +1651,9 @@ func _sync_throne_healer(enemy: Enemy, index: int, delta: float) -> void:
 		animated_enemy_root.add_child(figure)
 		throne_healer_models.append(figure)
 	var healer: SylvariaHealerVisual = throne_healer_models[index]
+	if healer.subject != enemy.get_instance_id():
+		healer.subject = enemy.get_instance_id()
+		healer.recoil.clear()
 	var appearance: float = 1.0 - enemy.heal_appear_left / HEALER_APPEAR_TIME
 	var cast: float = 1.0 - enemy.heal_charge_left / HEALER_CAST_WINDUP if enemy.heal_charge_left > 0.0 else 0.0
 	var pulse: float = enemy.heal_pulse_left / HEALER_PULSE_TIME
@@ -1655,6 +1707,8 @@ func _release_enemy_models() -> void:
 		if key in enemies:
 			continue
 		var model: BrambleEnemyVisual = animated_enemies[key]
+		if model.recoil.falling and stage in [Stage.GROVE, Stage.PORTAL, Stage.THRONE]:
+			continue
 		model.release()
 		var pool: Array = enemy_model_pool[key.kind]
 		pool.append(model)

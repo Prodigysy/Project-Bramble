@@ -105,7 +105,7 @@ func sync_pose(moving: bool, casting: bool, dashing: bool, fallen: bool, pace: f
 
 func set_animating(value: bool) -> void:
 	animating = value
-	animator.speed_scale = (moving_rate if active_clip == RUN else 1.0) if value else 0.0
+	animator.speed_scale = (motion.cadence if active_clip == RUN and motion != null else 1.0) if value else 0.0
 
 
 func play_defeat() -> void:
@@ -118,7 +118,7 @@ func play_defeat() -> void:
 func _play(clip: String, duration: float = 0.0, start_time: float = 0.0, blend: float = 0.10, restart: bool = false) -> void:
 	if clip == active_clip and not restart:
 		return
-	var resume_run: bool = clip == RUN and active_clip in [CAST, DASH] and motion != null
+	var resume_run: bool = clip == RUN and motion != null and (motion.stride > 0.0 or active_clip in [CAST, DASH])
 	active_clip = clip
 	var name_in_model: StringName = clips[clip]
 	var length: float = animator.get_animation(name_in_model).length
