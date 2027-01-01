@@ -61,7 +61,13 @@ try {
         if (!(Test-Path -LiteralPath $item) -and ($path.StartsWith('art\concepts\') -or $path.EndsWith('.import'))) { continue }
         $dest = Join-Path $source $path
         [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $dest))
-        Copy-Item -LiteralPath $item -Recurse -Destination $dest
+        if ($path -eq 'game') {
+            $sources = @('warrior-idle-grounded.glb*', 'warrior-run-v2.glb*', 'warrior-death-grounded-v2.glb*',
+                'warrior-idle-grounded_*.png*', 'warrior-run-v2_*.png*', 'warrior-death-grounded-v2_*.png*')
+            Copy-Item -LiteralPath $item -Exclude $sources -Recurse -Destination $dest
+        } else {
+            Copy-Item -LiteralPath $item -Recurse -Destination $dest
+        }
     }
     $preset = @"
 [preset.0]

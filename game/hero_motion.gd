@@ -23,7 +23,7 @@ var rate: float = 1.0
 var cadence: float = 1.0
 var phase: float = 0.0
 var stride: float = 0.0
-var crescent: MeshInstance3D
+var crescent: Crescent
 var accessory: MeshInstance3D
 var flask_released: bool = false
 var palm: int
@@ -185,7 +185,10 @@ func _process_modification() -> void:
 			var basis: Basis = Basis(Vector3.RIGHT, -0.22 + axis.z * 0.52)
 			accessory.transform = Transform3D(basis.scaled(Vector3.ONE * unit * 0.205), grip - basis.y * unit * 0.055)
 	if crescent != null and crescent.visible:
-		_sync_crescent(rig, t, striking, clip == dash_name, dt)
+		if clip == &"Fall":
+			crescent.fall(time, 1.0 / rig.global_basis.y.length())
+		else:
+			_sync_crescent(rig, t, striking, clip == dash_name, dt)
 
 
 func _gesture(rig: Skeleton3D, weight: float) -> void:

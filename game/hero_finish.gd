@@ -36,8 +36,6 @@ static func fit(rig: Skeleton3D, kind: Heroes.Kind, source: StandardMaterial3D =
 	var paint: StandardMaterial3D = source if source != null else body.get_active_material(0) as StandardMaterial3D
 	if paint == null or paint.albedo_texture == null or paint.normal_texture == null or paint.roughness_texture == null:
 		return null
-	if kind == Heroes.Kind.GARRUK:
-		body.mesh = preload("res://art/heroes/garruk/regent.res")
 	if body.mesh.resource_name != "Atelier":
 		return null
 	if kind <= Heroes.Kind.MIRA:
