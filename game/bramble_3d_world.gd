@@ -29,6 +29,7 @@ const ARCADE_BAY: PackedScene = preload("res://art/environment/throne/architectu
 const THRONE_HALL: PackedScene = preload("res://art/environment/throne/scenes/throne-hall.glb")
 const GroveCaptureVisuals = preload("res://game/grove_capture_visuals.gd")
 const GroveTerrain = preload("res://game/grove_terrain.gd")
+const StaticProps = preload("res://game/static_props.gd")
 const GroveBatches = preload("res://game/grove_batches.gd")
 const GroveWaylights = preload("res://game/grove_waylights.gd")
 const ThroneCourt = preload("res://game/throne_court.gd")
@@ -179,6 +180,8 @@ func _build_imported_grove() -> bool:
 		WORLD_SCALE,
 	))
 	_setup_grove_landmarks(map_model)
+	for barrel: Node3D in barrel_models.values():
+		StaticProps.combine(barrel, barrel.find_children("Wet wood*", "MeshInstance3D", true, false))
 	var terrain: GroveTerrain = GroveTerrain.new()
 	grove_terrain = terrain
 	grove_3d.add_child(terrain)
@@ -212,11 +215,15 @@ func _build_imported_grove() -> bool:
 	bank.set_shader_parameter("bank", true)
 	for node: Node in map_model.find_children("Wet bank edge*", "MeshInstance3D", true, false):
 		(node as MeshInstance3D).material_override = bank
+	for pattern: String in ["Current_Streak*", "Bank_Eddy*"]:
+		for ripple: MeshInstance3D in map_model.find_children(pattern, "MeshInstance3D", true, false):
+			ripple.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	grove_river = map_model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if grove_river != null and grove_river.has_animation("river_flow"):
 		grove_river.get_animation("river_flow").loop_mode = Animation.LOOP_LINEAR
 		grove_river.play("river_flow")
 	GroveBatches.bake(map_model)
+	StaticProps.combine(map_model, map_model.find_children("Grove detail*", "MeshInstance3D", true, false), 6.0, true)
 	return true
 
 

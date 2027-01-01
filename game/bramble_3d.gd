@@ -159,6 +159,8 @@ func _ready() -> void:
 		if is_instance_valid(wake) and is_instance_valid(wake.navigation):
 			wake.navigation.visible = not hud.overlay.visible
 	)
+	hud.home_screen.visibility_changed.connect(_sync_menu_camera)
+	hud.submenu_art.visibility_changed.connect(_sync_menu_camera)
 	hud.throne.project = _project_position
 	hud.waterworks_button.pressed.connect(_travel_from_grove)
 	hud.expedition_button.pressed.connect(_show_expedition)
@@ -195,6 +197,15 @@ func _ready() -> void:
 			else:
 				_enter_waterworks(false)
 	_sync_presentation()
+
+
+func _sync_menu_camera() -> void:
+	if not camera_3d.is_inside_tree():
+		return
+	if hud.home_screen.is_visible_in_tree() or hud.submenu_art.is_visible_in_tree():
+		camera_3d.clear_current(false)
+	else:
+		camera_3d.make_current()
 
 
 func _setup_world() -> void:

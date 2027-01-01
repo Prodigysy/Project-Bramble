@@ -1,5 +1,9 @@
 extends Node3D
 
+const StaticProps = preload("res://game/static_props.gd")
+const TRIM_PREFIXES: Array[String] = ["Pier_", "Recess", "Gallery_", "Main_Vault", "Tracery_Stem", "Raised_Moulding", "Inner_Tracery",
+	"Apse Ashlar", "Apse Thorn", "Return Ashlar", "Entry Parapet", "Stand_Wax", "Candle_Flames", "Bronze_Rod",
+	"Velvet_Cloth", "Gold_Embroidery", "Apse Stone Pier"]
 const GLOW: Shader = preload("res://game/throne_aura.gdshader")
 const TRIM: Mesh = preload("res://art/environment/throne/decoration/royal-briar.res")
 const COIL: Mesh = preload("res://art/environment/throne/decoration/briar-coil.res")
@@ -33,10 +37,15 @@ func dress(hall: Node3D, mounts: Array[Node3D]) -> void:
 		_ornament(mount.get_child(3) as Node3D, FILLET)
 		_ornament(mount.get_child(3) as Node3D, COIL)
 		_ornament(mount.get_child(2) as Node3D, COIL).scale.y = 0.65
+	var details: Array[Node] = []
 	var materials: Dictionary[Material, StandardMaterial3D] = {}
 	for node: Node in hall.find_children("*", "MeshInstance3D", true, false):
 		var part: MeshInstance3D = node as MeshInstance3D
 		var label: String = part.name
+		for prefix: String in TRIM_PREFIXES:
+			if label.begins_with(prefix):
+				details.append(part)
+				break
 		var local_box: AABB = (global_transform.affine_inverse() * part.global_transform) * part.get_aabb()
 		var at: Vector3 = local_box.get_center()
 		if label.begins_with("Recess") and (label == "Recess" or label.trim_prefix("Recess_").is_valid_int()) and part.is_visible_in_tree():
@@ -75,6 +84,7 @@ func dress(hall: Node3D, mounts: Array[Node3D]) -> void:
 				materials[source] = finish
 			part.set_surface_override_material(i, materials[source])
 	_batch(hall)
+	StaticProps.combine(hall, details)
 
 
 func _ornament(parent: Node3D, shape: Mesh) -> MeshInstance3D:

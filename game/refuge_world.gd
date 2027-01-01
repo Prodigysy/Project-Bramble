@@ -10,6 +10,7 @@ const BANK_STONE: Shader = preload("res://game/refuge_bank_stone.gdshader")
 const SCHIST_DETAIL: String = "res://art/environment/refuge/canal-bank-schist.png"
 const Stonework = preload("res://game/refuge_stonework.gd")
 const FOLIAGE: Shader = preload("res://game/refuge_foliage.gdshader")
+const StaticProps = preload("res://game/static_props.gd")
 const CANAL: Shader = preload("res://game/refuge_canal.gdshader")
 const LANTERN: PackedScene = preload("res://art/environment/waterworks/iron-lantern.glb")
 const ELIXIR: Mesh = preload("res://art/heroes/mira/elixir.res")
@@ -39,6 +40,7 @@ const FAR_BANK: Array[Vector2] = [
 ]
 const WATER_LEVEL: float = -1.60
 
+var architectural_trim: Array[Node] = []
 var terrain: Node3D = Node3D.new()
 var barriers: StaticBody3D = StaticBody3D.new()
 var walk_obstacles: Array[Rect2] = []
@@ -827,6 +829,7 @@ func halo(at: Vector3, diameter: float) -> void:
 
 func lantern(at: Vector3, height: float) -> void:
 	var holder: Node3D = FittedModel.add(terrain, LANTERN, at, Vector3(height * 0.66, height, height * 0.70), true)
+	architectural_trim.append_array(holder.find_children("*", "MeshInstance3D", true, false))
 	for node: Node in holder.find_children("*Glass*", "MeshInstance3D", true, false):
 		(node as MeshInstance3D).material_override = amber
 	halo(at + Vector3(0, height * 0.53, 0.08), height * 3.35)
@@ -878,6 +881,8 @@ func _bake_floor_shade() -> void:
 
 func batch_static_primitives() -> void:
 	_bake_floor_shade()
+	StaticProps.combine(terrain, architectural_trim, 7.0)
+	architectural_trim.clear()
 	for child: Node in terrain.get_children():
 		if child.get_class() == &"Node3D":
 			_batch_props(child as Node3D)
@@ -963,7 +968,7 @@ func arch(at: Vector3, width: float, rise: float, thickness: float, depth: float
 		for v: int in [0, 4, 1, 4, 5, 1, 2, 3, 6, 6, 3, 7, 0, 2, 4, 4, 2, 6, 1, 5, 3, 5, 7, 3]:
 			shape.add_vertex(points[v])
 	shape.generate_normals()
-	mesh(shape.commit(), at, surface, parent)
+	architectural_trim.append(mesh(shape.commit(), at, surface, parent))
 
 
 func inlay(points: PackedVector3Array, width: float, tint: Color) -> void:
