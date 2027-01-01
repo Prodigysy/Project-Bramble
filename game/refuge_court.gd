@@ -5,11 +5,14 @@ const WINE: Color = Color("#80232b")
 const WAX: Color = Color("#e6bc7e")
 
 
+var wicks: PackedVector4Array = PackedVector4Array()
+
+
 func _init() -> void:
 	super(83413)
 
 
-func dress(parent: Node3D, altar: Vector2, canal: float) -> void:
+func dress(parent: Node3D, altar: Vector2, canal: float) -> PackedVector4Array:
 	var shrine: Vector3 = Vector3(altar.x, 0.0, altar.y)
 	for sign_value: int in [-1, 1]:
 		var place: Vector3 = shrine + Vector3(sign_value * 1.21, 0.04, 0.66)
@@ -23,7 +26,7 @@ func dress(parent: Node3D, altar: Vector2, canal: float) -> void:
 	for x: float in [9.9, 13.3, 16.81, 19.88]:
 		_window_box(Vector3(x, 0.025, 17.17), 1.95, MAPLE)
 	for spot: Vector3 in [Vector3(8.22, 1.99, 5.36), Vector3(21.3, 2.0, 8.45), Vector3(21.3, 2.0, 12.03),
-			Vector3(0.96, 2.02, 13.3), Vector3(29.08, 2.02, 11.6), Vector3(6.08, 1.31, 16.39)]:
+			Vector3(0.96, 2.02, 13.3), Vector3(29.08, 2.02, 11.6)]:
 		glow_at(spot, 1.25, FIRE, 0.345)
 	glade(Vector3(4.05, 0.81, 5.43), Vector2(1.42, 0.39), ICE, 8)
 	glade(Vector3(25.71, 0.28, 8.8), Vector2(2.65, 2.48), FIRE, 12)
@@ -37,6 +40,7 @@ func dress(parent: Node3D, altar: Vector2, canal: float) -> void:
 		for i: int in 4:
 			_lily(Vector3(3.2 + side * rng.randf_range(1.96, 3.56), canal + 0.033, 19.2 + i * 0.82), 0.95)
 	finish_group(parent, "WaterVotives")
+	return wicks
 
 
 func _lily(pos: Vector3, size: float) -> void:
@@ -50,10 +54,9 @@ func _lily(pos: Vector3, size: float) -> void:
 
 
 func _flame(at: Vector3, size: float) -> void:
-	var top: Vector3 = at + Vector3.UP * size * 0.215
-	form.ellipsoid(at.lerp(top, 0.37), Vector3(0.037, 0.081, 0.037) * size, Color("#ffbd61", 0.17), 6, 4)
-	form.rod(at.lerp(top, 0.33), top, 0.043 * size, 0.004, Color("#ff9d3e", 0.22), 5)
-	glow_at(at.lerp(top, 0.36), 0.38 * size, FIRE, 0.265)
+	form.rod(at, at + Vector3.UP * 0.023, 0.007, 0.004, INK, 5)
+	wicks.append(Vector4(at.x, at.y + 0.009, at.z, size * 0.183))
+	glow_at(at + Vector3.UP * size * 0.066, 0.51 * size, FIRE, 0.185)
 
 
 func _votive(at: Vector3) -> void:

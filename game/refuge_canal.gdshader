@@ -7,6 +7,8 @@ uniform vec2 shore_size;
 uniform float shore_range;
 uniform vec4 far_bank[4];
 uniform vec4 shore_boulders[4];
+uniform bool passing;
+uniform vec3 flotilla[5];
 varying vec2 world_xz;
 
 float grain(vec2 p) {
@@ -84,6 +86,16 @@ void fragment() {
 		for (int i = 0; i < 3; i++) {
 			vec2 lamp = mix(far_bank[i].xy, far_bank[i].zw, 0.25);
 			warm = max(warm, lantern(p + slip, lamp + vec2(0.0, 1.28), vec2(0.86, 3.14)));
+		}
+	}
+	if (passing && p.y < 1.0 && abs(p.x - flotilla[2].x) < 4.0) {
+		for (int i = 0; i < 5; i++) {
+			vec2 lamp = flotilla[i].xy;
+			float size = flotilla[i].z;
+			float glow = lantern(p + slip * 0.45, lamp, vec2(1.0, 0.83) * size);
+			float trail = lantern(p + slip, lamp + vec2(0.0, size * 0.61), vec2(0.44, 1.43) * size);
+			color += vec3(0.47, 0.21, 0.036) * (glow * 0.78 + trail * crosswind);
+			warm = max(warm, trail);
 		}
 	}
 	color += vec3(0.15, 0.067, 0.012) * warm * (0.4 + crosswind);

@@ -3,6 +3,7 @@ extends Node3D
 const Heroes = preload("res://game/heroes.gd")
 const Avatar = preload("res://game/refuge_avatar.gd")
 const TurnPose = preload("res://game/refuge_turn_pose.gd")
+const HeroIdle = preload("res://game/hero_idle.gd")
 const NOTICE: float = 2.15
 const RELEASE: float = 2.65
 const STEP_THRESHOLD: float = deg_to_rad(36.0)
@@ -10,6 +11,8 @@ const STEP_LIMIT: float = deg_to_rad(84.0)
 const LOOK_LIMIT: float = deg_to_rad(72.0)
 
 var pose: TurnPose
+var idle: HeroIdle
+var reply: float = 3.0
 var guest_height: float = 1.3
 var height: float
 var home: float
@@ -52,6 +55,11 @@ func setup(kind: Heroes.Kind, facing: Vector2) -> void:
 		rig.add_child(pose)
 		rig.move_child(pose, 0)
 		pose.bind(rig)
+		pose.greeting(kind)
+		for child: Node in rig.get_children():
+			if child is HeroIdle:
+				idle = child as HeroIdle
+				break
 
 
 func follow_guest(guest: Vector3, delta: float) -> void:
@@ -83,6 +91,12 @@ func follow_guest(guest: Vector3, delta: float) -> void:
 	if pose == null:
 		return
 	pose.attention = lerpf(pose.attention, 1.0 if attentive else 0.0, 1.0 - exp(-5.0 * dt))
+	if idle != null:
+		idle.attention = pose.attention
+	if reply < 3.0:
+		reply = minf(3.0, reply + dt)
+		var gesture: float = smoothstep(0.08, 0.6, reply) * (1.0 - smoothstep(1.47, 2.56, reply))
+		pose.answer = gesture * (0.9 - 0.1 * cos(reply * 8.0)) * pose.attention
 	pose.look = look
 	var incline: float = atan2(position.y + height - guest.y - guest_height, maxf(offset.length(), 0.6))
 	pose.incline = lerpf(pose.incline, clampf(incline, -0.26, 0.26) if attentive else 0.0, 1.0 - exp(-7.0 * dt))

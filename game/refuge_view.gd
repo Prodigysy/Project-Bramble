@@ -210,6 +210,7 @@ func open_room(hero: Heroes.Kind, found: bool, traced: bool, arriving: bool, ava
 func open_atlas(unlocked: bool, homecoming: bool, from_menu: bool) -> void:
 	biome_button.visible = unlocked
 	room.atlas_open = unlocked
+	room.lights.refresh(root_profile, unlocked)
 	travelling = homecoming
 	notice.hide()
 	if homecoming and not from_menu:
@@ -330,6 +331,7 @@ func close_details() -> bool:
 	room.playing_lesson = false
 	if not details.visible:
 		return false
+	room.lights.refresh(root_profile, room.atlas_open)
 	details.hide()
 	actions.show()
 	_refresh_prompt()
@@ -474,6 +476,8 @@ func _show_map() -> void:
 
 
 func _show_resident(kind: Heroes.Kind) -> void:
+	if room.residents.has(kind):
+		room.residents[kind].reply = 0.0
 	var profile: Heroes.Profile = Heroes.profile(kind)
 	_show_details(profile.role, profile.name, RESIDENT_LINES[kind], false)
 	_detail_row(profile.attack, profile.attack_description)
@@ -541,6 +545,7 @@ func _show_dancer(index: int) -> void:
 
 func _save_stage(draft: Bonds, index: int) -> bool:
 	if root_profile.save_bonds(draft):
+		room.lights.refresh(root_profile, room.atlas_open)
 		return true
 	_stage_page(index, "Запись не удалась", root_profile.problem)
 	_detail_action("Назад", _show_dancer.bind(index))

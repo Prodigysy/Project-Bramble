@@ -1,11 +1,18 @@
 extends SkeletonModifier3D
 
+const Heroes = preload("res://game/heroes.gd")
+
 var look: float = 0.0
 var incline: float = 0.0
 var chest: float = 0.0
 var lean: float = 0.0
 var attention: float = 0.0
 var nod: float = 0.0
+var answer: float = 0.0
+var arm: int = -1
+var forearm: int = -1
+var hand: int = -1
+var swing: Vector3 = Vector3.ZERO
 var spine: int
 var neck: int
 var head: int
@@ -26,6 +33,27 @@ func bind(rig: Skeleton3D) -> void:
 	hips = rig.find_bone("Hips")
 	left = rig.find_bone("LeftFoot")
 	right = rig.find_bone("RightFoot")
+
+
+func greeting(kind: Heroes.Kind) -> void:
+	var side: String = "Right" if kind in [Heroes.Kind.VESPER, Heroes.Kind.SWORDSMAN] else "Left"
+	var rig: Skeleton3D = get_skeleton()
+	arm = rig.find_bone(side + "Arm")
+	forearm = rig.find_bone(side + "ForeArm")
+	hand = rig.find_bone(side + "Hand")
+	match kind:
+		Heroes.Kind.VESPER:
+			swing = Vector3(0.15, 0.66, 0.15)
+		Heroes.Kind.GARRUK:
+			swing = Vector3(0.08, 0.43, -0.07)
+		Heroes.Kind.MIRA:
+			swing = Vector3(0.22, 0.62, -0.19)
+		Heroes.Kind.LON:
+			swing = Vector3(0.12, 0.44, 0.14)
+		Heroes.Kind.SWORDSMAN:
+			swing = Vector3(0.27, 0.71, -0.27)
+		Heroes.Kind.ASSASSIN:
+			swing = Vector3(0.14, 0.68, 0.30)
 
 
 func step(span: float, phase: float, body: float) -> void:
@@ -64,6 +92,10 @@ func _process_modification() -> void:
 	var turn: float = clampf(look - twist - bias, -0.83, 0.83)
 	var pitch: float = clampf(incline - tilt, -0.48, 0.35) + nod - lean * 0.35
 	_rotate(rig, spine, twist, lean + nod * 0.18)
+	if answer > 0.0:
+		_rotate(rig, arm, 0.0, -swing.x * answer)
+		_rotate(rig, forearm, swing.z * answer, -swing.y * answer)
+		_rotate(rig, hand, -0.36 * swing.z * answer, 0.16 * answer)
 	_rotate(rig, neck, turn * 0.36, pitch * 0.32)
 	_rotate(rig, head, turn * (0.64 if neck >= 0 else 1.0), pitch * (0.68 if neck >= 0 else 1.0))
 

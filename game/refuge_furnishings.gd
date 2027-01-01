@@ -195,6 +195,8 @@ func _altar() -> void:
 		for node: Node in altar.find_children("*Amber*", "MeshInstance3D", true, false):
 			var insert: MeshInstance3D = node as MeshInstance3D
 			insert.material_override = world.amber
+			var glass: Vector3 = world.to_local(insert.global_position)
+			world.halo(glass - Vector3(0.0, 0.065, 0.083), 0.79)
 	else:
 		var core: CylinderMesh = CylinderMesh.new()
 		core.top_radius = 1.0
@@ -216,9 +218,6 @@ func _altar() -> void:
 		for angle: float in [0.48, 1.87, 3.48, 5.02]:
 			var offset: Vector3 = Vector3(cos(angle), 0, sin(angle)) * 1.36
 			world.lantern(at + offset, 0.34)
-	for x: float in [-1.0, 1.0]:
-		world.halo(at + Vector3(x * 0.61, 0.91, -0.35), 1.22)
-		world.halo(at + Vector3(x * 0.94, 0.39, 0.67), 0.96)
 	world.collision(Rect2(World.ALTAR - Vector2(1.21, 1.14), Vector2(2.42, 2.28)))
 
 
@@ -441,14 +440,14 @@ func _retort(at: Vector3) -> void:
 
 
 func _candles(at: Vector3, count: int) -> void:
-	world.halo(at + Vector3.UP * 0.17, 1.42)
 	for index: int in count:
 		var offset: Vector3 = Vector3(float(index) * 0.098 - 0.12, 0, sin(float(index) * 1.73) * 0.071)
 		var height: float = 0.10 + float(index % 3) * 0.047
 		var base: Vector3 = at + offset
 		world.beam(base, base + Vector3.UP * height, 0.033, world.material(Color("#c2a581")))
-		var flame: MeshInstance3D = world.mesh(sphere, base + Vector3.UP * (height + 0.032), world.amber)
-		flame.scale = Vector3(0.034, 0.093, 0.034)
+		var tip: Vector3 = base + Vector3.UP * height
+		world.beam(tip, tip + Vector3.UP * 0.018, 0.004, drawer_iron)
+		world.wicks.append(Vector4(tip.x, tip.y + 0.007, tip.z, 0.113 + 0.007 * index))
 
 
 func _scroll(at: Vector3, yaw: float) -> void:

@@ -60,6 +60,8 @@ var gilding: StandardMaterial3D
 var glass: StandardMaterial3D
 var amber: StandardMaterial3D
 var aura: QuadMesh
+var canal_surface: ShaderMaterial
+var wicks: PackedVector4Array = PackedVector4Array()
 var box_mesh: BoxMesh = BoxMesh.new()
 var shaft_mesh: CylinderMesh = CylinderMesh.new()
 
@@ -99,7 +101,7 @@ func _ready() -> void:
 	_build_wings()
 	_gallery()
 	_overgrowth()
-	RefugeCourt.new().dress(terrain, ALTAR, WATER_LEVEL)
+	wicks = RefugeCourt.new().dress(terrain, ALTAR, WATER_LEVEL)
 
 
 func _finish(tint: Color, metallic: float, roughness: float) -> StandardMaterial3D:
@@ -236,6 +238,7 @@ func _floors_and_canal() -> void:
 	var channels: ShaderMaterial = WaterworksWater.canal(cells, grid_size, 2.0)
 	var water: ShaderMaterial = ShaderMaterial.new()
 	water.shader = CANAL
+	canal_surface = water
 	for parameter: StringName in [&"shore_depth", &"shore_origin", &"shore_size", &"shore_range"]:
 		water.set_shader_parameter(parameter, channels.get_shader_parameter(parameter))
 	var reaches: PackedVector4Array = PackedVector4Array()

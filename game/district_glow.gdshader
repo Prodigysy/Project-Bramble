@@ -11,7 +11,7 @@ void vertex() {
 	float beat = sin(TIME * 2.4 + phase) * sin(TIME * 1.73 - phase);
 	vec2 disc = (UV - 0.5) * 2.0;
 	strength = COLOR.a * (0.93 + 0.07 * beat);
-	vec3 center = VERTEX;
+	vec3 center = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (style > 1.5) {
 		float age = fract(phase + TIME * (0.082 + 0.031 * cos(phase)));
 		float turn = age * 6.283185 + phase;

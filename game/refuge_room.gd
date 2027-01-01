@@ -1,5 +1,6 @@
 extends Node3D
 
+const Lights = preload("res://game/refuge_lights.gd")
 const World = preload("res://game/refuge_world.gd")
 const Furnishings = preload("res://game/refuge_furnishings.gd")
 const RefugeDancers = preload("res://game/refuge_dancers.gd")
@@ -54,6 +55,7 @@ const TASK_FACING: Dictionary[Heroes.Kind, Vector2] = {
 enum Station { NONE, MAP, DOOR, BENCH, ALTAR, DANCERS, RECORDS, DANCER_WINDOW, DANCER_BENCH, VESPER, GARRUK, MIRA, LON, SWORDSMAN, ASSASSIN }
 
 var world: World = World.new()
+var lights: Lights = Lights.new()
 var furnishings: Furnishings = Furnishings.new()
 var dancers: RefugeDancers = RefugeDancers.new()
 var camera: Camera3D = Camera3D.new()
@@ -87,6 +89,8 @@ func _ready() -> void:
 	add_child(world)
 	furnishings.build(world)
 	world.batch_static_primitives()
+	add_child(lights)
+	lights.build(world)
 	_build_pathfind()
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	camera.fov = 20.25
