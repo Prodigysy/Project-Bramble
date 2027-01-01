@@ -506,6 +506,7 @@ func _perform(index: int) -> void:
 func _stage_page(index: int, title: String, description: String) -> void:
 	_show_details(RefugeDancers.TITLES[index], title, description, true)
 	room.stage_focus = true
+	room.dancers.reply(index)
 	detail_section.add_theme_color_override("font_color", Lessons.TONES[index])
 	_place(detail_frame, Rect2(0.041, 0.073, 0.37, 0.849))
 

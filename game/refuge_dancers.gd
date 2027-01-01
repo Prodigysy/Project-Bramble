@@ -1,5 +1,6 @@
 extends Node3D
 
+const DancerPose = preload("res://game/refuge_dancer_pose.gd")
 const FittedModel = preload("res://game/fitted_model.gd")
 const MODELS: Array[String] = [
 	"res://art/concepts/refuge-dancer/poppy-blockout-v5.glb",
@@ -24,6 +25,10 @@ var seat_bones: Dictionary[int, PackedInt32Array] = {}
 var seat_axes: Dictionary[int, Array] = {}
 var seated: Dictionary[int, Array] = {}
 var rest_clock: float = 0.0
+var poses: Dictionary[int, DancerPose] = {}
+var visitor: Vector3 = Vector3.INF
+var focus_stage: bool = false
+var lesson: bool = false
 var dancer_index: int = -1
 var animator: AnimationPlayer
 var contact_shadows: Array[MeshInstance3D] = []
@@ -56,6 +61,8 @@ func select_dancer(index: int) -> bool:
 		if not rigs.has(variant):
 			continue
 		var model: Node3D = models[variant]
+		if poses.has(variant):
+			poses[variant].place(variant == index)
 		if variant == index:
 			model.position = Vector3.ZERO
 			model.rotation.y = -0.15
@@ -101,6 +108,9 @@ func _prepare_cast() -> bool:
 			if player.has_animation(&"Recital"):
 				player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 				performers[index] = player
+				var pose: DancerPose = DancerPose.new()
+				pose.bind(model, skeleton, index)
+				poses[index] = pose
 	if performers.size() != MODELS.size():
 		performers.clear()
 		var driver: Node3D = lead.duplicate() as Node3D
@@ -218,6 +228,11 @@ func _aim(rig: Skeleton3D, name: String, end_name: String, direction: Vector3) -
 	rig.set_bone_pose_rotation(bone, desired.get_rotation_quaternion())
 
 
+func reply(index: int) -> void:
+	if poses.has(index):
+		poses[index].speak()
+
+
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or animator == null:
 		return
@@ -226,6 +241,8 @@ func _process(delta: float) -> void:
 	for index: int in resting:
 		_rest(index)
 	if source == null:
+		for pose: DancerPose in poses.values():
+			pose.advance(delta, visitor, focus_stage, lesson)
 		_follow_feet()
 		return
 	if target == null:

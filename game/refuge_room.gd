@@ -68,6 +68,7 @@ var hero: Heroes.Kind = Heroes.Kind.MIRA
 var first_visit: bool = true
 var stage_view: float = 0.0
 var stage_shift: float = 0.0
+var stage_reply: float = 0.0
 var stage_focus: bool = false
 var footlights: OmniLight3D = OmniLight3D.new()
 var stage_rim: OmniLight3D = OmniLight3D.new()
@@ -127,6 +128,7 @@ func visit(as_hero: Heroes.Kind, found: bool, traced: bool, arriving: bool, avai
 	playing_lesson = false
 	stage_view = 0.0
 	stage_shift = 0.0
+	stage_reply = 0.0
 	_frame_stage()
 	if first_visit or hero != as_hero:
 		_make_hero(as_hero)
@@ -218,9 +220,12 @@ func _frame_stage() -> void:
 	var offset: float = smoothstep(0.0, 1.0, stage_shift)
 	var home: Vector3 = Vector3(15.15, 0.0, 9.75)
 	var subject: Vector3 = dancers.position + Vector3(-0.90 * offset, 0.72 + 0.20 * offset, 0.0)
+	var portrait: float = smoothstep(0.0, 1.0, stage_reply) * offset
+	subject += Vector3(0.31, 0.22, 0.0) * portrait
 	var target: Vector3 = home.lerp(subject, focus)
 	var eye: Vector3 = Vector3(15.15, 37.2, 55.65) - home
 	var front: Vector3 = Vector3(-0.94, 3.62, 9.35).lerp(Vector3(-0.64, 3.76, 5.55), offset)
+	front = front.lerp(Vector3(-0.16, 2.36, 3.34), portrait)
 	var radius: float = exp(lerpf(log(eye.length()), log(front.length()), focus))
 	camera.position = target + eye.normalized().slerp(front.normalized(), focus) * radius
 	camera.look_at(target)
@@ -229,7 +234,14 @@ func _frame_stage() -> void:
 func _process(delta: float) -> void:
 	var goal: float = 1.0 if stage_focus else 0.0
 	var move: float = 1.0 if stage_focus and not playing_lesson else 0.0
-	if stage_view != goal or stage_shift != move:
+	dancers.focus_stage = stage_focus
+	dancers.lesson = playing_lesson
+	dancers.visitor = camera.global_position if stage_focus else player.global_position + Vector3.UP * 1.36
+	var reply: float = 0.0
+	if stage_focus and not playing_lesson and dancers.poses.has(dancers.dancer_index):
+		reply = smoothstep(0.0, 1.48, dancers.poses[dancers.dancer_index].talking)
+	if stage_view != goal or stage_shift != move or stage_reply != reply:
+		stage_reply = move_toward(stage_reply, reply, delta * (1.24 if move > 0.0 else 2.8))
 		stage_view = move_toward(stage_view, goal, delta * (1.32 if stage_focus else 2.2))
 		stage_shift = move_toward(stage_shift, move, delta * 2.8)
 		_frame_stage()
