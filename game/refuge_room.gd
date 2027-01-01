@@ -70,6 +70,7 @@ var stage_view: float = 0.0
 var stage_shift: float = 0.0
 var stage_focus: bool = false
 var footlights: OmniLight3D = OmniLight3D.new()
+var stage_rim: OmniLight3D = OmniLight3D.new()
 var playing_lesson: bool = false
 var navigation: AStarGrid2D = AStarGrid2D.new()
 var route: PackedVector2Array = PackedVector2Array()
@@ -105,7 +106,7 @@ func _ready() -> void:
 	capsule.shape = body
 	player.add_child(capsule)
 	player.add_child(avatar)
-	dancers.position = world.point(World.DANCE, 0.012)
+	dancers.position = world.point(World.DANCE, 0.013)
 	add_child(dancers)
 	footlights.position = dancers.position + Vector3(-0.67, 2.44, 1.64)
 	footlights.omni_range = 4.7
@@ -113,6 +114,12 @@ func _ready() -> void:
 	footlights.light_energy = 0.0
 	footlights.hide()
 	add_child(footlights)
+	stage_rim.position = dancers.position + Vector3(1.13, 2.11, -1.22)
+	stage_rim.omni_range = 3.62
+	stage_rim.light_color = Color("#b2ccff")
+	stage_rim.light_specular = 0.64
+	stage_rim.hide()
+	add_child(stage_rim)
 
 
 func visit(as_hero: Heroes.Kind, found: bool, traced: bool, arriving: bool, available: Array[Heroes.Kind] = RefugeProgress.STARTING_ROSTER) -> void:
@@ -205,13 +212,15 @@ func _sync_residents(available: Array[Heroes.Kind]) -> void:
 func _frame_stage() -> void:
 	var focus: float = smoothstep(0.0, 1.0, stage_view)
 	footlights.visible = focus > 0.0
-	footlights.light_energy = focus * 1.22
+	footlights.light_energy = focus * 1.16
+	stage_rim.visible = focus > 0.0
+	stage_rim.light_energy = focus * 1.32
 	var offset: float = smoothstep(0.0, 1.0, stage_shift)
 	var home: Vector3 = Vector3(15.15, 0.0, 9.75)
-	var subject: Vector3 = dancers.position + Vector3(-1.08 * offset, 0.72 + 0.12 * offset, 0.0)
+	var subject: Vector3 = dancers.position + Vector3(-0.90 * offset, 0.72 + 0.20 * offset, 0.0)
 	var target: Vector3 = home.lerp(subject, focus)
 	var eye: Vector3 = Vector3(15.15, 37.2, 55.65) - home
-	var front: Vector3 = Vector3(-0.94, 3.62, 9.35)
+	var front: Vector3 = Vector3(-0.94, 3.62, 9.35).lerp(Vector3(-0.64, 3.76, 5.55), offset)
 	var radius: float = exp(lerpf(log(eye.length()), log(front.length()), focus))
 	camera.position = target + eye.normalized().slerp(front.normalized(), focus) * radius
 	camera.look_at(target)

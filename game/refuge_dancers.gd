@@ -26,6 +26,9 @@ var seated: Dictionary[int, Array] = {}
 var rest_clock: float = 0.0
 var dancer_index: int = -1
 var animator: AnimationPlayer
+var contact_shadows: Array[MeshInstance3D] = []
+var foot_joints: PackedInt32Array = PackedInt32Array()
+var sole_materials: Array[StandardMaterial3D] = []
 var source: Skeleton3D
 var target: Skeleton3D
 var source_bones: PackedInt32Array = PackedInt32Array()
@@ -69,6 +72,11 @@ func select_dancer(index: int) -> bool:
 			_seat(variant, resting.size())
 			resting.append(variant)
 		model.show()
+	foot_joints.clear()
+	for side: String in ["Left", "Right"]:
+		foot_joints.append(target.find_bone(side + "Foot"))
+		foot_joints.append(target.find_bone(side + "Toes"))
+	_follow_feet()
 	return true
 
 
@@ -217,7 +225,10 @@ func _process(delta: float) -> void:
 	rest_clock += delta
 	for index: int in resting:
 		_rest(index)
-	if target == null or source == null:
+	if source == null:
+		_follow_feet()
+		return
+	if target == null:
 		return
 	for index: int in source_bones.size():
 		var from: int = source_bones[index]
@@ -229,6 +240,28 @@ func _process(delta: float) -> void:
 	var hips_to: int = target.find_bone("Hips")
 	var step: Vector3 = source.get_bone_pose_position(hips_from) - source.get_bone_rest(hips_from).origin
 	target.set_bone_pose_position(hips_to, target.get_bone_rest(hips_to).origin + step)
+	_follow_feet()
+
+
+func _follow_feet() -> void:
+	if target == null or foot_joints.size() != 4:
+		return
+	var frame: Transform3D = global_transform.affine_inverse() * target.global_transform
+	for i: int in contact_shadows.size():
+		var shadow: MeshInstance3D = contact_shadows[i]
+		var ankle: int = foot_joints[i * 2]
+		var toe: int = foot_joints[i * 2 + 1]
+		shadow.visible = ankle >= 0 and toe >= 0
+		if not shadow.visible:
+			continue
+		var heel: Vector3 = frame * target.get_bone_global_pose(ankle).origin
+		var tip: Vector3 = frame * target.get_bone_global_pose(toe).origin
+		var center: Vector3 = heel.lerp(tip, 0.47)
+		var rise: float = smoothstep(0.0, 0.088, tip.y - target.get_bone_global_rest(toe).origin.y)
+		shadow.position = Vector3(center.x, 0.003, center.z)
+		shadow.rotation.y = atan2(tip.x - heel.x, tip.z - heel.z)
+		shadow.scale = Vector3.ONE * (1.0 + rise * 0.34)
+		sole_materials[i].albedo_color = Color(1.0, 1.0, 1.0, 1.0 - rise * 0.75)
 
 
 func _retarget_to(skeleton: Skeleton3D) -> void:
@@ -294,3 +327,15 @@ func _add_shadow() -> void:
 	shadow.position.y = 0.028
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shadow)
+	var sole: PlaneMesh = PlaneMesh.new()
+	sole.size = Vector2(0.17, 0.29)
+	for i: int in 2:
+		var contact: MeshInstance3D = MeshInstance3D.new()
+		contact.mesh = sole
+		var ink: StandardMaterial3D = surface.duplicate() as StandardMaterial3D
+		contact.material_override = ink
+		sole_materials.append(ink)
+		contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		contact.hide()
+		add_child(contact)
+		contact_shadows.append(contact)
