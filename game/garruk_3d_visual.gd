@@ -38,6 +38,7 @@ func _ready() -> void:
 			add_child(warrior)
 			motion = Motion.new()
 			motion.bind(warrior, animator, Heroes.Kind.GARRUK, WARRIOR_RUN, WARRIOR_SWING, WARRIOR_RAM)
+			motion.dress(warrior_idle)
 			_play(warrior_idle)
 			return
 		warrior.free()

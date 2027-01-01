@@ -41,6 +41,9 @@ func setup(hero: Heroes.Kind, peaceful: bool = false, pet: bool = false) -> void
 	animator = model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
 	rig = model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	_setup_shadow()
+	if not pet:
+		var pose: Motion.Idle = Motion.Idle.new()
+		pose.fit(rig, animator, kind, &"Idle")
 	if peaceful:
 		for piece: Node in model.find_children("Insignia*", "MeshInstance3D", true, false):
 			(piece as MeshInstance3D).hide()

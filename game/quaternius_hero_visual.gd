@@ -66,6 +66,8 @@ func load_model(path: String, clip_names: Dictionary[String, String] = {}, model
 		motion = Motion.new()
 		var kind: Heroes.Kind = Heroes.Kind.MIRA if path.ends_with("mira.glb") else Heroes.Kind.VESPER
 		motion.bind(model, animator, kind, clips[RUN], clips[CAST], clips[DASH])
+		if kind == Heroes.Kind.MIRA:
+			motion.dress(clips[IDLE])
 		if path.ends_with("/vesper.glb"):
 			var regalia: Regalia = Regalia.new()
 			if not regalia.fit(motion):

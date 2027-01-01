@@ -59,6 +59,7 @@ func fit(driver: Motion) -> bool:
 	body.mesh = DRESS
 	body.skin = skin
 	body.set_surface_override_material(0, fabric)
+	driver.dress(&"Idle", base)
 	var ornaments: ShaderMaterial = ShaderMaterial.new()
 	ornaments.shader = FILIGREE
 	body.set_surface_override_material(1, ornaments)

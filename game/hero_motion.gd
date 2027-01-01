@@ -1,5 +1,6 @@
 extends SkeletonModifier3D
 
+const Idle = preload("res://game/hero_idle.gd")
 const Gestures = preload("res://game/hero_gestures.gd")
 const Footwork = preload("res://game/hero_footwork.gd")
 const Steering = preload("res://game/hero_steering.gd")
@@ -88,6 +89,11 @@ func bind(model: Node3D, player: AnimationPlayer, kind: Heroes.Kind, jog: String
 	rig.add_child(self)
 
 
+func dress(idle: StringName, source: StandardMaterial3D = null) -> void:
+	var pose: Idle = Idle.new()
+	pose.fit(get_skeleton(), animator, hero, idle, source)
+
+
 func _process_modification() -> void:
 	var rig: Skeleton3D = get_skeleton()
 	if not rig.is_visible_in_tree() or animator.assigned_animation.is_empty():
@@ -127,10 +133,6 @@ func _process_modification() -> void:
 			_leap(rig, dt)
 		if gestures != null and not gestures.chest.is_zero_approx():
 			_gesture(rig, 0.34 if rush else (0.72 if striking else 1.0))
-	if hero != Heroes.Kind.VESPER and (clip == &"Idle" or clip == &"Ready"):
-		var breath: float = sin(t * TAU)
-		_twist(rig, "Spine01", Vector3(-1.3 * breath, 1.65 * cos(t * TAU), 0.0))
-		_twist(rig, "Head", Vector3(1.0 * breath, -1.15 * cos(t * TAU), 0.5 * breath))
 	if clip == run_name:
 		var cycle: float = time * TAU / run.length
 		var steps: float = 2.0 if hero == Heroes.Kind.MIRA else 1.0
@@ -196,7 +198,7 @@ func _gesture(rig: Skeleton3D, weight: float) -> void:
 		_reach(rig, "Right", gestures.right, minf(0.59, gestures.right.length()) * weight)
 
 
-func _support(rig: Skeleton3D, side: String, grip: Vector3, pole: Vector3, amount: float) -> void:
+func _support(rig: Skeleton3D, side: String, grip: Vector3, pole: Vector3, amount: float, palm_length: float = 0.044) -> void:
 	var arm: int = rig.find_bone(side + "Arm")
 	var elbow: int = rig.find_bone(side + "ForeArm")
 	var hand: int = rig.find_bone(side + "Hand")
@@ -204,7 +206,7 @@ func _support(rig: Skeleton3D, side: String, grip: Vector3, pole: Vector3, amoun
 	var bend: Vector3 = rig.get_bone_global_pose(elbow).origin
 	var wrist: Vector3 = rig.get_bone_global_pose(hand).origin
 	var upper: float = start.distance_to(bend)
-	var lower: float = bend.distance_to(wrist) + 0.044 / rig.global_basis.get_scale().x
+	var lower: float = bend.distance_to(wrist) + palm_length / rig.global_basis.get_scale().x
 	var axis: Vector3 = start.direction_to(grip)
 	var outward: Vector3 = pole.slide(axis).normalized()
 	var reach: float = clampf(start.distance_to(grip), absf(upper - lower) + 0.001, (upper + lower) * 0.992)
@@ -414,6 +416,35 @@ func _reach(rig: Skeleton3D, side: String, axis: Vector3, weight: float) -> void
 	rig.set_bone_global_pose(arm, pose)
 
 
+func _close_grip(rig: Skeleton3D, shaft: Vector3, support: float = -1.0) -> Vector3:
+	var left: bool = support >= 0.0
+	var wrist: int = rig.find_bone(&"LeftHand" if left else &"RightHand")
+	var pose: Transform3D = rig.get_bone_global_pose(wrist)
+	var initial: Basis = pose.basis
+	var across: Vector3 = Vector3(0.64468, 0.05920, 0.76118) if left else Vector3(-0.76879, 0.05912, 0.63676)
+	var axis: Vector3 = (pose.basis * across).normalized()
+	var turn: Quaternion = Quaternion(axis, shaft.normalized())
+	var angle: float = minf(turn.get_angle(), 1.63)
+	if angle > 0.0001:
+		pose.basis = Basis(turn.get_axis(), angle) * pose.basis
+	var grip: Vector3 = Vector3(2.269, 10.357, -0.154) if left else Vector3(-1.745, 9.378, -0.386)
+	var forearm: Vector3 = rig.get_bone_global_pose(rig.find_bone(&"LeftForeArm" if left else &"RightForeArm")).origin
+	var palm: Vector3 = (pose.basis * grip).slide(shaft)
+	var reach: Vector3 = (pose.origin - forearm).slide(shaft)
+	if not reach.is_zero_approx() and not palm.is_zero_approx():
+		var roll: float = clampf(palm.signed_angle_to(reach, shaft), -0.64, 0.64)
+		pose.basis = Basis(shaft, 0.56 * roll) * pose.basis
+	var straight: Vector3 = forearm.direction_to(pose.origin)
+	var fingers: Vector3 = (pose.basis * grip).normalized()
+	var limit: float = fingers.angle_to(straight) - 0.83
+	if limit > 0.0:
+		pose.basis = Basis(fingers.cross(straight).normalized(), limit) * pose.basis
+	if left:
+		pose.basis = initial.slerp(pose.basis, support)
+	rig.set_bone_global_pose(wrist, pose)
+	return pose * grip
+
+
 func _sync_crescent(rig: Skeleton3D, t: float, striking: bool, rushing: bool, dt: float) -> void:
 	var hand: Vector3 = rig.get_bone_global_pose(rig.find_bone("RightHand")).origin
 	var elbow: Vector3 = rig.get_bone_global_pose(rig.find_bone("RightForeArm")).origin
@@ -433,14 +464,22 @@ func _sync_crescent(rig: Skeleton3D, t: float, striking: bool, rushing: bool, dt
 			pitch += 0.14 * sin(PI * t)
 	var orientation: Basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.UP, 0.63)
 	var size: float = unit * 1.07
+	if not striking and not rushing:
+		grip = _close_grip(rig, orientation.y)
 	if striking or rushing:
 		var gather: float = smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.54, 0.91, t))
 		var span: Vector3 = orientation.y * size * (0.235 if rushing else 0.19)
 		var shoulders: Vector3 = rig.get_bone_global_pose(rig.find_bone("LeftArm")).origin
 		var shared: Vector3 = shoulders + (grip + span - shoulders).limit_length(0.433 * unit) - span
 		_support(rig, "Right", shared, Vector3(-0.92, -0.85, -0.12), gather)
-		hand = rig.get_bone_global_pose(rig.find_bone("RightHand")).origin
-		elbow = rig.get_bone_global_pose(rig.find_bone("RightForeArm")).origin
-		grip = hand + elbow.direction_to(hand) * 0.055 * unit
+		grip = _close_grip(rig, orientation.y)
 		_support(rig, "Left", grip + span, Vector3(0.75, -1.0, 0.18), gather)
+		if gather > 0.0:
+			var contact: Vector3 = _close_grip(rig, orientation.y, gather)
+			var left: int = rig.find_bone(&"LeftHand")
+			var wrist: Transform3D = rig.get_bone_global_pose(left)
+			var target: Vector3 = grip + span - (contact - wrist.origin)
+			_support(rig, "Left", target, Vector3(0.75, -1.0, 0.18), gather * gather, 0.0)
+			wrist.origin = rig.get_bone_global_pose(left).origin
+			rig.set_bone_global_pose(left, wrist)
 	crescent.transform = Transform3D(orientation.scaled(Vector3.ONE * size), grip - orientation.y * 0.758 * size)
