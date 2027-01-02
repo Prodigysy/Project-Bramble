@@ -12,6 +12,7 @@ const RefugeRecords = preload("res://game/refuge_records.gd")
 const RefugeProgress = preload("res://game/refuge_progress.gd")
 const RootProfile = preload("res://game/root_profile.gd")
 const Atlas = preload("res://game/wake_map.gd")
+const Thorns = preload("res://game/thorn_ui.gd")
 const RootAltar = preload("res://game/root_altar.gd")
 const Heroes = preload("res://game/heroes.gd")
 const SERIF: Font = preload("res://art/ui/glossary/Alegreya.ttf")
@@ -44,6 +45,7 @@ var biome_button: Button
 var notice: Label = Label.new()
 var travelling: bool = false
 var detail_scroll: ScrollContainer = ScrollContainer.new()
+var detail_body: VBoxContainer = VBoxContainer.new()
 var details: ColorRect = ColorRect.new()
 var detail_frame: PanelContainer = PanelContainer.new()
 var root_profile: RootProfile
@@ -233,7 +235,7 @@ func set_party(title: String, rank: int, victories: int, saved: bool) -> void:
 
 func show_return(region: int, haul: String, saved: bool) -> void:
 	if not saved:
-		_show_details("Возвращение", "Запись не удалась", "Добыча и билд остались в памяти. Повтори сохранение у карты перед выходом из игры.", false)
+		_show_details("Возвращение", "Запись не удалась", "Добыча и билд остались в памяти. Повтори сохранение у карты перед выходом из игры.", false, 0.53)
 		_detail_action("Повторить запись", biome_requested.emit)
 		return
 	if region == -1 and ending.is_empty():
@@ -243,17 +245,17 @@ func show_return(region: int, haul: String, saved: bool) -> void:
 	var summary: String = "Три карты пройдены. Здоровье восстановлено, билд сохранён."
 	if region < 0:
 		summary = "Карта биомов открыта навсегда. Твой отряд вернулся домой, а ты можешь продолжить поход с тем же билдом."
-	_show_details(location, "Дома", summary, false)
+	_show_details(location, "Дома", summary, false, 0.71)
 	_detail_row("Добыча в убежище", haul)
 	_detail_action("Открыть карту биомов", biome_requested.emit)
 	_detail_action("Отнести подарки к сцене" if region >= 0 else "К Алтарю Корней", _walk_to.bind(RefugeRoom.Station.DANCERS if region >= 0 else RefugeRoom.Station.ALTAR))
 
 
 func _shadow() -> void:
-	_show_details("Сердце повержено    ·    Убежище", "Последняя нить", "В тишине убежища трескается амулет. Шадоу наматывает золотую нить на ладонь.\n\n«Я заберу силу павших старших. А ты поведёшь отряд дальше. Согласен?»", false)
+	_show_details("Сердце повержено    ·    Убежище", "Последняя нить", "В тишине убежища трескается амулет. Шадоу наматывает золотую нить на ладонь.\n\n«Я заберу силу павших старших. А ты поведёшь отряд дальше. Согласен?»", false, 0.68)
 	_detail_action("Принять командование", story_answered.emit.bind(true))
 	_detail_action("Отказаться от власти", story_answered.emit.bind(false))
-	_place(detail_frame, Rect2(0.602, 0.19, 0.357, 0.691))
+	detail_back.grab_focus()
 
 
 func _physics_process(delta: float) -> void:
@@ -352,7 +354,7 @@ func _build_details() -> void:
 	details.add_child(detail_frame)
 	detail_frame.draw.connect(_draw_detail_trim)
 	var stack: VBoxContainer = VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 12)
+	stack.add_theme_constant_override("separation", 8)
 	detail_frame.add_child(stack)
 	detail_section.add_theme_font_override("font", SERIF)
 	detail_section.add_theme_font_size_override("font_size", 17)
@@ -370,17 +372,20 @@ func _build_details() -> void:
 	divider.add_theme_stylebox_override("separator", rule)
 	stack.add_child(divider)
 	detail_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail_text.add_theme_font_size_override("font_size", 18)
+	detail_text.add_theme_font_size_override("font_size", 17)
 	detail_text.add_theme_color_override("font_color", PAPER)
-	stack.add_child(detail_text)
-	detail_actions.add_theme_constant_override("separation", 9)
-	var scroll: ScrollContainer = detail_scroll
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	stack.add_child(scroll)
-	detail_actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(detail_actions)
+	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	detail_scroll.follow_focus = true
+	Thorns.scroll_style(detail_scroll)
+	stack.add_child(detail_scroll)
+	detail_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_body.add_theme_constant_override("separation", 7)
+	detail_scroll.add_child(detail_body)
+	detail_body.add_child(detail_text)
+	detail_actions.add_theme_constant_override("separation", 7)
+	stack.add_child(detail_actions)
+	Thorns.rule(stack, Color("#6a553e"))
 	var footer: HBoxContainer = HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 8)
 	stack.add_child(footer)
@@ -433,17 +438,16 @@ func _show_bench() -> void:
 func _show_studies(error: String = "") -> void:
 	var text: String = "Задание действует в каждом забеге по Роще. Отсчёт идёт со старта."
 	_show_details("Верстак Миры", "Полевые задания", error if not error.is_empty() else text, false)
-	_place(detail_frame, Rect2(0.60 if detail_frame.anchor_left > 0.5 else 0.04, 0.07, 0.36, 0.86))
 	for index: Study.Kind in [Study.Kind.HARVEST, Study.Kind.SCOUT, Study.Kind.HUNT]:
 		var chosen: bool = root_profile.study == index
 		var heading: String = "%s   ·   Смола +%d" % [Study.TITLES[index], Study.RESIN[index]]
-		var task: Button = _button(heading + "\n" + Study.objective(index), 19)
-		task.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var task: Button = _choice_button(heading + "\n" + Study.objective(index), _select_study.bind(index))
 		if chosen:
 			task.add_theme_color_override("font_color", GOLD)
 			task.add_theme_stylebox_override("normal", _plate(Color("#302b26"), GOLD, 1))
-		task.pressed.connect(_select_study.bind(index))
 		detail_actions.add_child(task)
+		if chosen or (root_profile.study == Study.Kind.NONE and task.get_index() == 0):
+			task.grab_focus()
 	if root_profile.study != Study.Kind.NONE:
 		_detail_action("Снять задание   ·   " + Study.TITLES[root_profile.study], _select_study.bind(Study.Kind.NONE))
 	_detail_action("К верстаку", _show_bench)
@@ -518,7 +522,6 @@ func _show_resident(kind: Heroes.Kind) -> void:
 func _show_cast() -> void:
 	_show_details("Танцевальный зал", "Танцовщицы", "Разучи приём и возьми его в поход. Подарки из биомов открывают новые главы и уроки.", true)
 	room.stage_focus = true
-	_place(detail_frame, Rect2(0.041, 0.124, 0.37, 0.758))
 	for index: int in RefugeDancers.TITLES.size():
 		if room.dancers.models.has(index):
 			var state: String = "на сцене" if room.dancers.dancer_index == index else "отдыхает"
@@ -542,7 +545,6 @@ func _stage_page(index: int, title: String, description: String) -> void:
 	room.stage_focus = true
 	room.dancers.reply(index)
 	detail_section.add_theme_color_override("font_color", Lessons.TONES[index])
-	_place(detail_frame, Rect2(0.041, 0.073, 0.37, 0.849))
 
 
 func _show_dancer(index: int) -> void:
@@ -565,7 +567,7 @@ func _show_dancer(index: int) -> void:
 		else:
 			_detail_row("Дар   ·   %s   %d/%d" % [Bonds.GIFTS[index], bonds.gifts[index], price], "Вернись с добычей из биома «%s»." % Atlas.TITLES[index])
 	var caption: String = "Повторить урок" if lesson == learned else "Разучить приём"
-	_detail_action(caption + "   ·   " + Lessons.GRADES[lesson - 1], _explain.bind(index))
+	_detail_action(caption + "   ·   " + Lessons.GRADES[lesson - 1], _explain.bind(index)).grab_focus()
 	if learned > 0:
 		var selected: bool = bonds.active == index
 		var text: String = "Снять приём" if selected else "Выбрать приём"
@@ -648,7 +650,6 @@ func _show_records() -> void:
 	var track: String = records.record_name(records.chosen)
 	var description: String = "Нет пластинок" if track.is_empty() else "%s · %s" % [state, track]
 	_show_details("Танцевальный зал", "Граммофон", description, true)
-	_place(detail_frame, Rect2(0.041, 0.175, 0.32, 0.73))
 	record_toggle.text = "Пауза" if records.is_playing() else "Играть"
 	record_toggle.visible = not records.paths.is_empty()
 	record_import.show()
@@ -656,9 +657,20 @@ func _show_records() -> void:
 		var title: String = records.record_name(index)
 		if index == records.chosen:
 			title = "♪   " + title
-		_detail_action(title, _choose_record.bind(index))
+		var track_button: Button = _choice_button(title, _choose_record.bind(index))
+		track_button.tooltip_text = title
+		detail_body.add_child(track_button)
+		if index == records.chosen:
+			track_button.grab_focus()
+			_reveal_record(track_button)
 	if not records.status.is_empty():
 		_detail_row("Пластинка", records.status)
+
+
+func _reveal_record(button: Button) -> void:
+	await get_tree().process_frame
+	if is_instance_valid(button) and button.has_focus() and detail_body.is_ancestor_of(button):
+		detail_scroll.ensure_control_visible(button)
 
 
 func _choose_record(index: int) -> void:
@@ -681,7 +693,7 @@ func _walk_to(spot: RefugeRoom.Station) -> void:
 	room.request_route(room.marker(spot))
 
 
-func _show_details(section: String, heading: String, description: String, keep_stage_visible: bool) -> void:
+func _show_details(section: String, heading: String, description: String, keep_stage_visible: bool, height: float = 0.92) -> void:
 	room.stage_focus = false
 	room.playing_lesson = false
 	if root_altar != null:
@@ -689,41 +701,50 @@ func _show_details(section: String, heading: String, description: String, keep_s
 	detail_frame.show()
 	record_toggle.hide()
 	record_import.hide()
-	for control: Node in detail_actions.get_children():
-		detail_actions.remove_child(control)
-		control.queue_free()
+	for group: VBoxContainer in [detail_body, detail_actions]:
+		for control: Node in group.get_children():
+			if control != detail_text:
+				group.remove_child(control)
+				control.queue_free()
 	detail_scroll.scroll_vertical = 0
 	detail_section.add_theme_color_override("font_color", Color("#b09a78"))
 	detail_section.text = section
 	detail_title.text = heading
 	detail_text.text = description
 	details.color = Color("#0d111729")
-	detail_actions.add_theme_constant_override("separation", 6 if keep_stage_visible else 9)
-	var right_side: bool = not keep_stage_visible and room.marker(room.station).x < float(render_room.size.x) * 0.55
-	_place(detail_frame, Rect2(0.638 if right_side else 0.041, 0.208, 0.32, 0.66))
+	var right_side: bool = not keep_stage_visible and (room.station == RefugeRoom.Station.NONE or room.marker(room.station).x < float(render_room.size.x) * 0.55)
+	_place(detail_frame, Rect2(0.545 if right_side else 0.035, (1.0 - height) * 0.5, 0.42, height))
 	actions.hide()
 	details.show()
 	detail_back.grab_focus()
 
 
-func _detail_action(title: String, callback: Callable) -> void:
-	var button: Button = _button(title, 19, Vector2(15, 6) if room.stage_focus else Vector2(18, 10))
+func _choice_button(title: String, callback: Callable) -> Button:
+	var button: Button = _button(title, 19, Vector2(16, 8))
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.pressed.connect(callback)
+	return button
+
+
+func _detail_action(title: String, callback: Callable) -> Button:
+	var button: Button = _choice_button(title, callback)
 	detail_actions.add_child(button)
+	if button.get_index() == 0:
+		button.grab_focus()
+	return button
 
 
 func _detail_row(title: String, description: String) -> void:
 	var panel: PanelContainer = PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _plate(Color("#20272a"), Color("#5a4b3b"), 1, Vector2(15, 7) if room.stage_focus else Vector2(18, 10)))
-	detail_actions.add_child(panel)
+	panel.add_theme_stylebox_override("panel", _plate(Color("#20272a"), Color("#5a4b3b"), 1, Vector2(15, 7)))
+	detail_body.add_child(panel)
 	var stack: VBoxContainer = VBoxContainer.new()
 	panel.add_child(stack)
 	var label: Label = Label.new()
 	label.text = title
 	label.add_theme_font_override("font", SERIF)
-	label.add_theme_font_size_override("font_size", 20)
+	label.add_theme_font_size_override("font_size", 19)
 	label.add_theme_color_override("font_color", GOLD)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stack.add_child(label)
