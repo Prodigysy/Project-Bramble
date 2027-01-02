@@ -292,7 +292,12 @@ func _open_atlas(new_hero: bool = false) -> void:
 	charting = haven.expedition if current else haven.prepare(rng.randi_range(1, Journey.MAX_SEED), root_profile.bonds)
 	var caption: String = "%s   ·   Уровень %d" % [hero_data.name, level] if current else "Новый герой   ·   Уровень %d" % Growth.LEVEL_CAP
 	menu = Menu.WAKE_PATH
-	biome_pages.path(charting, caption, current, haven.expedition != null, root_profile.bonds)
+	if not root_profile.chart_paths(charting.run_seed, charting.options()):
+		_show_refuge()
+		hud.refuge_view.show_return(-1, root_profile.problem, false)
+		return
+	charting.atlas = root_profile.atlas
+	biome_pages.path(charting, caption, current, haven.expedition != null, root_profile)
 
 
 func _choose_route(index: int) -> void:
@@ -306,10 +311,10 @@ func _choose_route(index: int) -> void:
 		_end_journey()
 	elif index == Prep.CHANGE and haven.expedition != null:
 		_open_atlas(charting == haven.expedition)
-	elif index in [0, 1] and charting != null:
+	elif charting != null and index >= 0 and index < charting.options().size():
 		if charting == haven.expedition:
 			var before: int = root_run.bonus(RootKind.VITALITY)
-			root_run.prepare(root_profile)
+			root_run.prepare(root_profile, hero)
 			max_hp += root_run.bonus(RootKind.VITALITY) - before
 			hp = max_hp
 			journey.choose(index)
@@ -319,6 +324,7 @@ func _choose_route(index: int) -> void:
 		else:
 			preparing = Prep.new()
 			preparing.route.start(charting.run_seed, charting.skip_first)
+			preparing.route.atlas = charting.atlas
 			preparing.route.choose(index)
 			_prepare_hero()
 
@@ -434,7 +440,7 @@ func _depart_prepared() -> void:
 	hero = preparing.hero
 	hero_data = Heroes.profile(hero)
 	run_started = true
-	root_run.start(root_profile)
+	root_run.start(root_profile, hero)
 	max_hp = hero_data.health + root_run.bonus(RootKind.VITALITY)
 	hp = max_hp
 	level = Growth.LEVEL_CAP
@@ -543,6 +549,8 @@ func _biome_input(event: InputEventKey) -> bool:
 	var digit: int = int(code) - (KEY_KP_1 if code >= KEY_KP_1 and code <= KEY_KP_5 else KEY_1)
 	if menu == Menu.WAKE_PATH and preparing != null:
 		return false
+	if menu == Menu.WAKE_PATH:
+		return biome_pages.select_site(digit)
 	var count: int = 2
 	if menu == Menu.BIOME_BRANCH:
 		count = preparing.available().size()
@@ -986,7 +994,9 @@ func _enter_wake(area: WakeMap.Region, quick: bool = false, restored: bool = fal
 			wake.announce("Не удалось сохранить вход. Доступно предыдущее сохранение.")
 		else:
 			checkpoint_id = saved
-			if journey != null and journey.leg > 1:
+			if journey != null and journey.property >= 0 and journey.leg == 1:
+				wake.announce("%s   ·   %s" % [Journey.Atlas.TRAITS[journey.property], Journey.Atlas.DETAILS[journey.property]])
+			elif journey != null and journey.leg > 1:
 				wake.announce("%d/3   ·   %s × %d   ·   Привал +15%% HP" % [journey.leg, RootProfile.Bonds.GIFTS[area], journey.cargo])
 			else:
 				wake.announce(wake.map.campaign_title() + " · забег сохранён")

@@ -2,6 +2,8 @@ extends RefCounted
 
 enum NodeKind { REROLL, BANISH, CHOICE, MAGNET, PULL, HARVEST, VITALITY, ARMOR, STRIDE, EDGE, HASTE, SALVAGE }
 
+const TreeData = preload("res://game/root_tree.gd")
+const Atlas = preload("res://game/expedition_atlas.gd")
 const Study = preload("res://game/mira_study.gd")
 const Bonds = preload("res://game/refuge_bonds.gd")
 const FILE: String = "user://altar_roots.cfg"
@@ -29,6 +31,9 @@ const MAX_RANK: Array[int] = [3, 3, 3, 3, 3, 3, 4, 3, 3, 4, 4, 3]
 const COST: Array[int] = [5, 6, 12, 4, 4, 6, 8, 12, 8, 10, 8, 4]
 const STEPS: Array[int] = [1, 1, 1, 15, 15, 5, 10, 1, 5, 5, 3, 1]
 
+var tree: TreeData = TreeData.new()
+var atlas: Atlas = Atlas.new()
+var refund: Vector2i = Vector2i.ZERO
 var path: String
 var resin: int = 0
 var hearts: int = 0
@@ -98,39 +103,64 @@ func load_state() -> void:
 		return
 	var order: Variant = config.get_value("refuge", "study", Study.Kind.NONE)
 	study = order as Study.Kind if order is int and order in Study.Kind.values() else Study.Kind.NONE
+	var grove: TreeData = TreeData.new()
+	var chart: Atlas = Atlas.new()
+	if config.has_section_key("altar", "tree") and not grove.restore(config.get_value("altar", "tree")):
+		return
+	if config.has_section_key("refuge", "atlas") and not chart.restore(config.get_value("refuge", "atlas")):
+		return
+	tree = grove
+	atlas = chart
 	bonds = extras
 	resin = balance
 	hearts = trophies
 	ranks.assign(nodes)
 	receipts = recent
+	refund = Vector2i.ZERO
+	if not config.has_section_key("altar", "tree"):
+		for i: int in ranks.size():
+			for rank: int in ranks[i]:
+				refund += Vector2i(COST[i] * (rank + 1), rank if i in [NodeKind.CHOICE, NodeKind.ARMOR, NodeKind.EDGE] else maxi(0, rank - 1))
+		resin = mini(LIMIT, resin + refund.x)
+		hearts = mini(LIMIT, hearts + refund.y)
+		ranks.fill(0)
 	locked = false
 	problem = ""
 
 
-func price(kind: int) -> Vector2i:
-	var rank: int = ranks[kind]
-	var rare: int = 0
-	if rank > 0 and kind in [NodeKind.CHOICE, NodeKind.ARMOR, NodeKind.EDGE]:
-		rare = rank
-	elif rank >= 2:
-		rare = rank - 1
-	return Vector2i(COST[kind] * (rank + 1), rare)
-
-
-func available(kind: int) -> bool:
-	if locked or kind < 0 or kind >= ranks.size() or ranks[kind] >= MAX_RANK[kind]:
+func change_node(id: int) -> bool:
+	if locked or (id != -1 and not tree.reason(id).is_empty()):
 		return false
-	var cost: Vector2i = price(kind)
-	return resin >= cost.x and hearts >= cost.y
-
-
-func buy(kind: int) -> bool:
-	if not available(kind):
+	var cost: Vector2i = Vector2i.ZERO if id == -1 or id in tree.owned else TreeData.price(id)
+	if resin < cost.x or hearts < cost.y:
 		return false
-	var cost: Vector2i = price(kind)
-	var improved: Array[int] = ranks.duplicate()
-	improved[kind] += 1
-	return _store(resin - cost.x, hearts - cost.y, improved, receipts)
+	var previous: Dictionary = tree.snapshot()
+	if id == -1:
+		tree.builds[tree.hero].clear()
+	else:
+		tree.toggle(id)
+	var display: Array[int] = ranks.duplicate()
+	display.fill(0)
+	for node: int in tree.owned:
+		var slot: int = floori(node / 10.0)
+		display[slot] = mini(MAX_RANK[slot], display[slot] + 1)
+	if _store(resin - cost.x, hearts - cost.y, display, receipts):
+		refund = Vector2i.ZERO
+		return true
+	tree.restore(previous)
+	return false
+
+
+func chart_paths(roll: int, choices: PackedInt32Array) -> bool:
+	if locked:
+		return false
+	if atlas.seed_id > 0:
+		return true
+	atlas.begin(roll, choices)
+	if _store(resin, hearts, ranks, receipts):
+		return true
+	atlas = Atlas.new()
+	return false
 
 
 func select_study(choice: Study.Kind) -> bool:
@@ -150,13 +180,18 @@ func edit_bonds() -> Bonds:
 	return draft
 
 
-func save_bonds(draft: Bonds) -> bool:
+func save_bonds(draft: Bonds, failed: int = 0, roll: int = 0) -> bool:
 	if locked or draft == null or not Bonds.new().restore(draft.snapshot()):
 		return false
-	return _store(resin, hearts, ranks, receipts, draft)
+	var previous: Dictionary = atlas.snapshot()
+	atlas.resolve(failed, false, roll)
+	if _store(resin, hearts, ranks, receipts, draft):
+		return true
+	atlas.restore(previous)
+	return false
 
 
-func deposit(receipt: String, reward: Vector2i, region: int = -1, gifts: int = 0) -> bool:
+func deposit(receipt: String, reward: Vector2i, region: int = -1, gifts: int = 0, cleared: int = 0) -> bool:
 	if locked or receipt.is_empty() or reward.x < 0 or reward.y < 0:
 		return false
 	if region < -1 or region >= Bonds.GIFTS.size() or gifts < 0 or gifts > 6 or (region == -1 and gifts != 0):
@@ -171,11 +206,19 @@ func deposit(receipt: String, reward: Vector2i, region: int = -1, gifts: int = 0
 	updated.append(receipt)
 	if updated.size() > 32:
 		updated.remove_at(0)
-	return _store(mini(LIMIT, resin + reward.x), mini(LIMIT, hearts + reward.y), ranks, updated, draft)
+	var previous: Dictionary = atlas.snapshot()
+	if region >= 0:
+		atlas.resolve(cleared, true)
+	if _store(mini(LIMIT, resin + reward.x), mini(LIMIT, hearts + reward.y), ranks, updated, draft):
+		return true
+	atlas.restore(previous)
+	return false
 
 
 func _store(balance: int, trophies: int, nodes: Array[int], recent: PackedStringArray, draft: Bonds = null) -> bool:
 	var config: ConfigFile = ConfigFile.new()
+	config.set_value("altar", "tree", tree.snapshot())
+	config.set_value("refuge", "atlas", atlas.snapshot())
 	config.set_value("altar", "version", VERSION)
 	config.set_value("altar", "resin", balance)
 	config.set_value("altar", "hearts", trophies)

@@ -9,13 +9,14 @@ const Training = preload("res://game/biome_training.gd")
 const Heroes = Prep.Heroes
 const Build = Prep.Build
 const Skills = Prep.Skills
-const Catalog = HUD.Glossary.WakeCatalog
 const Trail = preload("res://game/biome_trail.gd")
-const Bonds = preload("res://game/refuge_bonds.gd")
 const Portrait = preload("res://game/biome_portrait.gd")
 const Sigil = HUD.UpgradeCard.Profile.NodeKind
 const Relics = preload("res://game/wake_relics.gd")
 
+const Profile = preload("res://game/root_profile.gd")
+const AtlasView = preload("res://game/atlas_view.gd")
+var atlas_view: AtlasView
 var ui: HUD
 
 
@@ -109,65 +110,28 @@ func manual(prep: Prep, focus: int = 0) -> void:
 	ui.buttons[focus].grab_focus()
 
 
-func path(route: Journey, caption: String, current: bool, can_switch: bool, bonds: Bonds) -> void:
-	var hint: String = caption
-	if current and route.completed > 0:
-		hint += "   ·   Биомов пройдено %d" % route.completed
-	var step: String = bonds.preparation()
-	if not step.is_empty():
-		hint += "   ·   " + step
-	ui._page("Карта биомов", hint, true)
-	var row: HBoxContainer = Thorns.row(ui.sheet, 24)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	var choices: PackedInt32Array = route.options()
-	for i: int in choices.size():
-		var id: int = choices[i]
-		var panel: PanelContainer = Thorns.panel(Vector2(478, 416), Vector2(18, 14))
-		row.add_child(panel)
-		var stack: VBoxContainer = Thorns.column(panel, 5)
-		stack.alignment = BoxContainer.ALIGNMENT_CENTER
-		var boss: Catalog.Kind = (3 * id + 2) as Catalog.Kind
-		var art: Portrait = Portrait.new(id)
-		art.custom_minimum_size.y = 143
-		stack.add_child(art)
-		Thorns.label(stack, Map.TITLES[id], 28, Thorns.IVORY, true, true)
-		Thorns.label(stack, "Босс   ·   " + Catalog.NAMES[boss], 19, Map.TINT[id], true, true)
-		stack.add_child(Trail.new(route, id))
-		Thorns.label(stack, "Дар   ·   " + Bonds.GIFTS[id], 18, Thorns.GOLD, false, true)
-		art.button = ui._action(stack, i, "%d    %s" % [i + 1, "Отправиться" if current else "Подготовить героя"], 285, true, 53)
-		art.tooltip_text = [
-			"Уходи от прилива. На последней карте выбери один из двух причалов.",
-			"Уклоняйся от искр. Остуди стекло или рискни пройти через раскалённый жёлоб.",
-			"Не стой в следах звёзд. Поверни небесную сферу, чтобы проявить мост.",
-		][id]
-		if route.pressure() > 0:
-			art.tooltip_text += "\n" + [
-				"За бортовым залпом следует отлив. Между кольцами остаётся проход.",
-				"После выброса жара вспыхивают соседние желоба. Перейди в погасший.",
-				"После взмаха крыльев появится перекрестие. Выйди из него.",
-			][id]
-			art.button.tooltip_text = art.tooltip_text
-	var note: String = "После босса ты вернёшься в убежище. При гибели теряется добыча текущего биома."
-	if route.pressure() > 0:
-		note = ["", "Новые атаки в III фазе.", "Новые атаки со II фазы.", "Новые атаки с I фазы."][route.pressure()] + "   При гибели теряется добыча текущего биома."
-	Thorns.label(ui.sheet, note, 18, Thorns.PALE, false, true)
-	var actions: HBoxContainer = Thorns.row(ui.sheet, 16)
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	ui._action(actions, Prep.BACK, "В убежище", 218, false, 46)
-	if can_switch:
-		ui._action(actions, Prep.CHANGE, "Другой герой" if current else "К текущему билду", 258, false, 46)
-		if current:
-			if route.allocated() > 0:
-				ui._action(actions, Training.OPEN, "Мастерство", 208, false, 46)
-			ui._action(actions, Prep.FINISH, "Завершить забег", 254, false, 46)
+func path(route: Journey, caption: String, current: bool, can_switch: bool, profile: Profile) -> void:
+	ui._page("")
+	ui.title.hide()
+	atlas_view = AtlasView.new()
+	ui.sheet.add_child(atlas_view)
+	atlas_view.setup(route, caption, current, can_switch, profile, ui.choice_selected.emit)
 	ui._open_options()
+
+
+func select_site(digit: int) -> bool:
+	if not is_instance_valid(atlas_view) or digit < 0 or digit >= atlas_view.options.size():
+		return false
+	atlas_view.select(digit)
+	return true
 
 
 func confirm(prep: Prep, overwrite: bool) -> void:
 	var region: int = prep.route.region
 	var fusion: Build.Fusion = Build.recipe(prep.branches[0], prep.branches[1])
 	var caption: String = "%s   ·   Ур. %d   ·   %s" % [Heroes.profile(prep.hero).name, Skills.Growth.LEVEL_CAP, Build.fusion_name(fusion)]
-	ui._page(Map.TITLES[region], caption, true)
+	var slot: int = prep.route.atlas.tokens.find(prep.route.token) if prep.route.atlas != null else -1
+	ui._page(prep.route.atlas.title(slot) + "  ·  " + Map.TITLES[region] if slot >= 0 else Map.TITLES[region], caption, true)
 	var row: HBoxContainer = Thorns.row(ui.sheet, 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var left: PanelContainer = Thorns.panel(Vector2(468, 326), Vector2(20, 16))

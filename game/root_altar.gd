@@ -4,237 +4,271 @@ signal closed
 signal evidence_requested
 
 const Profile = preload("res://game/root_profile.gd")
-const Sigils = preload("res://game/root_sigils.gd")
-const FONT: Font = preload("res://art/ui/glossary/Alegreya.ttf")
-const SHEET: Vector2 = Vector2(1280.0, 720.0)
-const PAPER: Color = Color("#f0e2c6")
-const GOLD: Color = Color("#e5b878")
-const RULE: Color = Color("#73543c")
-const MINT: Color = Color("#92dab9")
-const MUTED: Color = Color("#b2aba2")
-const ROSE: Color = Color("#ed9292")
+const TreeData = Profile.TreeData
+const Art = preload("res://game/sanctuary_art.gd")
+const BOARD: Texture2D = preload("res://art/ui/roots-board.res")
+const CENTER: Vector2 = Vector2(432,350)
+const ENDS: Array[Vector2] = [Vector2(70,103),Vector2(796,103),Vector2(66,583),Vector2(798,586),Vector2(866,346)]
+const LABELS: Array[Vector2] = [Vector2(187,79),Vector2(678,77),Vector2(209,604),Vector2(679,614),Vector2(812,249)]
+const Heroes = TreeData.Heroes
 
 var profile: Profile
-var selected: int = 0
-var sheet: Control = Control.new()
-var cards: Array[Button] = []
+var selected: int = TreeData.EYE
+var sheet: Art = Art.new()
+var points: Array[Vector2] = []
+var hovered: int = -1
 var purchase: Button
+var reset: Button
 var description: Label
 var feedback: Label
-var evidence: Button
-var back: Button
+var confirming: bool = false
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	sheet.size = SHEET
+	sheet.size = Art.SHEET
 	add_child(sheet)
-	sheet.draw.connect(_draw_panel)
+	sheet.draw.connect(_board)
+	sheet.gui_input.connect(_pick)
+	sheet.mouse_exited.connect(_hover.bind(-1))
 	resized.connect(_fit)
 	_fit()
-	for i: int in Profile.NAMES.size():
-		var card: Button = Button.new()
-		card.position = Vector2(99.0 + (i % 3) * 226.0, 161.0 + floorf(float(i) / 3.0) * 105.0)
-		card.size = Vector2(216.0, 95.0)
-		card.flat = true
-		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		card.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		card.draw.connect(_draw_card.bind(card, i))
-		card.pressed.connect(_select.bind(i))
-		card.focus_entered.connect(_select.bind(i))
-		card.mouse_entered.connect(card.queue_redraw)
-		card.mouse_exited.connect(card.queue_redraw)
-		sheet.add_child(card)
-		cards.append(card)
-	description = _label(Rect2(809, 320, 355, 78), 18, PAPER)
-	feedback = _label(Rect2(805, 524, 363, 42), 16, MUTED)
-	purchase = _button("Улучшить", Rect2(825, 474, 323, 47), true)
-	purchase.pressed.connect(_buy)
-	evidence = _button("Улики", Rect2(800, 604, 150, 48))
-	evidence.pressed.connect(evidence_requested.emit)
-	back = _button("В Убежище", Rect2(964, 604, 205, 48))
-	back.pressed.connect(closed.emit)
+	for branch: int in ENDS.size():
+		_grow(branch)
+	purchase = sheet.action("Открыть", Rect2(963,548,286,56),_buy,true,25)
+	reset = sheet.action("Сбросить", Rect2(30,651,152,45),_reset)
+	reset.tooltip_text = "Снять все активные узлы этого героя. Открытые узлы останутся доступны бесплатно."
+	sheet.action("‹",Rect2(564,651,45,45),_switch.bind(-1),false,29)
+	sheet.action("›",Rect2(854,651,45,45),_switch.bind(1),false,29)
+	sheet.action("Улики",Rect2(955,643,121,45),evidence_requested.emit)
+	sheet.action("Закрыть  Esc",Rect2(1086,643,172,45),closed.emit)
+	description = _label(Rect2(967,332,278,108),19)
+	feedback = _label(Rect2(956,477,298,67),17)
+
+
+func _label(bounds: Rect2, px: int) -> Label:
+	var info: Label = Label.new()
+	info.mouse_filter = MOUSE_FILTER_IGNORE
+	info.position = bounds.position
+	info.size = bounds.size
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	info.add_theme_font_override("font",Art.FONT)
+	info.add_theme_font_size_override("font_size",px)
+	info.add_theme_color_override("font_color",Art.PAPER)
+	sheet.add_child(info)
+	return info
+
+
+func _grow(branch: int) -> void:
+	if branch == 1 or branch == 3:
+		var arm: Array[Vector2] = [
+			Vector2(479,295),Vector2(493,276),Vector2(503,254),
+			Vector2(502,231),Vector2(511,208),Vector2(534,181),Vector2(562,159),Vector2(585,152),
+			Vector2(607,144),Vector2(628,137),Vector2(658,120),Vector2(692,110),Vector2(716,108),
+			Vector2(526,254),Vector2(548,251),Vector2(582,240),Vector2(615,229),Vector2(637,223),
+			Vector2(659,218),Vector2(678,207),Vector2(708,190),Vector2(736,170),Vector2(750,151),
+		]
+		for pt: Vector2 in arm:
+			points.append(pt if branch == 1 else Vector2(pt.x,700-pt.y))
+		points.append(ENDS[branch])
+		return
+	var tip: Vector2 = ENDS[branch]
+	var axis: Vector2 = (tip-CENTER).normalized()
+	var start: Vector2 = CENTER + axis * 117
+	for step: int in 3:
+		points.append(CENTER + axis * (71+step*23) + axis.orthogonal() * sin(step * 1.65) * 5)
+	for side: float in [-1.0,1.0]:
+		for step: int in 10:
+			var f: float = [0.048,0.12,0.225,0.332,0.403,0.474,0.545,0.65,0.755,0.823][step]
+			var bend: float = sin(f * PI) * (57.0 + 8.0 * sin(f * TAU + branch)) + 11.0
+			if branch == 4:
+				bend = 14.0 + 29.0 * sin(f * PI)
+			points.append(start.lerp(tip,f) + axis.orthogonal() * (side * bend + 6.0 * sin(f * TAU)))
+	points.append(tip)
 
 
 func open(state: Profile) -> void:
 	profile = state
 	show()
 	_select(selected)
-	cards[selected].grab_focus()
+	if profile.refund != Vector2i.ZERO:
+		feedback.text = "Возврат старых рангов\nСмола +%d   ·   Сердца +%d" % [profile.refund.x,profile.refund.y]
 
 
 func _fit() -> void:
-	var ratio: float = minf(size.x / SHEET.x, size.y / SHEET.y)
+	var ratio: float = minf(size.x / Art.SHEET.x, size.y / Art.SHEET.y)
 	sheet.scale = Vector2.ONE * ratio
-	sheet.position = (size - SHEET * ratio) * 0.5
+	sheet.position = (size - Art.SHEET * ratio) * 0.5
+	queue_redraw()
 
 
-func _button(title: String, bounds: Rect2, primary: bool = false) -> Button:
-	var button: Button = Button.new()
-	button.text = title
-	button.position = bounds.position
-	button.size = bounds.size
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.add_theme_font_override("font", FONT)
-	button.add_theme_font_size_override("font_size", 22)
-	button.add_theme_color_override("font_color", PAPER)
-	button.add_theme_color_override("font_disabled_color", MUTED)
-	for state: String in ["normal", "hover", "pressed", "focus", "disabled"]:
-		var style: StyleBoxFlat = StyleBoxFlat.new()
-		style.bg_color = Color("#275142") if primary else Color("#211b1d")
-		style.border_color = MINT if primary else RULE
-		if state == "disabled":
-			style.bg_color = Color("#1b1d20")
-			style.border_color = Color("#484442")
-		elif state == "focus":
-			style.draw_center = false
-			style.border_color = PAPER
-		elif state != "normal":
-			style.bg_color = style.bg_color.lightened(0.10)
-			style.border_color = GOLD
-		style.set_border_width_all(2 if state == "focus" else 1)
-		style.set_corner_radius_all(4)
-		button.add_theme_stylebox_override(state, style)
-	sheet.add_child(button)
-	return button
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO,size),Art.INK)
 
 
-func _label(bounds: Rect2, font_size: int, color: Color) -> Label:
-	var label: Label = Label.new()
-	label.position = bounds.position
-	label.size = bounds.size
-	label.add_theme_font_override("font", FONT)
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", color)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	sheet.add_child(label)
-	return label
+func _radius(id: int) -> float:
+	return 40.0 if id % 24 == 23 else (21.0 if id % 24 in TreeData.STONES else 8.0)
 
 
-func _select(kind: int) -> void:
-	if profile == null:
+func _pick(event: InputEvent) -> void:
+	if not (event is InputEventMouseMotion or event is InputEventMouseButton):
 		return
-	selected = kind
-	description.text = Profile.DESCRIPTIONS[kind]
-	var rank: int = profile.ranks[kind]
-	var cost: Vector2i = profile.price(kind)
-	purchase.disabled = not profile.available(kind)
-	purchase.text = "Улучшить до ранга %d" % (rank + 1)
-	if profile.locked:
-		purchase.text = "Покупки недоступны"
-		feedback.text = profile.problem
-	elif rank >= Profile.MAX_RANK[kind]:
-		purchase.text = "Максимальный ранг"
-		feedback.text = "Все ранги открыты"
-	elif purchase.disabled:
-		var needed: PackedStringArray = []
-		if cost.x > profile.resin:
-			needed.append("смола ×%d" % (cost.x - profile.resin))
-		if cost.y > profile.hearts:
-			needed.append("сердца ×%d" % (cost.y - profile.hearts))
-		feedback.text = "Не хватает · " + "   ".join(needed)
-	else:
-		feedback.text = "Останется · смола %d   сердца %d" % [profile.resin - cost.x, profile.hearts - cost.y]
+	var best: int = -1
+	var closest: float = INF
+	for id: int in points.size():
+		var dist: float = points[id].distance_to(event.position)
+		if dist <= _radius(id) + 7 and dist < closest:
+			closest = dist
+			best = id
+	_hover(best)
+	if best >= 0 and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_select(best)
+
+
+func _hover(id: int) -> void:
+	if hovered == id:
+		return
+	hovered = id
+	sheet.mouse_default_cursor_shape = CURSOR_POINTING_HAND if id >= 0 else CURSOR_ARROW
 	sheet.queue_redraw()
-	for card: Button in cards:
-		card.queue_redraw()
+
+
+func _switch(delta: int) -> void:
+	profile.tree.hero = posmod(profile.tree.hero + delta, Heroes.Kind.size())
+	_select(selected)
+
+
+func _reset() -> void:
+	if not confirming:
+		confirming = true
+		reset.text = "Подтвердить"
+		feedback.text = "Снять узлы героя?\nПовторная активация бесплатна."
+	else:
+		profile.change_node(-1)
+		_select(selected)
 
 
 func _buy() -> void:
-	if not profile.available(selected):
-		return
-	if not profile.buy(selected):
-		feedback.text = profile.problem
-		return
+	if not purchase.disabled and not confirming:
+		profile.change_node(selected)
 	_select(selected)
-	cards[selected].grab_focus()
-	feedback.text = "Ранг %d открыт · смола %d   сердца %d" % [profile.ranks[selected], profile.resin, profile.hearts]
 
 
-func _draw_panel() -> void:
+func _select(id: int) -> void:
+	selected = id
+	confirming = false
+	reset.text = "Сбросить"
+	var tree: TreeData = profile.tree
+	var active: PackedInt32Array = tree.builds[tree.hero]
+	var reason: String = tree.reason(id)
+	var cost: Vector2i = TreeData.price(id)
+	var owned: bool = id in tree.owned
+	var enough: bool = owned or (profile.resin >= cost.x and profile.hearts >= cost.y)
+	var branch: int = floori(id / 24.0)
+	description.text = TreeData.EFFECTS[branch][TreeData.PATTERN[id % 24]]
+	reset.disabled = active.is_empty() or profile.locked
+	purchase.disabled = profile.locked or not reason.is_empty() or not enough
+	purchase.text = "Открыть" if not owned else ("Отключить" if id in active else "Активировать")
+	if id == TreeData.EYE and owned:
+		purchase.text = "Открыто"
+	if not profile.problem.is_empty():
+		reason = profile.problem
+	elif reason.is_empty():
+		reason = "Бесплатно" if owned else ("Навсегда для всех героев" if enough else "Не хватает ресурсов")
+	feedback.text = reason
+	feedback.add_theme_color_override("font_color",Art.RED if not enough or profile.locked else Art.SEA)
+	for button: Button in [purchase,reset]:
+		button.get_child(0).queue_redraw()
+	sheet.queue_redraw()
+
+
+func _board() -> void:
 	if profile == null:
 		return
-	sheet.draw_rect(Rect2(Vector2.ZERO, SHEET), Color("#050a10b2"))
-	sheet.draw_rect(Rect2(70, 38, 1140, 643), Color("#101619fa"))
-	sheet.draw_rect(Rect2(70, 38, 1140, 643), RULE, false, 2.0)
-	sheet.draw_rect(Rect2(77, 45, 1126, 629), Color(RULE, 0.75), false, 1.0)
-	for y: float in [144.0, 587.0]:
-		sheet.draw_line(Vector2(100, y), Vector2(1180, y), RULE, 1.0)
-		_diamond(sheet, Vector2(640, y), 5.0, GOLD)
-	for x: float in [77.0, 1203.0]:
-		for y: float in [45.0, 674.0]:
-			var corner: Vector2 = Vector2(x, y)
-			var inward: Vector2 = Vector2(1.0 if x < 640.0 else -1.0, 1.0 if y < 360.0 else -1.0)
-			sheet.draw_polyline(PackedVector2Array([corner + Vector2(42,0) * inward, corner + Vector2(15,4) * inward, corner + Vector2(4,15) * inward, corner + Vector2(0,42) * inward]), GOLD, 1.5, true)
-			_diamond(sheet, corner, 6.0, GOLD)
-	sheet.draw_string(FONT, Vector2(104, 100), "Алтарь Корней", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 41, PAPER)
-	sheet.draw_string(FONT, Vector2(105, 126), "Улучшения действуют со следующего выхода", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18, MUTED)
-	_wallet(Vector2(743, 96), Sigils.RESIN, "Янтарная смола", profile.resin, GOLD)
-	_wallet(Vector2(987, 96), Sigils.HEART, "Сердца Древа", profile.hearts, ROSE)
-	sheet.draw_string(FONT, Vector2(105, 622), "Смола — за первых пять рогачей и лоз, испытания и боссов.", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18, PAPER)
-	sheet.draw_string(FONT, Vector2(105, 646), "Сердца Древа — за мини-боссов и боссов. При поражении добыча остаётся.", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, MUTED)
-	var rank: int = profile.ranks[selected]
-	var limit: int = Profile.MAX_RANK[selected]
-	var center: Vector2 = Vector2(986, 225)
-	sheet.draw_rect(Rect2(788, 161, 397, 410), Color("#182426"))
-	sheet.draw_rect(Rect2(788, 161, 397, 410), RULE, false, 1.0)
-	for i: int in 10:
-		sheet.draw_circle(center, 52.0 - 4.0 * i, Color(GOLD, 0.014), true, -1.0, true)
-	sheet.draw_circle(center, 42.0, RULE, false, 1.5, true)
-	for i: int in 4:
-		_diamond(sheet, center + Vector2.from_angle(PI * 0.5 * i) * 42.0, 4.0, GOLD)
-	Sigils.draw(sheet, selected, center, 1.66, GOLD)
-	_line(Profile.NAMES[selected], 294, 27, PAPER)
-	_line("Ранг %d из %d" % [rank, limit], 316, 16, GOLD)
-	var amount: String = Profile.value_text(selected, rank)
-	if rank < limit:
-		var cost: Vector2i = profile.price(selected)
-		amount += "   →   " + Profile.value_text(selected, rank + 1)
-		_line("Смола %d   ·   Сердца %d" % [cost.x, cost.y], 455, 19, GOLD)
-	_line(amount, 419, 19, MINT)
+	var tree: TreeData = profile.tree
+	var active: PackedInt32Array = tree.builds[tree.hero]
+	sheet.draw_texture_rect(BOARD,Rect2(-119,-4,1152,720),false,Color("d4c6b8"))
+	sheet.draw_rect(Rect2(918,0,362,720),Art.INK)
+	sheet.panel(Rect2(6,6,913,708),Color("0c0a0955"))
+	sheet.lettering("Алтарь корней",Vector2(460,34),43,Art.GOLD,425)
+	sheet.rule(Vector2(460,64),178)
+	for id: int in points.size():
+		var parent: int = TreeData.parent(id)
+		_link(id,parent,active)
+		if id % 24 == 23:
+			_link(id,id-11,active)
+	sheet.glow(CENTER,82,Color("e58729"))
+	sheet.glyph(CENTER,56,2,4)
+	for id: int in points.size():
+		_node(id,active)
+	for row: int in ENDS.size():
+		sheet.lettering(TreeData.BRANCHES[row],LABELS[row],26,Art.PAPER,143)
+	sheet.lettering("Активно   %d / %d" % [active.size(), TreeData.LIMIT],Vector2(370,673),23,Art.GOLD)
+	sheet.lettering(Heroes.profile(tree.hero as Heroes.Kind).name,Vector2(732,672),25,Art.PAPER,225)
+	_details()
+	if hovered >= 0:
+		var branch: int = floori(hovered / 24.0)
+		var effect: int = TreeData.PATTERN[hovered % 24]
+		var point: Vector2 = points[hovered] + Vector2(0, -_radius(hovered)-29)
+		point = point.clamp(Vector2(131,31),Vector2(787,628))
+		sheet.panel(Rect2(point-Vector2(117,21),Vector2(234,42)))
+		sheet.lettering(TreeData.NAMES[branch][effect],point,18,Art.PAPER,199)
 
 
-func _line(value: String, y: float, font_size: int, color: Color) -> void:
-	sheet.draw_string(FONT, Vector2(795, y), value, HORIZONTAL_ALIGNMENT_CENTER, 382.0, font_size, color)
+func _link(id: int, parent: int, active: PackedInt32Array) -> void:
+	var a: Vector2 = points[parent] if parent >= 0 else CENTER
+	var b: Vector2 = points[id]
+	var dye: Color = TreeData.COLORS[floori(id/24.0)]
+	var lit: bool = (id in active or (id == TreeData.EYE and id in profile.tree.owned)) and (parent < 0 or parent in active)
+	sheet.draw_line(a,b,Color("241711"),12,true)
+	sheet.draw_line(a,b,dye.darkened(0.42) if lit else Color("75563b"),7,true)
+	sheet.draw_line(a,b,dye.lightened(0.5) if lit else Color("38231a"),3,true)
 
 
-func _wallet(point: Vector2, symbol: int, name_text: String, amount: int, color: Color) -> void:
-	Sigils.draw(sheet, symbol, point, 1.12, color)
-	sheet.draw_string(FONT, point + Vector2(32,-5), name_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18, MUTED)
-	sheet.draw_string(FONT, point + Vector2(32,23), str(amount), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 26, color)
+func _node(id: int, active: PackedInt32Array) -> void:
+	var pos: Vector2 = points[id]
+	var radius: float = _radius(id)
+	var row: int = floori(id/24.0)
+	var dye: Color = TreeData.COLORS[row]
+	var col: int = TreeData.STONES.find(id % 24)
+	var lit: bool = id in active or (id == TreeData.EYE and id in profile.tree.owned)
+	var focus: bool = id == selected or id == hovered
+	var ready_now: bool = TreeData.connected(id,active)
+	if lit or focus or ready_now:
+		sheet.glow(pos,radius+17,dye)
+	sheet.draw_circle(pos,radius+2,Art.INK)
+	if col >= 0:
+		sheet.glyph(pos,radius,row,col,Color.WHITE if focus or lit or ready_now else Color("c4b8aa"))
+		if col == 0:
+			for i: int in 8:
+				sheet.jewel(pos+Vector2.from_angle(i*PI/4)*46,5,Art.GOLD)
+	else:
+		sheet.draw_circle(pos,radius,dye if lit else Color("171516"))
+		sheet.jewel(pos,4.0,Art.PAPER if lit else (dye if ready_now else Art.LINE))
+	var rim: Color = dye if lit else (Art.SEA if id in profile.tree.owned else (Art.GOLD if ready_now else Art.LINE))
+	sheet.draw_circle(pos,radius+0.6,rim,false,2,true)
+	if focus:
+		sheet.draw_circle(pos,radius+4,Art.PAPER,false,2,true)
 
 
-func _draw_card(card: Button, kind: int) -> void:
-	if profile == null:
-		return
-	var current: bool = kind == selected
-	var rank: int = profile.ranks[kind]
-	var edge: Color = GOLD if current else (MINT if rank > 0 else RULE)
-	var tint: Color = Color("#33302a") if current else Color("#192023")
-	var fill: Color = tint.lightened(0.07) if card.is_hovered() else tint
-	var bounds: Rect2 = Rect2(Vector2.ZERO, card.size)
-	card.draw_rect(bounds, fill)
-	card.draw_rect(bounds, edge, false, 2.0 if current else 1.0)
-	if current:
-		card.draw_rect(bounds.grow(-5.0), Color(GOLD,0.42), false, 1.0)
-	var center: Vector2 = Vector2(36, 46)
-	card.draw_circle(center, 23.0, Color("#10171c"), true, -1.0, true)
-	card.draw_circle(center, 23.0, edge, false, 1.0, true)
-	Sigils.draw(card, kind, center, 1.0, GOLD if rank == 0 else MINT)
-	card.draw_string(FONT, Vector2(69, 41), Profile.NAMES[kind], HORIZONTAL_ALIGNMENT_LEFT, 142.0, 18, PAPER)
-	for i: int in Profile.MAX_RANK[kind]:
-		var spot: Vector2 = Vector2(76.0 + i * 18.0, 62.0)
-		_diamond(card, spot, 5.5, MINT if i < rank else RULE)
-		if i >= rank:
-			_diamond(card, spot, 3.5, fill)
-	if profile.available(kind):
-		_diamond(card, Vector2(193, 64), 7.0, MINT)
-		_diamond(card, Vector2(193, 64), 4.0, fill)
-		_diamond(card, Vector2(193, 64), 2.0, MINT)
-
-
-static func _diamond(canvas: Control, center: Vector2, radius: float, tint: Color) -> void:
-	canvas.draw_colored_polygon(PackedVector2Array([center + Vector2.LEFT * radius, center + Vector2.UP * radius, center + Vector2.RIGHT * radius, center + Vector2.DOWN * radius]), tint)
+func _details() -> void:
+	var row: int = floori(selected/24.0)
+	var kind: int = TreeData.PATTERN[selected % 24]
+	var col: int = maxi(0,TreeData.STONES.find(selected % 24))
+	var at: Vector2 = Vector2(1106,178)
+	var price: Vector2i = TreeData.price(selected)
+	sheet.panel(Rect2(927,7,346,706))
+	sheet.lettering("Смола  %d" % profile.resin,Vector2(1016,42),22,Art.GOLD,147)
+	sheet.lettering("Сердца  %d" % profile.hearts,Vector2(1186,42),22,Art.RED,145)
+	sheet.rule(Vector2(1106,69),139)
+	sheet.glow(at,130,TreeData.COLORS[row])
+	sheet.glyph(at,87,row,col)
+	sheet.lettering(TreeData.NAMES[row][kind],Vector2(1106,299),31,Art.GOLD,280)
+	sheet.rule(Vector2(1106,327),122)
+	if selected in profile.tree.owned:
+		sheet.lettering("Узел открыт",Vector2(1106,466),22,Art.SEA)
+	else:
+		sheet.lettering("Смола  %d   ·   Сердца  %d" % [price.x,price.y],Vector2(1106,466),21,Art.GOLD)
+	sheet.rule(Vector2(1106,623),135)

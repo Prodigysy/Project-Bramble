@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Atlas = preload("res://game/expedition_atlas.gd")
 const Growth = preload("res://game/run_progression.gd")
 const Map = preload("res://game/wake_map.gd")
 const MAPS: int = 3
@@ -15,6 +16,9 @@ const SHIELD_REDUCTION: float = 0.60
 const RUPTURE_INTERVAL: float = 2.0
 const MASTERIES: Array[String] = ["Натиск", "Темп", "Закалка"]
 
+var atlas: Atlas
+var token: int = 0
+var property: int = -1
 var run_seed: int = 0
 var region: int = -1
 var leg: int = 0
@@ -26,6 +30,9 @@ var ranks: PackedInt32Array = PackedInt32Array([0, 0, 0])
 
 
 func start(roll: int, skip: int = -1) -> void:
+	atlas = null
+	token = 0
+	property = -1
 	skip_first = skip if skip >= 0 and skip < Map.TITLES.size() else -1
 	cargo = 0
 	run_seed = clampi(roll, 1, MAX_SEED)
@@ -38,6 +45,10 @@ func start(roll: int, skip: int = -1) -> void:
 
 func options() -> PackedInt32Array:
 	var choices: PackedInt32Array = PackedInt32Array()
+	if atlas != null and crossroads:
+		for slot: int in atlas.available():
+			choices.append(atlas.sites[slot])
+		return choices
 	for id: int in Map.TITLES.size():
 		if id != (region if region >= 0 else skip_first):
 			choices.append(id)
@@ -49,9 +60,13 @@ func options() -> PackedInt32Array:
 
 
 func choose(index: int) -> void:
-	if not crossroads or index not in [0, 1]:
+	if not crossroads or index < 0 or index >= options().size():
 		return
 	region = options()[index]
+	if atlas != null:
+		var slot: int = atlas.available()[index]
+		token = atlas.tokens[slot]
+		property = atlas.traits[slot]
 	skip_first = -1
 	cargo = 0
 	leg = 1
@@ -74,6 +89,8 @@ func depth() -> int:
 
 
 func map_seed() -> int:
+	if token > 0:
+		return 1 + hash([token, region, leg]) % MAX_SEED
 	return 1 + hash([run_seed, region, depth()]) % MAX_SEED
 
 
@@ -83,13 +100,15 @@ func level_limit() -> int:
 
 func life_scale() -> float:
 	var steps: int = clampi(depth() - 1, 0, Growth.LAST_GROWTH_MAP - 1)
-	return 1.0 + 0.075 * mini(steps, Growth.FAST_MAPS) + 0.032 * maxi(0, steps - Growth.FAST_MAPS)
+	var base: float = 1.0 + 0.075 * mini(steps, Growth.FAST_MAPS) + 0.032 * maxi(0, steps - Growth.FAST_MAPS)
+	return base * (1.12 if property == 1 else (1.2 if property == 3 else 1.0))
 
 
 func danger_scale() -> float:
 	var steps: int = clampi(depth() - 1, 0, Growth.LAST_GROWTH_MAP - 1)
 	var middle: int = clampi(steps - Growth.FAST_MAPS, 0, 15)
-	return 1.0 + 0.022 * mini(steps, Growth.FAST_MAPS) + 0.038 * middle + 0.010 * maxi(0, steps - Growth.FAST_MAPS - 15)
+	var base: float = 1.0 + 0.022 * mini(steps, Growth.FAST_MAPS) + 0.038 * middle + 0.010 * maxi(0, steps - Growth.FAST_MAPS - 15)
+	return base * (0.92 if property == 0 else (1.10 if property == 2 else 1.0))
 
 
 func pressure() -> int:
@@ -176,6 +195,7 @@ func summary() -> String:
 
 func snapshot() -> Dictionary:
 	return {
+		"token": token, "property": property,
 		"seed": run_seed, "region": region, "leg": leg, "completed": completed,
 		"crossroads": crossroads, "ranks": ranks.duplicate(),
 		"cargo": cargo, "skip_first": skip_first,
@@ -209,6 +229,15 @@ func restore(data: Variant, expected_region: int, level: int) -> bool:
 		if rank < 0:
 			return false
 		total += rank
+	var saved_token: Variant = data.get("token", 0)
+	var saved_trait: Variant = data.get("property", -1)
+	if not saved_token is int or saved_token < 0 or saved_token > MAX_SEED or not saved_trait is int or saved_trait < -1 or saved_trait >= Atlas.TRAITS.size():
+		return false
+	if (saved_token == 0) != (saved_trait == -1):
+		return false
+	atlas = null
+	token = saved_token
+	property = saved_trait
 	cargo = pending
 	skip_first = avoid
 	run_seed = data.seed

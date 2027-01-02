@@ -18,6 +18,7 @@ func _init(route: Journey, region: int) -> void:
 	tint = Map.TINT[region]
 	var preview: Journey = Journey.new()
 	preview.start(route.run_seed)
+	preview.token = route.token
 	preview.completed = route.completed
 	preview.region = region
 	preview.crossroads = false

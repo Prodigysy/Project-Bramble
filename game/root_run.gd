@@ -5,6 +5,14 @@ const NodeKind = Profile.NodeKind
 const Growth = preload("res://game/run_progression.gd")
 const Skills = preload("res://game/run_skills.gd")
 
+const TreeData = Profile.TreeData
+const Perk = TreeData.Perk
+var active: PackedInt32Array = []
+var perks: PackedInt32Array = []
+var escaped: bool = false
+var struck: bool = false
+var remainder: int = 0
+
 var id: String = ""
 var ranks: Array[int] = []
 var rerolls: int = 0
@@ -22,11 +30,12 @@ var collected: PackedStringArray = []
 
 
 func _init() -> void:
+	perks.resize(Perk.size())
 	ranks.resize(Profile.MAX_RANK.size())
 	ranks.fill(0)
 
 
-func start(profile: Profile) -> void:
+func start(profile: Profile, hero: int = 0) -> void:
 	id = "%d-%d" % [int(Time.get_unix_time_from_system()), Time.get_ticks_usec()]
 	earned = Vector2i.ZERO
 	banked = Vector2i.ZERO
@@ -34,11 +43,26 @@ func start(profile: Profile) -> void:
 	overflow_map = 0
 	overflow = 0
 	collected.clear()
-	prepare(profile)
+	prepare(profile, hero)
 
 
-func prepare(profile: Profile) -> void:
-	ranks = profile.ranks.duplicate()
+func prepare(profile: Profile, hero: int = 0) -> void:
+	_equip(profile.tree.builds[hero])
+	escaped = false
+	struck = false
+	remainder = 0
+	ranks[NodeKind.VITALITY] = perks[Perk.VITALITY]
+	ranks[NodeKind.ARMOR] = perks[Perk.BARK]
+	ranks[NodeKind.EDGE] = perks[Perk.EDGE]
+	ranks[NodeKind.HASTE] = perks[Perk.HASTE]
+	ranks[NodeKind.MAGNET] = mini(3, perks[Perk.MAGNET])
+	ranks[NodeKind.PULL] = mini(3, perks[Perk.PULL])
+	ranks[NodeKind.HARVEST] = mini(3, perks[Perk.HARVEST])
+	ranks[NodeKind.STRIDE] = perks[Perk.STRIDE]
+	ranks[NodeKind.REROLL] = perks[Perk.REROLL]
+	ranks[NodeKind.BANISH] = perks[Perk.BANISH] + perks[Perk.TIME] + perks[Perk.STAR]
+	ranks[NodeKind.CHOICE] = 3 if perks[Perk.CHOICE] else (2 if perks[Perk.VORTEX] else perks[Perk.TIME])
+	ranks[NodeKind.SALVAGE] = perks[Perk.SALVAGE]
 	step = profile.bonds.active
 	lesson = profile.bonds.lessons[step] if step >= 0 else 0
 	inspired = false
@@ -51,7 +75,62 @@ func prepare(profile: Profile) -> void:
 	excluded.clear()
 
 
+func _equip(ids: PackedInt32Array) -> void:
+	active = ids.duplicate()
+	perks.fill(0)
+	for node: int in active:
+		perks[floori(node / 24.0) * 10 + TreeData.PATTERN[node % 24]] += 1
+
+
+func outgoing(life: float, target: float, distance_sq: float, cooling: bool, critical: bool) -> float:
+	if active.is_empty():
+		return 1.0
+	var extra: int = 18 * perks[Perk.WAR] + 6 * perks[Perk.ROAR] * int(cooling) + perks[Perk.TURNS] * int(rerolls > 0) + 4 * perks[Perk.CRITICAL] * int(critical)
+	if life < 0.5:
+		extra += 10 * perks[Perk.HUNGER] + 2 * perks[Perk.BRINK] * int(life < 1.0 / 3.0)
+	if target >= 1.0:
+		extra += 2 * perks[Perk.ASSAULT] + 18 * perks[Perk.CLEAVE]
+	if target > 0.5:
+		extra += 2 * perks[Perk.ANATOMY]
+	elif target < 0.25:
+		extra += 2 * perks[Perk.EXECUTE]
+	if distance_sq <= 19600.0:
+		extra += 2 * perks[Perk.DUEL]
+	elif distance_sq > 90000.0:
+		extra += 8 * perks[Perk.ARCHER]
+	return 1.0 + extra * 0.01
+
+
+func incoming(life: float, cooling: bool) -> float:
+	var reduction: int = 10 * perks[Perk.WILD] * int(cooling) - 10 * perks[Perk.WAR]
+	if life >= 1.0:
+		reduction += 3 * perks[Perk.STALWART]
+	if life > 0.5:
+		reduction += perks[Perk.INSTINCT]
+	elif life < 1.0 / 3.0:
+		reduction += 2 * perks[Perk.PAIN]
+	var shield: float = 0.5 if not struck and perks[Perk.GUARD] else 1.0
+	struck = true
+	return shield * (1.0 - reduction * 0.01)
+
+
+func experience(amount: int, surplus: bool) -> int:
+	var boost: int = 4 * perks[Perk.RESEARCH] if surplus else 2 * perks[Perk.STUDENT] + 5 * perks[Perk.LORE]
+	remainder += boost * amount
+	var extra: int = floori(remainder / 100.0)
+	remainder %= 100
+	return amount + extra
+
+
 func bonus(kind: int) -> int:
+	if not active.is_empty():
+		match kind:
+			NodeKind.EDGE: return 3 * perks[Perk.EDGE]
+			NodeKind.VITALITY: return 10 * perks[Perk.VITALITY] + 20 * perks[Perk.OAK]
+			NodeKind.HASTE: return 3 * perks[Perk.HASTE] + 8 * perks[Perk.LEAP]
+			NodeKind.MAGNET: return 10 * perks[Perk.MAGNET]
+			NodeKind.PULL: return 10 * perks[Perk.PULL]
+			NodeKind.HARVEST: return 5 * perks[Perk.HARVEST]
 	return ranks[kind] * Profile.STEPS[kind]
 
 
@@ -70,6 +149,11 @@ func reward(source: String, resin: int, hearts: int = 0) -> void:
 	if id.is_empty() or source in collected:
 		return
 	collected.append(source)
+	if source == "altar":
+		resin += 3 * perks[Perk.ASTROLABE]
+	elif source.ends_with("_boss") and hearts >= 3:
+		resin += perks[Perk.RELIC]
+		hearts += perks[Perk.GATE]
 	earned += Vector2i(resin, hearts)
 
 
@@ -90,7 +174,7 @@ func collect_surplus(map_id: int, level: int, amount: int) -> void:
 func elite() -> void:
 	if elite_count < 5 and not id.is_empty():
 		elite_count += 1
-		earned.x += 1
+		earned.x += 1 + perks[Perk.RAVEN]
 
 
 func forfeit() -> Vector2i:
@@ -99,10 +183,10 @@ func forfeit() -> Vector2i:
 	return lost
 
 
-func settle(profile: Profile, area: String, region: int = -1, gifts: int = 0) -> bool:
+func settle(profile: Profile, area: String, region: int = -1, gifts: int = 0, token: int = 0) -> bool:
 	if earned == banked and region < 0:
 		return true
-	if not profile.deposit(id + "/" + area, earned - banked, region, gifts):
+	if not profile.deposit(id + "/" + area, earned - banked, region, gifts, token):
 		return false
 	banked = earned
 	return true
@@ -110,6 +194,7 @@ func settle(profile: Profile, area: String, region: int = -1, gifts: int = 0) ->
 
 func snapshot() -> Dictionary:
 	return {
+		"active": active.duplicate(), "escaped": escaped, "struck": struck, "fraction": remainder,
 		"id": id, "ranks": PackedInt32Array(ranks), "rerolls": rerolls, "banishes": banishes,
 		"excluded": PackedInt32Array(excluded), "earned": earned, "banked": banked,
 		"step": step, "lesson": lesson, "inspired": inspired,
@@ -126,6 +211,11 @@ func restore(data: Variant, checkpoint_id: String) -> void:
 	if saved_id is String and not saved_id.is_empty():
 		id = saved_id
 	ranks.assign(data["ranks"])
+	if TreeData.valid_build(data.get("active")):
+		_equip(data.active)
+		escaped = data.get("escaped") == true
+		struck = data.get("struck") == true
+		remainder = clampi(data.fraction, 0, 99) if data.get("fraction") is int else 0
 	var saved_rerolls: Variant = data.get("rerolls")
 	var saved_banishes: Variant = data.get("banishes")
 	var saved_excluded: Variant = data.get("excluded")

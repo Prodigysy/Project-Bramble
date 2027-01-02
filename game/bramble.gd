@@ -110,6 +110,7 @@ const RefugeProgress = preload("res://game/refuge_progress.gd")
 const RootProfile = preload("res://game/root_profile.gd")
 const RootRun = preload("res://game/root_run.gd")
 const RootKind = RootProfile.NodeKind
+const Perk = RootRun.Perk
 const Study = RootProfile.Study
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
@@ -781,7 +782,7 @@ func _choose(index: int) -> void:
 		run_started = true
 		hero = hero_choices[index]
 		hero_data = Heroes.profile(hero)
-		root_run.start(root_profile)
+		root_run.start(root_profile, hero)
 		study.kind = root_profile.study
 		_prepare_ambush(posmod(rng.seed, Ambush.size()) as Ambush)
 		max_hp = hero_data.health + root_run.bonus(RootKind.VITALITY)
@@ -974,6 +975,8 @@ func _update_player(delta: float) -> void:
 	touch_dash = false
 	var gale: float = RunSkills.GALE_BONUS if run_skills.ranks[RunSkills.Kind.GALE] > 0 and run_skills.gale_left > 0.0 else 0.0
 	var speed: float = hero_data.speed * (1.0 + gale) * root_run.factor(RootKind.STRIDE)
+	if dash_cooldown > 0.0 and root_run.perks[Perk.WILD]:
+		speed *= 1.15
 	var movement := dash_direction * 780.0 if dash_time > 0.0 else axis * speed
 	var previous := player
 	player += movement * delta
@@ -2842,6 +2845,8 @@ func _damage_enemy(index: int, damage: float, source: String, primary: bool = tr
 	if not _can_hit_enemy(enemy):
 		return
 	var field_factor: float = _field_damage_factor(enemy)
+	if enemy.kind not in [Foe.BARREL, Foe.ROOT] and not root_run.active.is_empty():
+		field_factor *= root_run.outgoing(hp / max_hp, enemy.hp / maxf(1.0, enemy.max_hp), enemy.pos.distance_squared_to(player), dash_cooldown > 0.0, critical)
 	damage *= field_factor
 	upgrade_power *= field_factor
 	var is_foe: bool = enemy.kind not in [Foe.BARREL, Foe.ROOT]
@@ -3197,15 +3202,23 @@ func _hurt(damage: float, source: String = "") -> void:
 			return
 		if hero >= Heroes.Kind.LON:
 			damage = witness.incoming(self, damage)
+		damage *= root_run.incoming(hp / max_hp, dash_cooldown > 0.0)
+		dash_cooldown = maxf(0.0, dash_cooldown - 0.5 * root_run.perks[Perk.TRACK])
 		hp = maxf(0.0, hp - maxf(1.0, damage - hero_data.armor - root_run.bonus(RootKind.ARMOR)))
+		invulnerable = 0.65 + 0.15 * root_run.perks[Perk.RISE]
 		if hp == 0.0:
-			defeat_cause = source
-		invulnerable = 0.65
+			if root_run.perks[Perk.REBIRTH] and not root_run.escaped:
+				root_run.escaped = true
+				hp = max_hp * 0.3
+				invulnerable = 2.0
+			else:
+				defeat_cause = source
 
 
 func _heal(amount: float) -> void:
 	if hp > 0.0:
-		hp = minf(max_hp, hp + amount)
+		var boost: int = 3 * root_run.perks[Perk.RESTORE] + 12 * root_run.perks[Perk.MYCELIUM] + 25 * root_run.perks[Perk.CHALICE] * int(hp * 3.0 < max_hp)
+		hp = minf(max_hp, hp + amount * (1.0 + boost * 0.01))
 
 
 func _heal_with_feedback(amount: float) -> void:
@@ -3384,6 +3397,7 @@ func _update_combat_stats() -> void:
 	if hero >= Heroes.Kind.LON:
 		witness.stats(self)
 	combat_stats.damage *= root_run.factor(RootKind.EDGE)
+	combat_stats.interval *= 1.0 - (root_run.perks[Perk.RHYTHM] + 5 * root_run.perks[Perk.LIGHTNING]) * 0.01
 	combat_stats.dash *= 1.0 - root_run.bonus(RootKind.HASTE) * 0.01
 	var swords: int = class_build.active_rank(Branch.SWORDS)
 	if swords > 0:
@@ -3407,6 +3421,7 @@ func _xp_goal() -> int:
 
 
 func _gain_experience(amount: int) -> void:
+	amount = root_run.experience(amount, level >= _level_limit())
 	if level < _level_limit():
 		xp += amount
 	else:

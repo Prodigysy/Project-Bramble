@@ -1243,6 +1243,7 @@ func _place_meter(meter: Meter, origin: Vector2, color: Color) -> void:
 
 
 func _clear_options() -> void:
+	title.show()
 	draft_count = 0
 	status.hide()
 	home_screen.hide()
