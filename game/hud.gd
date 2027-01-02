@@ -87,6 +87,7 @@ var dash_ready: bool = true
 var objective_text := Label.new()
 var time_text := Label.new()
 var message := Label.new()
+var study_text: Label = Label.new()
 var health_bar := Meter.new()
 var xp_bar := Meter.new()
 var last_level := 0
@@ -129,6 +130,8 @@ func _ready() -> void:
 	_place_label(objective_text, Rect2(366, 3, 548, 25), 18, Thorns.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_place_label(time_text, Rect2(515, 24, 250, 36), 27, Thorns.IVORY, HORIZONTAL_ALIGNMENT_CENTER)
 	_place_label(message, Rect2(355, 59, 570, 26), 15, Thorns.IVORY, HORIZONTAL_ALIGNMENT_CENTER)
+	_place_label(study_text, Rect2(367, 84, 546, 24), 15, Thorns.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	study_text.hide()
 	_place_label(level_text, Rect2(919, 5, 118, 30), 22, Thorns.IVORY)
 	level_text.text = "Опыт"
 	_place_label(xp_text, Rect2(1037, 9, 138, 26), 16, EXPERIENCE, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -311,6 +314,17 @@ func update_player(data: Heroes.Profile, health: float, max_health: float, level
 	if dash_ready != (dash_cooldown <= 0.0):
 		dash_ready = dash_cooldown <= 0.0
 		skill_text.add_theme_color_override("font_color", GOLD if dash_ready else Thorns.PALE)
+
+
+func show_study(text: String, passed: bool, urgent: bool) -> void:
+	study_text.show()
+	if study_text.text != text:
+		study_text.text = text
+		study_text.add_theme_color_override("font_color", Thorns.JADE if passed else (Thorns.ROSE if urgent else Thorns.GOLD))
+
+
+func show_study_summary(text: String, passed: bool) -> void:
+	Thorns.label(sheet, "Задание Миры   ·   " + text, 18, Thorns.JADE if passed else Thorns.GOLD, true, true)
 
 
 func update_run(seconds: int, objective: String, notice: String, aim_mode: String, danger: bool = false, urgent: bool = false) -> void:
@@ -961,7 +975,7 @@ func show_results(run: RunHistory.Record, from_history: bool = false) -> void:
 	_open_options()
 
 
-func show_pause(data: Heroes.Profile, specialization: String, level: int, elapsed: int, loot: Vector2i, touch: bool, progress: String = "") -> void:
+func show_pause(data: Heroes.Profile, specialization: String, level: int, elapsed: int, loot: Vector2i, touch: bool, progress: String, stats: Dictionary[String, String], damage: Dictionary[String, float]) -> void:
 	_page("Пауза", progress)
 	var sections: HBoxContainer = Thorns.row(sheet, 18)
 	var actions: VBoxContainer = Thorns.column(sections, 12)
@@ -981,6 +995,15 @@ func show_pause(data: Heroes.Profile, specialization: String, level: int, elapse
 	Thorns.rule(recap)
 	Thorns.label(recap, "Добыча забега", 17, Thorns.PALE, false, true)
 	RecordBook.rewards(recap, loot, false)
+	var report: PanelContainer = Thorns.panel(Vector2(412, 345), Vector2(19, 16))
+	sections.add_child(report)
+	var combat: VBoxContainer = Thorns.column(report, 7)
+	for stat: String in stats:
+		var line: HBoxContainer = Thorns.row(combat)
+		Thorns.label(line, stat, 17, Thorns.PALE).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		Thorns.label(line, stats[stat], 18, Thorns.IVORY, true)
+	Thorns.rule(combat)
+	RecordBook.damage_report(combat, damage)
 	sheet.accessibility_description = "Смола %d · Сердца %d" % [loot.x, loot.y]
 	var help: String = "Левая половина экрана — движение    ·    Кнопка справа — навык" if touch else "WASD   Движение      ·      Пробел / ПКМ   Навык      ·      Tab   Прицел      ·      M   Карта"
 	Thorns.label(sheet, help, 17, Thorns.PALE, false, true)

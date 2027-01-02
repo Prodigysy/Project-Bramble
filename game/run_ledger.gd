@@ -182,14 +182,17 @@ static func results(parent: Control, run: History.Record, face: Texture2D, icon:
 	build(card, run.build)
 	var report: PanelContainer = Thorns.panel(Vector2(553, 460))
 	columns.add_child(report)
-	var stats: VBoxContainer = Thorns.column(report, 8)
+	damage_report(Thorns.column(report, 8), run.damage)
+
+
+static func damage_report(stats: VBoxContainer, damage: Dictionary[String, float]) -> void:
 	var names: Array[String] = []
 	var sum: float = 0.0
-	for key: String in run.damage:
-		if run.damage[key] > 0.0:
-			sum += run.damage[key]
+	for key: String in damage:
+		if damage[key] > 0.0:
+			sum += damage[key]
 			names.append(key)
-	names.sort_custom(func(a: String, b: String) -> bool: return run.damage[a] > run.damage[b])
+	names.sort_custom(func(a: String, b: String) -> bool: return damage[a] > damage[b])
 	var header: HBoxContainer = Thorns.row(stats)
 	Thorns.label(header, "Урон по навыкам", 24, Thorns.IVORY, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	Thorns.label(header, number(sum), 25, Thorns.GOLD, true)
@@ -199,7 +202,7 @@ static func results(parent: Control, run: History.Record, face: Texture2D, icon:
 		Thorns.label(items, "Враги не получили урона", 18, Thorns.PALE, false, true)
 	for i: int in names.size():
 		var key: String = names[i]
-		var power: float = run.damage[key]
+		var power: float = damage[key]
 		var tint: Color = Thorns.GOLD if i == 0 else (Thorns.JADE if i == 1 else Color("#b78974"))
 		var group: VBoxContainer = Thorns.column(items, 3)
 		var row: HBoxContainer = Thorns.row(group, 10)

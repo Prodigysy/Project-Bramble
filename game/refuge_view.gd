@@ -19,6 +19,7 @@ const PAPER: Color = Color("#f3e8d5")
 const GOLD: Color = Color("#ddba80")
 const INK: Color = Color("#171a1eea")
 const RENDER_SIZE: Vector2i = Vector2i(1920, 1080)
+const Study = RootProfile.Study
 const Lessons = preload("res://game/refuge_lessons.gd")
 const Bonds = RootProfile.Bonds
 const Rhythm = preload("res://game/refuge_rhythm.gd")
@@ -419,11 +420,40 @@ func _show_bench() -> void:
 	if not ending.is_empty():
 		text += "\n\n" + _story_result()
 	_show_details("Лаборатория", "Верстак Миры", text, false)
+	if root_profile != null:
+		var order: String = Study.TITLES[root_profile.study] if root_profile.study != Study.Kind.NONE else "Выбрать"
+		_detail_action("Задания Миры   ·   " + order, _show_studies)
 	_detail_row("Осколок колбы", "В зажиме на верстаке" if shard_found else "Награда за захват Алтаря Жатвы")
 	_detail_row("След амулета", "Узор проступил на стекле" if amulet_trace else "Появится после победы над Сильварией")
 	_detail_action("Сверить ход расследования", _show_evidence)
 	if travelling and ending.is_empty():
 		_detail_action("Ответить Шадоу", _shadow)
+
+
+func _show_studies(error: String = "") -> void:
+	var text: String = "Задание действует в каждом забеге по Роще. Отсчёт идёт со старта."
+	_show_details("Верстак Миры", "Полевые задания", error if not error.is_empty() else text, false)
+	_place(detail_frame, Rect2(0.60 if detail_frame.anchor_left > 0.5 else 0.04, 0.07, 0.36, 0.86))
+	for index: Study.Kind in [Study.Kind.HARVEST, Study.Kind.SCOUT, Study.Kind.HUNT]:
+		var chosen: bool = root_profile.study == index
+		var heading: String = "%s   ·   Смола +%d" % [Study.TITLES[index], Study.RESIN[index]]
+		var task: Button = _button(heading + "\n" + Study.objective(index), 19)
+		task.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		if chosen:
+			task.add_theme_color_override("font_color", GOLD)
+			task.add_theme_stylebox_override("normal", _plate(Color("#302b26"), GOLD, 1))
+		task.pressed.connect(_select_study.bind(index))
+		detail_actions.add_child(task)
+	if root_profile.study != Study.Kind.NONE:
+		_detail_action("Снять задание   ·   " + Study.TITLES[root_profile.study], _select_study.bind(Study.Kind.NONE))
+	_detail_action("К верстаку", _show_bench)
+
+
+func _select_study(index: Study.Kind) -> void:
+	if not root_profile.select_study(index):
+		_show_studies("Не удалось сохранить выбор. Предыдущее задание осталось в силе.")
+		return
+	_show_bench()
 
 
 func _show_altar() -> void:

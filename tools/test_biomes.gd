@@ -11,6 +11,7 @@ const Growth = Journey.Growth
 const Training = preload("res://game/biome_training.gd")
 const RootRun = preload("res://game/root_run.gd")
 const Skills = RootRun.Skills
+const Study = Haven.Profile.Study
 
 var checked: int = 0
 var failed: int = 0
@@ -22,6 +23,7 @@ func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var batches: int = clampi(int(args[0]), 1, 200) if not args.is_empty() else 2
 	_growth()
+	_studies()
 	_training()
 	_surplus()
 	_leech()
@@ -45,12 +47,27 @@ func _check(valid: bool, label: String) -> void:
 		printerr("FAIL %s  seed %d" % [label, seed_id])
 
 
+func _studies() -> void:
+	var task: Study = Study.new()
+	_check(not task.complete(Study.Kind.NONE, 0.0), "no study selected")
+	for kind: Study.Kind in [Study.Kind.HARVEST, Study.Kind.SCOUT, Study.Kind.HUNT]:
+		task = Study.new()
+		task.kind = kind
+		var deadline: float = Study.DEADLINES[kind]
+		_check(not task.complete(Study.Kind.NONE, 1.0), "unrelated event")
+		_check(task.complete(kind, deadline - 0.1) and not task.complete(kind, deadline - 0.05), "one study payout")
+		task = Study.new()
+		task.kind = kind
+		_check(not task.complete(kind, deadline) and not task.complete(kind, deadline + 1.0), "expired study")
+
+
 func _homecoming() -> void:
 	var path: String = "user://probe-home-%s.cfg" % Crypto.new().generate_random_bytes(10).hex_encode()
 	var altar: Haven.Profile = Haven.Profile.new(path)
 	var roots: Haven.Roots = Haven.Roots.new()
 	var home: Haven = Haven.new()
 	var run: Journey = Journey.new()
+	_check(altar.select_study(Study.Kind.SCOUT), "save study")
 	roots.start(altar)
 	run.start(94281)
 	roots.reward("story", 25, 4)
@@ -64,6 +81,7 @@ func _homecoming() -> void:
 	run.advance()
 	home.arrive(run, false)
 	altar.locked = true
+	_check(not altar.select_study(Study.Kind.HUNT) and altar.study == Study.Kind.SCOUT, "locked study")
 	_check(not home.store(roots, altar) and run.cargo == 4 and altar.resin == 25, "failed payout")
 	altar.locked = false
 	_check(home.store(roots, altar) and home.store(roots, altar), "retry")
@@ -84,6 +102,7 @@ func _homecoming() -> void:
 	home.lose(run, roots, altar, 851)
 	var again: Haven.Profile = Haven.Profile.new(path)
 	again.load_state()
+	_check(again.study == Study.Kind.SCOUT, "study survives lesson, payout and loss")
 	_check(again.resin == 59 and again.hearts == 7 and roots.banked == roots.earned and run.cargo == 0, "loss")
 	_check(again.bonds.active == first and not again.bonds.inspired, "once per departure")
 	var rematch: Journey = Haven.new().prepare(702, again.bonds)

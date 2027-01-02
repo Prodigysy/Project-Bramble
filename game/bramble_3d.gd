@@ -883,6 +883,7 @@ func _open_throne_exit() -> void:
 	root_run.settle(root_profile, "grove")
 	refuge_progress.reveal_amulet_trace()
 	_clear_arena_effects()
+	_heal_with_feedback((max_hp - hp) * 0.5)
 	enemies.clear()
 	gems.clear()
 	queen_cast = QueenCast.NONE
@@ -892,7 +893,7 @@ func _open_throne_exit() -> void:
 	throne_exit_armed = player.distance_squared_to(THRONE_EXIT_POINT) > THRONE_EXIT_RADIUS * THRONE_EXIT_RADIUS
 	throne_exit_open = 0.0
 	stage = Stage.THRONE_EXIT
-	_announce("Сильвария повержена. Южный портал ведёт в Корневые водоводы.")
+	_announce("Половина потерянного HP восстановлена · портал на юге")
 
 
 func _quick_wake(area: WakeMap.Region) -> void:
@@ -1825,6 +1826,7 @@ func _draw_projected_combat() -> void:
 			_ring(ALTAR, GroveMap.ALTAR_RADIUS, GOLD, 5.0, -PI / 2.0, TAU * altar_charge / ALTAR_HOLD_TIME)
 	if stage == Stage.GROVE:
 		_draw_district_progress()
+		_draw_ambush()
 	if seal_available:
 		_ring(seal_position, 24.0, GOLD, 3.0)
 	if slash_time > 0.0:
@@ -1989,6 +1991,25 @@ func _draw_windup(enemy: Enemy) -> void:
 			var point: Vector2 = _project_position(enemy.pos + enemy.attack_direction * 21.0) + height_projection * 0.86
 			screen_effects.draw_circle(point, 3.0 + power * 5.5, Color("#ff321c", power * 0.43), true, -1.0, true)
 			screen_effects.draw_circle(point, 1.4 + power * 2.0, Color("#ffe39a", power), true, -1.0, true)
+
+
+func _draw_ambush() -> void:
+	var progress: float = _ambush_progress()
+	if progress <= 0.0:
+		return
+	var fade: float = smoothstep(0.0, 0.2, progress)
+	for point: Vector2 in altar_wave:
+		var heavy: bool = altar_wave[point] == Foe.ROGACH
+		var ranged: bool = altar_wave[point] == Foe.SHOOTER
+		var size: float = 23.0 if heavy else (19.0 if ranged else 13.0)
+		var tint: Color = Color("#ffc276") if ranged else Color("#ff795a")
+		_ring(point, size + 4.0, Color(INK, 0.72 * fade), 4.0)
+		_ring(point, size + 4.0, Color(tint, 0.86 * fade), 2.0, -PI * 0.5, TAU * progress)
+		_ring(point, size * (1.45 - progress), Color(tint, 0.44 * fade), 1.4)
+		var center: Vector2 = _project_position(point)
+		var length: float = 6.0 if heavy else 4.0
+		screen_effects.draw_line(center + Vector2.UP * length, center + Vector2.DOWN * length, Color(tint, fade), 2.0, true)
+		screen_effects.draw_line(center + Vector2.LEFT * 3.0, center + Vector2.RIGHT * 3.0, Color(tint, fade), 1.2, true)
 
 
 func _draw_district_progress() -> void:

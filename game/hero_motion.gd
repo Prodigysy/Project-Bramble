@@ -91,7 +91,7 @@ func bind(model: Node3D, player: AnimationPlayer, kind: Heroes.Kind, jog: String
 
 func dress(idle: StringName, source: StandardMaterial3D = null) -> void:
 	var pose: Idle = Idle.new()
-	pose.fit(get_skeleton(), animator, hero, idle, source)
+	pose.fit(get_parent() as Skeleton3D, animator, hero, idle, source)
 
 
 func _process_modification() -> void:
@@ -429,7 +429,7 @@ func _close_grip(rig: Skeleton3D, shaft: Vector3, support: float = -1.0) -> Vect
 	var turn: Quaternion = Quaternion(axis, shaft.normalized())
 	var angle: float = minf(turn.get_angle(), 1.63)
 	if angle > 0.0001:
-		pose.basis = Basis(turn.get_axis(), angle) * pose.basis
+		pose.basis = Basis(turn.get_axis().normalized(), angle) * pose.basis
 	var grip: Vector3 = Vector3(2.269, 10.357, -0.154) if left else Vector3(-1.745, 9.378, -0.386)
 	var forearm: Vector3 = rig.get_bone_global_pose(rig.find_bone(&"LeftForeArm" if left else &"RightForeArm")).origin
 	var palm: Vector3 = (pose.basis * grip).slide(shaft)

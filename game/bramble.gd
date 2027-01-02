@@ -49,6 +49,10 @@ const Growth = preload("res://game/run_progression.gd")
 const LEVEL_CAP: int = Growth.LEVEL_CAP
 const ALTAR_START := 26.0
 const ALTAR_HOLD_TIME: float = 9.0
+const CRAWLER_RADIUS: float = 13.0
+const AMBUSH_WARNING: float = 2.2
+enum Ambush { PACK, PINCER, CHARGE }
+const AMBUSH_NAMES: Array[String] = ["Стая ползунов", "Стрелки и ползуны", "Рогач со свитой"]
 const ALTAR_HEAL := 48.0
 const ALTAR_DAMAGE_BONUS := 0.15
 const GUARDIAN_TIMES: Array[float] = [70.0, 125.0, 150.0, 165.0, 180.0, 195.0]
@@ -106,6 +110,7 @@ const RefugeProgress = preload("res://game/refuge_progress.gd")
 const RootProfile = preload("res://game/root_profile.gd")
 const RootRun = preload("res://game/root_run.gd")
 const RootKind = RootProfile.NodeKind
+const Study = RootProfile.Study
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SELECT_HERO_ON_RELOAD: StringName = &"bramble_select_hero_on_reload"
 const Heroes = preload("res://game/heroes.gd")
@@ -349,6 +354,7 @@ var run_history: RunHistory = RunHistory.new()
 var refuge_progress: RefugeProgress = RefugeProgress.new()
 var root_profile: RootProfile = RootProfile.new()
 var root_run: RootRun = RootRun.new()
+var study: Study = Study.new()
 var hero_selection_from_refuge: bool = false
 var hero_choices: Array[Heroes.Kind] = []
 var skill_damage: Dictionary[String, float] = {}
@@ -375,6 +381,8 @@ var mutated := false
 var seal_available := false
 var seal_position := Vector2.ZERO
 var golem_spawned := false
+var ambush: Ambush = Ambush.PACK
+var altar_wave: Dictionary[Vector2, Foe] = {}
 var altar_done := false
 var altar_charge := 0.0
 var altar_reward_claimed := false
@@ -660,7 +668,14 @@ func _pause() -> void:
 	menu = Menu.PAUSE
 	move_finger = -1
 	touch_axis = Vector2.ZERO
-	hud.show_pause(hero_data, _specialization(), level, int(time + throne_time), root_run.earned, touch_controls, _progression_hint())
+	var stats: Dictionary[String, String] = {
+		"Здоровье": "%d / %d" % [ceili(hp), roundi(max_hp)],
+		"Броня": str(roundi(hero_data.armor) + root_run.bonus(RootKind.ARMOR)),
+		"Откат навыка": ("%.2f с" % combat_stats.dash).replace(".", ","),
+	}
+	hud.show_pause(hero_data, _specialization(), level, int(time + throne_time), root_run.earned, touch_controls, _progression_hint(), stats, skill_damage)
+	if stage == Stage.GROVE and study.kind != Study.Kind.NONE:
+		hud.show_study_summary(study.progress(time, grove_encounters.remaining.count(-1)), study.passed)
 
 
 func _choose(index: int) -> void:
@@ -767,6 +782,8 @@ func _choose(index: int) -> void:
 		hero = hero_choices[index]
 		hero_data = Heroes.profile(hero)
 		root_run.start(root_profile)
+		study.kind = root_profile.study
+		_prepare_ambush(posmod(rng.seed, Ambush.size()) as Ambush)
 		max_hp = hero_data.health + root_run.bonus(RootKind.VITALITY)
 		hp = max_hp
 		if hero == Heroes.Kind.MIRA:
@@ -2401,6 +2418,30 @@ func _update_grove(delta: float) -> void:
 		_announce("Алтарь Жатвы · удерживай круг %d секунд" % int(ALTAR_HOLD_TIME))
 
 
+func _prepare_ambush(formation: Ambush) -> void:
+	ambush = formation
+	altar_wave.clear()
+	if formation == Ambush.PACK:
+		for index: int in 8:
+			var point: Vector2 = ALTAR + Vector2.from_angle(index * TAU / 8.0) * 165.0
+			altar_wave[_grove_spawn(point, CRAWLER_RADIUS)] = Foe.CRAWLER
+	else:
+		for spot: Vector2 in GroveMap.ALTAR_CRAWLER_SPAWNS:
+			altar_wave[spot] = Foe.CRAWLER
+		if formation == Ambush.PINCER:
+			for spot: Vector2 in GroveMap.ALTAR_SHOOTER_SPAWNS:
+				altar_wave[spot] = Foe.SHOOTER
+		else:
+			altar_wave[GroveMap.ALTAR_SHOOTER_SPAWNS[0]] = Foe.ROGACH
+
+
+func _ambush_progress() -> float:
+	if stage != Stage.GROVE or altar_done or altar_charge <= 0.0:
+		return 0.0
+	var left: float = (ALTAR_HOLD_TIME - altar_charge) / root_run.factor(RootKind.HARVEST)
+	return clampf(1.0 - left / AMBUSH_WARNING, 0.0, 1.0)
+
+
 func _advance_altar(delta: float) -> void:
 	if time < ALTAR_START or altar_done:
 		return
@@ -2411,11 +2452,11 @@ func _advance_altar(delta: float) -> void:
 	if altar_charge < ALTAR_HOLD_TIME:
 		return
 	altar_done = true
+	_study_event(Study.Kind.HARVEST)
 	_add_gem(ALTAR, 55)
-	for index: int in 8:
-		var spot: Vector2 = ALTAR + Vector2.from_angle(index * TAU / 8.0) * 165.0
-		_spawn(Foe.CRAWLER, spot)
-	_announce("Алтарь Жатвы пробудился")
+	for spot: Vector2 in altar_wave:
+		_spawn(altar_wave[spot], spot)
+	_announce("Алтарь пробудился   ·   " + AMBUSH_NAMES[ambush])
 
 
 func _pick_foe(chance: float) -> Foe:
@@ -2461,11 +2502,16 @@ func _spawn_district_foe(kind: GroveEncounters.Spawn, point: Vector2, district: 
 		_refresh_grove_navigation()
 
 
+func _grove_spawn(point: Vector2, radius: float) -> Vector2:
+	var bank: Vector2 = GroveMap.bank_spawn(point, radius, river_banks)
+	return grove_navigation.spawn_position(bank, radius)
+
+
 func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 	var enemy: Enemy
 	match kind:
 		Foe.CRAWLER:
-			enemy = Enemy.new(kind, spot, 23.0 + time * 0.13, 13.0, 132.0 + time * 0.16)
+			enemy = Enemy.new(kind, spot, 23.0 + time * 0.13, CRAWLER_RADIUS, 132.0 + time * 0.16)
 		Foe.SHOOTER:
 			enemy = Enemy.new(kind, spot, 48.0 + time * 0.16, 19.0, 100.0)
 		Foe.GOLEM:
@@ -2486,8 +2532,7 @@ func _spawn(kind: Foe, spot: Vector2) -> Enemy:
 	if stage == Stage.GROVE and wave_index == WAVES.size() - 1 and enemy.kind in [Foe.CRAWLER, Foe.SHOOTER, Foe.GUARDIAN]:
 		enemy.speed *= 1.12
 	if stage in [Stage.GROVE, Stage.PORTAL] and enemy.kind not in [Foe.BARREL, Foe.ROOT]:
-		var bank: Vector2 = GroveMap.bank_spawn(enemy.pos, enemy.terrain_radius, river_banks)
-		enemy.pos = grove_navigation.spawn_position(bank, enemy.terrain_radius)
+		enemy.pos = _grove_spawn(enemy.pos, enemy.terrain_radius)
 	enemies.append(enemy)
 	return enemy
 
@@ -3170,9 +3215,16 @@ func _heal_with_feedback(amount: float) -> void:
 		heal_feedback_remaining = HEAL_FEEDBACK_DURATION
 
 
+func _study_event(event: Study.Kind) -> void:
+	if stage == Stage.GROVE and study.complete(event, time):
+		root_run.reward("mira_study", Study.RESIN[event])
+
+
 func _reward_district(spot: Vector2, amount: int, recovery: float) -> void:
 	root_run.reward("district_%d_%d" % [roundi(spot.x), roundi(spot.y)], 3)
 	_add_gem(spot, amount, recovery)
+	if grove_encounters.remaining.count(-1) >= 2:
+		_study_event(Study.Kind.SCOUT)
 
 
 func _reward(enemy: Enemy) -> void:
@@ -3193,6 +3245,7 @@ func _reward(enemy: Enemy) -> void:
 	if mira_prologue != null:
 		mira_prologue.enemy_defeated(enemy.pos)
 	if enemy.kind == Foe.GOLEM:
+		_study_event(Study.Kind.HUNT)
 		root_run.reward("golem", 8, 1)
 		seal_position = enemy.pos
 		seal_available = true
@@ -3694,9 +3747,15 @@ func _refresh_hud(snap: bool = false) -> void:
 			surplus = root_run.overflow if map_id == root_run.overflow_map else 0
 	hud.update_player(hero_data, hp, max_hp, level, xp, goal, dash_cooldown, snap, active_skill, combat_stats.dash, surplus)
 	hud.update_build(run_skills, skill_damage, touch_controls or OS.has_feature("mobile"))
+	if stage == Stage.GROVE and study.kind != Study.Kind.NONE and time < study.ends_at() + 4.0:
+		hud.show_study(study.progress(time, grove_encounters.remaining.count(-1)), study.passed, time >= study.ends_at() - 10.0)
+	else:
+		hud.study_text.hide()
 	if stage in [Stage.WATERWORKS, Stage.CRADLE, Stage.WAKE]:
 		return
 	var notice: String = banner if banner_time > 0.0 else ("Благословение терновника · +15% урона" if altar_blessing else "")
+	if _ambush_progress() > 0.0:
+		notice = "Засада   ·   " + AMBUSH_NAMES[ambush]
 	if stage == Stage.THRONE:
 		if beam_charge > 0.0:
 			notice = "Гибельный луч · укройся за колонной или отойди вбок" if pillar_hp.max() > 0 else "Гибельный луч · отойди вбок"

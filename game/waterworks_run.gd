@@ -104,7 +104,7 @@ func _route_experience() -> int:
 		amount += 20
 	if route.bells_complete or route.eel_progress == 3:
 		amount += 30
-	return amount + route.ferry_hooks * 24
+	return amount + route.ferry_hooks * 32
 
 
 func interact(game: Combat) -> void:

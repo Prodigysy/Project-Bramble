@@ -2,6 +2,7 @@ extends RefCounted
 
 enum NodeKind { REROLL, BANISH, CHOICE, MAGNET, PULL, HARVEST, VITALITY, ARMOR, STRIDE, EDGE, HASTE, SALVAGE }
 
+const Study = preload("res://game/mira_study.gd")
 const Bonds = preload("res://game/refuge_bonds.gd")
 const FILE: String = "user://altar_roots.cfg"
 const VERSION: int = 1
@@ -36,6 +37,7 @@ var receipts: PackedStringArray = []
 var problem: String = ""
 var locked: bool = false
 var bonds: Bonds = Bonds.new()
+var study: Study.Kind = Study.Kind.NONE
 
 
 func _init(save_path: String = FILE) -> void:
@@ -94,6 +96,8 @@ func load_state() -> void:
 	var extras: Bonds = Bonds.new()
 	if config.has_section_key("refuge", "bonds") and not extras.restore(config.get_value("refuge", "bonds")):
 		return
+	var order: Variant = config.get_value("refuge", "study", Study.Kind.NONE)
+	study = order as Study.Kind if order is int and order in Study.Kind.values() else Study.Kind.NONE
 	bonds = extras
 	resin = balance
 	hearts = trophies
@@ -127,6 +131,17 @@ func buy(kind: int) -> bool:
 	var improved: Array[int] = ranks.duplicate()
 	improved[kind] += 1
 	return _store(resin - cost.x, hearts - cost.y, improved, receipts)
+
+
+func select_study(choice: Study.Kind) -> bool:
+	if locked or choice not in Study.Kind.values():
+		return false
+	var previous: Study.Kind = study
+	study = choice
+	if _store(resin, hearts, ranks, receipts):
+		return true
+	study = previous
+	return false
 
 
 func edit_bonds() -> Bonds:
@@ -166,6 +181,7 @@ func _store(balance: int, trophies: int, nodes: Array[int], recent: PackedString
 	config.set_value("altar", "hearts", trophies)
 	config.set_value("altar", "ranks", PackedInt32Array(nodes))
 	config.set_value("altar", "receipts", recent)
+	config.set_value("refuge", "study", study)
 	config.set_value("refuge", "bonds", (draft if draft != null else bonds).snapshot())
 	var temp: String = path + ".tmp"
 	var result: Error = config.save(temp)
