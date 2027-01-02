@@ -1,11 +1,56 @@
-# Technical Design Document (TDD): Project Bramble
+# Техническое устройство Project Bramble
 
-**Версия документа:** 1.0  
-**Базовый документ (Single Source of Truth):** `README.md` (GDD *Project Bramble* v1.1)  
-**Команда и сроки:** 1–3 разработчика, 4–6 месяцев  
-**Целевые платформы:** ПК (Windows x64) и Android (ARM64)
+Версия 1.1 · [игровые правила](GDD.md) · [ответственность](TEAM.md) · [контрольные сценарии](ROADMAP.md)
 
----
+## Рабочая версия
+
+Разрабатываем вдвоём в `main`. Godot 4.7.2 Standard, GDScript 4.x, рендерер Compatibility, Windows x64. Основная сцена [game/bramble_3d.tscn](game/bramble_3d.tscn) запускается по F5. Скрипт [bramble_3d.gd](game/bramble_3d.gd) наследует [bramble.gd](game/bramble.gd). Базовый класс ведёт бой, героя, выбор карт и состояние забега. Наследник связывает их с трёхмерным миром, камерой и переходами. При изменении базовой логики проверяй её и в 3D.
+
+## Где менять поведение
+
+| Задача | Точки входа в `game/` |
+| --- | --- |
+| Герои, классовые ветки и общие навыки | [heroes.gd](game/heroes.gd), [class_build.gd](game/class_build.gd), [run_skills.gd](game/run_skills.gd) |
+| Лимиты глав, опыт и доступные слоты | [run_progression.gd](game/run_progression.gd). Предел в биоме зависит от глубины походов, пороги мастерства заданы в [biome_journey.gd](game/biome_journey.gd) |
+| Роща и Чертог | [grove_map.gd](game/grove_map.gd), [grove_encounters.gd](game/grove_encounters.gd), [bramble_3d_world.gd](game/bramble_3d_world.gd), [throne_court.gd](game/throne_court.gd) |
+| Водоводы и Колыбель | [waterworks_run.gd](game/waterworks_run.gd), [waterworks_warden.gd](game/waterworks_warden.gd), [cradle_run.gd](game/cradle_run.gd), [cradle_heart.gd](game/cradle_heart.gd) |
+| Убежище, жители и танцовщицы | [refuge_view.gd](game/refuge_view.gd), [refuge_room.gd](game/refuge_room.gd), [refuge_resident.gd](game/refuge_resident.gd), [refuge_dancers.gd](game/refuge_dancers.gd), [refuge_dancer_pose.gd](game/refuge_dancer_pose.gd) |
+| Атлас, подготовка героя и смена мастерства | [biome_pages.gd](game/biome_pages.gd), [biome_preparation.gd](game/biome_preparation.gd), [biome_training.gd](game/biome_training.gd), [biome_mastery.gd](game/biome_mastery.gd) |
+| Движение и реакция на урон | [hero_motion.gd](game/hero_motion.gd), [hero_idle.gd](game/hero_idle.gd), [hero_gestures.gd](game/hero_gestures.gd), [impact_pivot.gd](game/impact_pivot.gd). Визуальный наклон модели не перемещает игровую цель |
+
+## Как устроен поход
+
+1. Победа в Колыбели открывает биомы в [refuge_progress.gd](game/refuge_progress.gd). Метод `_crossroads()` в `bramble_3d.gd` возвращает игрока в Убежище. Вход в атлас идёт через `_open_atlas()`.
+2. [biome_journey.gd](game/biome_journey.gd) хранит начальное число генератора `run_seed`, биом `region`, номер карты `leg`, число завершённых походов `completed`, груз `cargo` и ранги мастерства. В Убежище `crossroads` включён. `options()` выдаёт пару маршрутов, `choose()` начинает первую карту.
+3. Глубина на маршруте равна `completed × MAPS + leg`. `map_seed()` выводит число для конкретной карты из `run_seed`, региона и глубины. [biome_layout.gd](game/biome_layout.gd) строит планировку на базе [wake_map.gd](game/wake_map.gd). Для повторения ошибки записывай версию игры, регион, seed и номер карты.
+4. [wake_run.gd](game/wake_run.gd) собирает карту и ведёт бой. [wake_route.gd](game/wake_route.gd) управляет встречами и целями. На картах 1 и 2 арена запускает волны, на карте 3 — бой с боссом из [wake_chief.gd](game/wake_chief.gd). Виды врагов и имена заданы в [wake_bestiary.gd](game/wake_bestiary.gd). Окружение задают [wake_harbor.gd](game/wake_harbor.gd), [wake_kilns.gd](game/wake_kilns.gd), [wake_archive.gd](game/wake_archive.gd).
+5. `_advance_biome()` переводит на следующую карту или возвращает к столу. [biome_haven.gd](game/biome_haven.gd) различает сдачу и потерю добычи. `store()` передаёт несданную часть и груз в профиль, `lose()` списывает их и меняет пару путей. После поражения ранее сохранённое остаётся в профиле.
+
+**Проверка генерации.** Используй карту в Убежище. Вход по F10 из Рощи вызывает `_quick_wake()` для пробы отдельной локации с готовым билдом. Этот путь обходит нормальную подготовку и переходы между картами.
+
+## Сохранения Windows в Godot
+
+| Путь в `user://` | Содержимое и владелец данных |
+| --- | --- |
+| `refuge.cfg` | Сюжетные находки, финальный выбор, ростер и флаг открытия биомов. [refuge_progress.gd](game/refuge_progress.gd) |
+| `altar_roots.cfg` | Валюта, улучшения Алтаря Корней, дары, уроки и активный приём. [root_profile.gd](game/root_profile.gd) и [refuge_bonds.gd](game/refuge_bonds.gd) |
+| `waterworks_checkpoint.cfg` | Точка продолжения, в том числе для Колыбели, карт биома и возвращения в Убежище. [waterworks_checkpoint.gd](game/waterworks_checkpoint.gd) |
+| `run_history_3d.cfg` | Пять последних результатов 3D-версии. [run_history.gd](game/run_history.gd) |
+| `settings.cfg` | Экран, прицеливание и громкость. [bramble.gd](game/bramble.gd) |
+
+При правках сохранений проверяй чистый и существующий тестовые профили. Повторное продолжение из Убежища не должно начислять добычу дважды. При отмене перераспределения мастерства исходные ранги должны остаться на месте.
+
+## Проверка и сборка
+
+- Отладочные клавиши и запуск описаны в [README](README.md). Для проверки используем отдельную копию проекта и отдельный профиль. Сверяем игровой кадр, число вызовов отрисовки, время кадра и видеопамять в одних и тех же точках.
+- [static_props.gd](game/static_props.gd) объединяет выбранные неподвижные детали. У разрушаемых объектов сохраняем отдельный корень на каждый объект. Камера боя отключается за непрозрачным фоном главного меню и подменю. На паузе мир остаётся виден.
+- [tools/build_windows.ps1](tools/build_windows.ps1) создаёт копию, импортирует ресурсы, экспортирует и проверяет запуск. Гаррук использует одну сцену `art/heroes/garruk/garruk.scn`. Три исходных GLB анимаций и их дублирующие текстуры остаются в рабочем проекте.
+- Пример для согласованного этапа в PowerShell — `& .\tools\build_windows.ps1 -Milestone Nightfall -DesktopShortcut`. Текущая версия в `build/Windows/`, архивы в `build/Releases/`, журналы в `build/Logs/`. Сборки остаются локальными.
+
+<details>
+<summary>Архив TDD 1.0 · исходная архитектура, расчёты и тестовые сценарии</summary>
+
+Планы по Android, таблицам баланса, автозагрузкам и срокам ниже относятся к раннему проектированию. Рабочие пути, схема профиля и состав команды приведены выше.
 
 ## 1. Обзор игры (High-Level Overview)
 
@@ -450,3 +495,5 @@ classDiagram
 * **Контекст:** Финальный босс Королева Сильвария имеет 3 фазы (`100–65%`, `65–30%`, `30–0%`) и обязательную 10-секундную bullet-hell перефазовку на `65% HP` с разрушением 4 каменных колонн Гибельным Лучом.
 * **Развилка:** (А) Проверять процент HP босса в конце каждого кадра без ограничения максимального урона за тик; (Б) Реализовать HFSM с перехватом входящего урона (`Phase Gate Clamp`) на порогах `65%` и `30%`, гарантирующим выполнение перефазовки.
 * **Рекомендация:** **Вариант Б.** Защищает ключевую механику босс-файта от пропуска при крит-бурсте игрока и предотвращает поломку состояния колонн и геометрии арены.
+
+</details>
